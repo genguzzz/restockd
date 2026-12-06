@@ -43,6 +43,9 @@ type Server struct {
 	static   fs.FS
 	limiter  *loginLimiter
 	mux      *http.ServeMux
+	// streamsDone 关闭后所有 SSE 连接收尾，见 CloseStreams。
+	streamsDone chan struct{}
+	closeOnce   sync.Once
 }
 
 // Options 构造参数。
@@ -64,9 +67,15 @@ func New(ctx context.Context, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), mux: http.NewServeMux()}
+	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), mux: http.NewServeMux(), streamsDone: make(chan struct{})}
 	server.routes()
 	return server, nil
+}
+
+// CloseStreams 让所有 SSE 连接收尾；供 http.Server.RegisterOnShutdown 调用。
+// Shutdown 会等在途请求处理完，而 SSE 只在客户端断开时才结束，不通知就只能等到关停超时。
+func (s *Server) CloseStreams() {
+	s.closeOnce.Do(func() { close(s.streamsDone) })
 }
 
 func loadSecret(ctx context.Context, st *store.Store) ([]byte, error) {

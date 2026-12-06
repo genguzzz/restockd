@@ -82,6 +82,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 		return err
 	}
 	server := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	server.RegisterOnShutdown(handler.CloseStreams)
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("listening", "addr", listen)

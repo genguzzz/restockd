@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -24,6 +25,7 @@ type testServer struct {
 	client *http.Client
 	cookie *http.Cookie
 	store  *store.Store
+	api    *Server
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -49,7 +51,7 @@ func newTestServer(t *testing.T) *testServer {
 	}
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return &testServer{t: t, http: server, client: server.Client(), store: st}
+	return &testServer{t: t, http: server, client: server.Client(), store: st, api: handler}
 }
 
 func (s *testServer) do(method, path, body string) (*http.Response, map[string]any, []any) {
@@ -321,5 +323,29 @@ func TestSPAFallback(t *testing.T) {
 	}
 	if resp, _, _ := server.do(http.MethodGet, "/api/nope", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown api should 404 not SPA, got %d", resp.StatusCode)
+	}
+}
+
+// 关停时 SSE 连接立即收尾，不让 http.Server.Shutdown 等到超时。
+func TestShutdownClosesStreams(t *testing.T) {
+	s := newTestServer(t)
+	s.login()
+	req, _ := http.NewRequest(http.MethodGet, s.http.URL+"/api/stream", nil)
+	req.AddCookie(s.cookie)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || line != ": connected\n" {
+		t.Fatalf("stream not open: %q %v", line, err)
+	}
+	s.http.Config.RegisterOnShutdown(s.api.CloseStreams)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	if err := s.http.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown blocked by the open stream: %v after %s", err, time.Since(started))
 	}
 }
