@@ -5,12 +5,17 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 
+	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
 	"github.com/genguzzz/restockd/internal/solver"
@@ -26,6 +31,7 @@ const (
 type pageCaptcha struct {
 	kind      solver.Kind
 	siteKey   string
+	imageURL  string
 	invisible bool
 	action    string
 	field     string
@@ -52,7 +58,27 @@ func detectCaptcha(doc *goquery.Document, body []byte, context string) (pageCapt
 	if kind, siteKey, found := htmlutil.DetectCaptcha(doc); found {
 		return pageCaptcha{kind: kind, siteKey: siteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}, true
 	}
-	return nativeCaptcha(doc, body)
+	if captcha, ok := nativeCaptcha(doc, body); ok {
+		return captcha, true
+	}
+	return imageCaptcha(doc)
+}
+
+// imageCaptcha WHMCS 内置图片验证码（#inputCaptchaImage / includes/verifyimage.php + input[name="code"]）。
+func imageCaptcha(doc *goquery.Document) (pageCaptcha, bool) {
+	img := doc.Find(`#inputCaptchaImage[src], img[src*="verifyimage.php"]`).First()
+	if img.Length() == 0 {
+		return pageCaptcha{}, false
+	}
+	input := doc.Find(`#inputCaptcha, input[name="code"]`).First()
+	if input.Length() == 0 {
+		return pageCaptcha{}, false
+	}
+	return pageCaptcha{
+		kind:     solver.KindImage,
+		imageURL: img.AttrOr("src", ""),
+		field:    cmp.Or(input.AttrOr("name", ""), "code"),
+	}, true
 }
 
 // nativeRecaptchaPattern WHMCS 自带验证码的全站配置：var recaptcha = {"siteKey":"...","apiObject":"grecaptcha",...}。
@@ -128,6 +154,26 @@ func solveCaptcha(ctx context.Context, env provider.Env, page *page, values url.
 	captcha, found := detectCaptcha(page.doc, page.resp.Body, context)
 	if !found {
 		return "", nil
+	}
+	if captcha.kind == solver.KindImage {
+		imgURL := htmlutil.Resolve(pageURL, captcha.imageURL)
+		resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: imgURL, Header: http.Header{"Accept": {"image/*"}}})
+		if err != nil {
+			return "", fmt.Errorf("image captcha: %w", err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("image captcha: %w", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL})
+		}
+		solution, err := env.Solve(ctx, solver.Challenge{Kind: solver.KindImage, Image: resp.Body, PageURL: pageURL, Purpose: purpose + " 图片验证码"})
+		if err != nil {
+			return "", err
+		}
+		code := strings.TrimSpace(solution.Token)
+		if code == "" {
+			return "", errors.New("image captcha: empty answer")
+		}
+		values.Set(captcha.field, code)
+		return solution.SolvedBy, nil
 	}
 	solution, err := pre.Solve(ctx, env, captcha.challenge(pageURL, purpose))
 	if err != nil {

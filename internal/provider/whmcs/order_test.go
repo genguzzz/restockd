@@ -524,3 +524,87 @@ func TestCheckoutFormSkipsEarlierMiniForm(t *testing.T) {
 		t.Fatalf("without #frmCheckout, the a=checkout form with gateways wins, got %q %v", gateway, err)
 	}
 }
+
+// ResiUX nhb_cart 主题：完整校验 CheckSession（.nhb-user-name / 余额）、结算总额（.nhb-co-total）与内置图片验证码锁单。
+func TestPlaceOrderResiUXTheme(t *testing.T) {
+	var gotCheckout url.Values
+	var imgFetched int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch {
+		case r.URL.Path == "/store/vps":
+			fmt.Fprint(w, `<html><body><div class="nhb-user-name">resiux01-gengu</div><a href="/logout.php">退出登录</a></body></html>`)
+		case r.URL.Path == "/clientarea.php":
+			fmt.Fprint(w, `<html><body><a href="/logout.php">退出登录</a><div class="nhb-user-name">resiux01-gengu</div><a class="nhb-stat" href="/clientarea.php?action=addfunds"><div class="nhb-stat-label">账户余额</div><div class="nhb-stat-value">¥12.50</div></a></body></html>`)
+		case r.URL.Path == "/includes/verifyimage.php":
+			imgFetched++
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("FAKEPNG"))
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "view":
+			fmt.Fprint(w, `<html><body><input type="hidden" name="token" value="`+fakeToken+`"/></body></html>`)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "empty" && r.Method == http.MethodPost:
+			http.Redirect(w, r, "/cart.php?a=view", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add":
+			http.Redirect(w, r, "/cart.php?a=confproduct&i=0", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "confproduct":
+			fmt.Fprint(w, `<html><body><form id="frmConfigureProduct" method="post" action="/cart.php?a=confproduct">
+<input type="hidden" name="token" value="`+fakeToken+`"/>
+<input type="hidden" name="i" value="0"/>
+<select name="billingcycle"><option value="monthly" selected>月付</option></select>
+<input type="text" name="hostname" value=""/><input type="text" name="rootpw" value=""/>
+</form></body></html>`)
+		case r.URL.Path == "/cart.php" && r.Method == http.MethodPost && r.PostForm.Get("a") == "confproduct":
+			// ajax=1 校验通过返回空响应。
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "checkout" && r.Method == http.MethodGet:
+			fmt.Fprint(w, `<html><body><div id="order-nhb"><form id="frmCheckout" method="post" action="/cart.php?a=checkout">
+<input type="hidden" name="token" value="`+fakeToken+`"/>
+<div class="nhb-co-total"><span>应付总额</span><strong>¥118.00</strong></div>
+<input type="radio" name="paymentmethod" value="alipay" checked/>
+<img id="inputCaptchaImage" src="/includes/verifyimage.php"/>
+<input id="inputCaptcha" name="code"/>
+</form></div></body></html>`)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "checkout" && r.Method == http.MethodPost:
+			gotCheckout = r.PostForm
+			if r.PostForm.Get("code") != "LJEUDN" {
+				fmt.Fprint(w, `<html><body><div class="alert alert-danger">验证码错误</div></body></html>`)
+				return
+			}
+			http.Redirect(w, r, "/cart.php?a=complete&orderid=888", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "complete":
+			fmt.Fprint(w, `<html><body><p>您的订单号是：<strong>888</strong></p><a href="/viewinvoice.php?id=999">查看账单</a></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	site := domain.Site{ID: "resiux", Name: "ResiUX", BaseURL: server.URL, Config: map[string]string{"groups": "vps", "currency": "CNY"}}
+	instance, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := instance.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	slv := &recordingSolver{token: "LJEUDN"}
+	env := provider.Env{Site: site, Client: client, Session: session, Solver: slv}
+
+	info, err := p.CheckSession(context.Background(), env)
+	if err != nil {
+		t.Fatalf("CheckSession: %v", err)
+	}
+	if info.Identity != "resiux01-gengu" || info.Balance == nil || info.Balance.Cents != 1250 || info.Balance.Currency != "CNY" {
+		t.Fatalf("unexpected session info: %+v", info)
+	}
+
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "4", Cycle: domain.CycleMonthly})
+	if err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+	if result.OrderID != "888" || result.InvoiceID != "999" || result.Total != (domain.Money{Cents: 11800, Currency: "CNY"}) {
+		t.Fatalf("unexpected order result: %+v", result)
+	}
+	if imgFetched != 1 || slv.calls != 1 || gotCheckout.Get("code") != "LJEUDN" || gotCheckout.Get("paymentmethod") != "alipay" {
+		t.Fatalf("imgFetched=%d calls=%d checkout=%v", imgFetched, slv.calls, gotCheckout)
+	}
+}

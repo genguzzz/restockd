@@ -132,12 +132,12 @@ var cycleWords = []struct {
 	words []string
 	cycle domain.BillingCycle
 }{
-	{[]string{"semi-annually", "semiannually", "semi annually", "半年"}, domain.CycleSemiannually},
+	{[]string{"semi-annually", "semiannually", "semi annually", "半年", "/ 半年", "/半年"}, domain.CycleSemiannually},
 	{[]string{"biennially", "两年"}, domain.CycleBiennially},
 	{[]string{"triennially", "三年"}, domain.CycleTriennially},
-	{[]string{"annually", "yearly", "年付", "年缴", "每年", "包年", "/yr", "/year"}, domain.CycleAnnually},
-	{[]string{"quarterly", "季付", "季缴", "每季", "季度"}, domain.CycleQuarterly},
-	{[]string{"monthly", "月付", "月缴", "每月", "包月", "/mo", "/month"}, domain.CycleMonthly},
+	{[]string{"annually", "yearly", "年付", "年缴", "每年", "包年", "/yr", "/year", "/ 年", "/年"}, domain.CycleAnnually},
+	{[]string{"quarterly", "季付", "季缴", "每季", "季度", "/ 季", "/季"}, domain.CycleQuarterly},
+	{[]string{"monthly", "月付", "月缴", "每月", "包月", "/mo", "/month", "/ 月", "/月"}, domain.CycleMonthly},
 	{[]string{"one time", "one-time", "onetime", "free", "一次性"}, domain.CycleOneTime},
 }
 

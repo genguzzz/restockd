@@ -45,7 +45,7 @@ func meta() provider.Meta {
 		MinInterval:     20 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
-		Captcha:         []solver.Kind{solver.KindRecaptchaV2, solver.KindTurnstile},
+		Captcha:         []solver.Kind{solver.KindRecaptchaV2, solver.KindTurnstile, solver.KindImage},
 		ConfigFields: []provider.Field{
 			{Key: configGroups, Label: "商品组", Type: provider.FieldList, Required: true, Placeholder: "cox-isp-vps", Help: "store/<组名> 中的组名或 cart.php?gid=<数字>，逗号或换行分隔"},
 			{Key: configCurrency, Label: "默认货币", Type: provider.FieldText, Default: "USD", Help: "价格只写 $ 时按此货币解析"},
@@ -163,14 +163,14 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 			return
 		}
 		product := domain.Product{ID: match[1], Group: group, FetchedAt: now, URL: pageURL}
-		product.Name = htmlutil.CleanText(node.Find(".package-title, .product-title, header span, h3, h4").First().Text())
+		product.Name = htmlutil.CleanText(node.Find(".package-title, .product-title, .nhb-plan-name, [id$='-name'], header span, h3, h4").First().Text())
 		product.Prices = p.parsePrices(node)
 		product.Specs = parseSpecs(node)
 		if product.Specs.Location == "" {
 			product.Specs.Location = p.location
 		}
 		product.Stock = parseStock(node)
-		if href := node.Find("a.btn-order-now").First().AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
+		if href := node.Find("a.btn-order-now, .nhb-plan-cta a").First().AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
 			product.URL = htmlutil.Resolve(pageURL, href)
 		}
 		if product.Name != "" {
@@ -184,7 +184,7 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 }
 
 func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
-	amountText := node.Find(".price-amount, .price span.price, .product-pricing .price").First().Text()
+	amountText := node.Find(".price-amount, .price span.price, .product-pricing .price, .nhb-plan-price, [id$='-price']").First().Text()
 	if strings.TrimSpace(amountText) == "" {
 		amountText = node.Find(".product-pricing, .price").First().Text()
 	}
@@ -192,7 +192,7 @@ func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
 	if !ok {
 		return nil
 	}
-	cycleText := node.Find(".price-cycle, .billing-cycle, .product-pricing").First().Text()
+	cycleText := node.Find(".price-cycle, .billing-cycle, .product-pricing, .nhb-plan-price, [id$='-price']").First().Text()
 	cycle := htmlutil.ParseCycle(cycleText)
 	if cycle == "" {
 		cycle = domain.CycleMonthly
@@ -209,10 +209,10 @@ var (
 	trafficPattern   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB)\b.*(?:Traffic|Transfer|流量)`)
 	ipv4Pattern      = regexp.MustCompile(`(?i)^(.*ipv4.*)$`)
 	unlimitedPattern = regexp.MustCompile(`(?i)^(.*(?:unlimited.*traffic|traffic.*unlimited).*)$`)
-	// 「标签：数值」写法（中文主题常见：内存：512MB、流量：1000GB、位置：日本 东京）。
-	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|RAM|Memory)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
-	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:流量|Traffic|Transfer|Bandwidth Quota)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(GB|TB)\b`)
-	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|Location|Datacenter)\s*[：:]\s*(.+)$`)
+	// 「标签：数值」或「标签 数值」写法（中文主题常见：内存：512MB、内存 1 GB、月流量 2T、线路 美国 AT&T 家宽）。
+	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|RAM|Memory)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
+	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
+	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:]\s*|\s+)(.+)$`)
 	ipLabelPattern       = regexp.MustCompile(`(?i)^IP\s*[：:]\s*(.+)$`)
 )
 
@@ -275,7 +275,7 @@ var specRules = []specRule{
 // parseSpecs 从特性列表逐行识别规格：每行跑一遍所有未设置字段的规则（一行可含多项），都没命中的行进入 Extra。
 func parseSpecs(node *goquery.Selection) domain.Specs {
 	specs := domain.Specs{Extra: map[string]string{}}
-	content, _ := node.Find(".package-content, .product-desc, .package-body").First().Html()
+	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs").First().Html()
 	extraIndex := 0
 	for _, line := range linePattern.Split(content, -1) {
 		text := htmlutil.CleanText(stripTags(line))
@@ -332,7 +332,8 @@ func sizeGB(value, unit string) int {
 }
 
 var (
-	availablePattern = regexp.MustCompile(`(?i)(\d+)\s*(available|可用|剩余|剩餘|in stock)`)
+	availablePattern       = regexp.MustCompile(`(?i)(\d+)\s*(available|可用|剩余|剩餘|in stock)`)
+	availablePrefixPattern = regexp.MustCompile(`(?i)(?:仅剩|僅剩|剩余|剩餘|库存|庫存)\s*(\d+)`)
 	// outOfStockPattern 缺货文案：商品卡片、加购页与下单错误共用。
 	outOfStockPattern = regexp.MustCompile(`(?i)out of stock|currently unavailable|sold out|缺货|缺貨|售罄|库存不足|庫存不足`)
 )
@@ -341,8 +342,15 @@ var (
 // 缺货一律 Qty=0，便于前端与关注规则统一判断。
 func parseStock(node *goquery.Selection) domain.Stock {
 	zero := 0
-	qtyText := htmlutil.CleanText(node.Find(".package-qty, .qty, .product-qty").First().Text())
+	qtyText := htmlutil.CleanText(node.Find(".package-qty, .qty, .product-qty, .nhb-plan-state").First().Text())
 	if match := availablePattern.FindStringSubmatch(qtyText); match != nil {
+		qty, _ := strconv.Atoi(match[1])
+		if qty == 0 {
+			return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: qtyText}
+		}
+		return domain.Stock{Status: domain.StockIn, Qty: &qty}
+	}
+	if match := availablePrefixPattern.FindStringSubmatch(qtyText); match != nil {
 		qty, _ := strconv.Atoi(match[1])
 		if qty == 0 {
 			return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: qtyText}
@@ -354,7 +362,7 @@ func parseStock(node *goquery.Selection) domain.Stock {
 	}
 	// 未开库存控制的商品没有数量标签，只能看下单按钮：standard_cart 的 id 为 product<N>-order-button，
 	// 友好 URL 主题链接是 /store/<组>/<商品> 而非 cart.php?a=add。
-	button := node.Find("[id$='-order-button'], a.btn-order-now, a[href*='a=add']").First()
+	button := node.Find("[id$='-order-button'], a.btn-order-now, a[href*='a=add'], .nhb-plan-cta a").First()
 	if button.Length() > 0 {
 		if button.HasClass("disabled") || button.Is("[disabled]") {
 			return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "order button disabled"}

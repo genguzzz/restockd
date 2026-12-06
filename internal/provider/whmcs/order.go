@@ -17,6 +17,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 var (
@@ -150,12 +151,12 @@ func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider
 		// 有的主题（如 SixtyNet 的 Lagom2）商品组页面不放退出链接：再看客户中心，带退出链接且不是登录表单才算已登录。
 		return provider.SessionInfo{}, provider.ErrSessionExpired
 	}
-	info := provider.SessionInfo{Identity: htmlutil.CleanText(doc.Find(".client-name, .user-name, .dropdown-toggle .item-text, .panel-title-user").First().Text())}
+	info := provider.SessionInfo{Identity: htmlutil.CleanText(doc.Find(".client-name, .user-name, .nhb-user-name, .dropdown-toggle .item-text, .panel-title-user").First().Text())}
 	if areaErr == nil {
 		if info.Identity == "" {
-			info.Identity = htmlutil.CleanText(area.doc.Find(".client-name, .user-name, .panel-title-user").First().Text())
+			info.Identity = htmlutil.CleanText(area.doc.Find(".client-name, .user-name, .nhb-user-name, .panel-title-user").First().Text())
 		}
-		if money, ok := htmlutil.ParseMoney(area.doc.Find(".client-credit, .credit-balance, [data-credit-balance]").First().Text(), p.currency); ok {
+		if money, ok := htmlutil.ParseMoney(area.doc.Find(".client-credit, .credit-balance, [data-credit-balance], a[href*='action=addfunds'] .nhb-stat-value").First().Text(), p.currency); ok {
 			info.Balance = &money
 		}
 	}
@@ -179,7 +180,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	purpose := fmt.Sprintf("%s 锁单 pid=%s", env.Site.Name, spec.ProductID)
 	checkoutURL := p.baseURL + "/cart.php?a=checkout"
 	var pre *provider.Prefetch
-	if captcha, ok := p.knownCheckoutCaptcha(); ok && !spec.DryRun {
+	if captcha, ok := p.knownCheckoutCaptcha(); ok && captcha.kind != solver.KindImage && !spec.DryRun {
 		// 加购到打开结算页要好几个往返，验证码同时在后台解。
 		pre = env.Prefetch(ctx, captcha.challenge(checkoutURL, purpose))
 		defer pre.Stop()
@@ -250,7 +251,7 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 	if checkout, err = p.acceptTerms(ctx, env, checkout); err != nil {
 		return nil, domain.Quote{}, promoUnknown, err
 	}
-	if captcha, ok := detectCaptcha(checkout.doc, checkout.resp.Body, captchaCheckout); ok {
+	if captcha, ok := detectCaptcha(checkout.doc, checkout.resp.Body, captchaCheckout); ok && captcha.kind != solver.KindImage {
 		p.rememberCheckoutCaptcha(captcha)
 	}
 	if checkoutFormNode(checkout.doc).Length() == 0 {
@@ -425,7 +426,7 @@ const (
 
 // promoCodeSelector 主题里展示已应用优惠码的元素。
 // 不能看页面是否含 "promo"：输入框 name="promocode" 永远在页面上。
-const promoCodeSelector = `.promo-code, .view-cart-promotion-code, .promotion-code, .promo-code-applied`
+const promoCodeSelector = `.promo-code, .view-cart-promotion-code, .promotion-code, .promo-code-applied, .nhb-cart-promo-applied`
 
 func (p *Provider) applyPromo(ctx context.Context, env provider.Env, code string) (promoResult, string, error) {
 	view, err := p.get(ctx, env, "/cart.php?a=view")
@@ -486,10 +487,10 @@ func isHidden(node *goquery.Selection) bool {
 }
 
 func fillTotals(doc *goquery.Document, currency string, quote *domain.Quote) {
-	if money, ok := htmlutil.ParseMoney(doc.Find("#totalDueToday, .total-due-today .amt, #totalCartPrice, .order-summary .total").First().Text(), currency); ok {
+	if money, ok := htmlutil.ParseMoney(doc.Find("#totalDueToday, .total-due-today .amt, #totalCartPrice, .order-summary .total, .nhb-co-total strong, .nhb-co-sum-total strong").First().Text(), currency); ok {
 		quote.Total = money
 	}
-	if money, ok := htmlutil.ParseMoney(doc.Find("#discount, .bordered-totals .discount, .promo-discount").First().Text(), currency); ok {
+	if money, ok := htmlutil.ParseMoney(doc.Find("#discount, .bordered-totals .discount, .promo-discount, .nhb-co-sum-rows .is-discount span:last-child").First().Text(), currency); ok {
 		quote.Discount = money
 	}
 	if money, ok := htmlutil.ParseMoney(doc.Find("#subtotal, .subtotal span:last-child").First().Text(), currency); ok {

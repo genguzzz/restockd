@@ -33,3 +33,15 @@ func TestDetectCaptchaAddonConfig(t *testing.T) {
 		t.Fatal("no captcha expected")
 	}
 }
+
+func TestDetectCaptchaImage(t *testing.T) {
+	body := `<html><body><form id="frmCheckout">
+<img id="inputCaptchaImage" src="/includes/verifyimage.php" alt="验证码"/>
+<input id="inputCaptcha" type="text" name="code"/>
+</form></body></html>`
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(body))
+	captcha, ok := detectCaptcha(doc, []byte(body), captchaCheckout)
+	if !ok || captcha.kind != solver.KindImage || captcha.imageURL != "/includes/verifyimage.php" || captcha.field != "code" {
+		t.Fatalf("image captcha not detected: %+v ok=%v", captcha, ok)
+	}
+}

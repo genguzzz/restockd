@@ -260,3 +260,62 @@ func TestCatalogFallsBackToRouteParam(t *testing.T) {
 		t.Fatalf("requests: %v", paths)
 	}
 }
+
+// ResiUX：nhb 自定义主题（.nhb-plan / .nhb-plan-name / .nhb-plan-price / .nhb-plan-specs / .nhb-plan-state）。
+func TestParseGroupResiUX(t *testing.T) {
+	body, err := os.ReadFile("../../../testdata/whmcs/resiux_store_vps.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, _ := New(domain.Site{ID: "resiux", BaseURL: "https://resiux.com", Config: map[string]string{"groups": "vps", "currency": "CNY"}})
+	products, err := instance.(*Provider).ParseGroup(body, "vps", "https://resiux.com/store/vps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(products) != 2 {
+		t.Fatalf("want 2 products, got %d", len(products))
+	}
+	std := products[0]
+	if std.ID != "4" || std.Name != "标准型 1核1G" {
+		t.Fatalf("unexpected first product: %+v", std)
+	}
+	if len(std.Prices) != 1 || std.Prices[0].Cycle != domain.CycleMonthly || std.Prices[0].Amount != (domain.Money{Cents: 11800, Currency: "CNY"}) {
+		t.Fatalf("unexpected price: %+v", std.Prices)
+	}
+	if std.Stock.Status != domain.StockOut || std.Stock.Qty == nil || *std.Stock.Qty != 0 {
+		t.Fatalf("want out of stock qty 0, got %+v", std.Stock)
+	}
+	specs := std.Specs
+	if specs.CPU != "1" || specs.RAMMB != 1024 || specs.DiskGB != 10 || specs.BandwidthMbps != 100 || specs.TrafficGB != 2000 || specs.Location != "美国 AT&T 家宽" || !strings.Contains(specs.IPType, "IPv4") {
+		t.Fatalf("unexpected specs: %+v", specs)
+	}
+	presale := products[1]
+	if presale.ID != "5" || presale.Name != "标准型 1核1G（预售）" || presale.Stock.Status != domain.StockOut {
+		t.Fatalf("unexpected presale product: %+v", presale)
+	}
+}
+
+func TestParseGroupResiUXInStock(t *testing.T) {
+	page := `<html><body><div class="products row"><div class="nhb-plan" id="product4">
+<div class="nhb-plan-name"><span id="product4-name">标准型 1核1G</span></div>
+<div class="nhb-plan-price" id="product4-price">¥118 <small>/ 月</small></div>
+<div class="nhb-plan-state">仅剩 3 台</div>
+<div class="nhb-plan-specs"><div><span>CPU</span><b>1 vCPU</b></div><div><span>内存</span><b>1 GB</b></div></div>
+<div class="nhb-plan-cta"><a href="/cart.php?a=add&amp;pid=4" class="btn nhb-btn-ink">立即购买</a></div>
+</div></div></body></html>`
+	instance, _ := New(domain.Site{ID: "resiux", BaseURL: "https://resiux.com", Config: map[string]string{"groups": "vps", "currency": "CNY"}})
+	products, err := instance.(*Provider).ParseGroup([]byte(page), "vps", "https://resiux.com/store/vps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(products) != 1 {
+		t.Fatalf("want 1 product, got %d", len(products))
+	}
+	p := products[0]
+	if p.Stock.Status != domain.StockIn || p.Stock.Qty == nil || *p.Stock.Qty != 3 {
+		t.Fatalf("want in stock qty 3, got %+v", p.Stock)
+	}
+	if p.URL != "https://resiux.com/cart.php?a=add&pid=4" {
+		t.Fatalf("unexpected order url: %s", p.URL)
+	}
+}
