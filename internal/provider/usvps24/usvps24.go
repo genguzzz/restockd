@@ -3,7 +3,8 @@
 // 监控只读公开库存接口 /api/v1/stock（站点要求：不要轮询首页、套餐页、下单页，否则整个出口 IP
 // 被暂停访问这些页面约 6 小时，返回 429）。下单页 /orders/create 的 Inertia 数据只在锁单 / 报价 /
 // 校验会话时读取，顺带缓存周期价、配置项、系统模板，用来补全目录。
-// 锁单走 /cart/checkout，需要登录会话（laravel_session + XSRF-TOKEN）与 Cloudflare Turnstile token。
+// 锁单走 /cart/checkout，需要登录会话（laravel_session + XSRF-TOKEN）与 Cloudflare Turnstile token；
+// 站点开了 checkoutImageCaptcha 时还要填图片验证码（GET /checkout/vcode，按会话出题，字段 img_captcha）。
 package usvps24
 
 import (
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -23,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
@@ -47,7 +50,7 @@ func meta() provider.Meta {
 		MinInterval:     70 * time.Second,
 		DefaultInterval: 70 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
-		Captcha:         []solver.Kind{solver.KindTurnstile},
+		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
 		// 页面被封约 6 小时且 429 不带 Retry-After：提前重试只会让站点重新计时。
 		RateLimitCooldown: 6 * time.Hour,
 		ConfigFields: []provider.Field{
@@ -64,6 +67,8 @@ type Provider struct {
 	props   *checkoutProps
 	// turnstileKey 全站统一的 Turnstile sitekey（下单页 / 登录页 props 里都有），锁单时据此提前求解。
 	turnstileKey string
+	// imageCaptcha 站点要求过图片验证码（props 标记或曾因缺码被拒），之后每次锁单都先取码。
+	imageCaptcha bool
 }
 
 var (
@@ -94,12 +99,16 @@ type pageData struct {
 type checkoutProps struct {
 	Errors           map[string]any `json:"errors"`
 	TurnstileSiteKey string         `json:"turnstileSiteKey"`
-	Promo            *rawPromo      `json:"promo"`
-	Products         []rawProduct   `json:"products"`
-	Gateways         []string       `json:"gateways"`
-	BalanceCents     int64          `json:"balanceCents"`
-	IsGuest          bool           `json:"isGuest"`
-	Auth             struct {
+	// CheckoutImageCaptcha 结算需填图片验证码（站点前端同名 prop）。
+	CheckoutImageCaptcha bool `json:"checkoutImageCaptcha"`
+	// EmailVerified 站点要求账号邮箱已验证才能结算（未验证时结算、取验证码都会被重定向到 /verify-email）。
+	EmailVerified *bool        `json:"emailVerified"`
+	Promo         *rawPromo    `json:"promo"`
+	Products      []rawProduct `json:"products"`
+	Gateways      []string     `json:"gateways"`
+	BalanceCents  int64        `json:"balanceCents"`
+	IsGuest       bool         `json:"isGuest"`
+	Auth          struct {
 		User *struct {
 			Email string `json:"email"`
 			Name  string `json:"name"`
@@ -407,6 +416,9 @@ func (p *Provider) loadCheckout(ctx context.Context, env provider.Env) (*checkou
 	if props.TurnstileSiteKey != "" {
 		p.turnstileKey = props.TurnstileSiteKey
 	}
+	if props.CheckoutImageCaptcha {
+		p.imageCaptcha = true
+	}
 	p.mu.Unlock()
 	return &props, data.Version, nil
 }
@@ -520,7 +532,9 @@ func (p *Provider) postJSON(ctx context.Context, env provider.Env, path string, 
 	if err != nil {
 		return nil, err
 	}
-	header := http.Header{"X-Requested-With": {"XMLHttpRequest"}, "Accept": {"application/json"}}
+	// Referer 必带：站点校验失败用 back() 跳回"上一页"，无 Referer 时取会话里最后访问的地址——
+	// 锁单前刚取过验证码图 / 读过下单页，会被带回图片或 /orders/create，拿不到 /cart 上的错误信息。
+	header := http.Header{"X-Requested-With": {"XMLHttpRequest"}, "Accept": {"application/json"}, "Referer": {p.baseURL + "/cart"}}
 	if version != "" {
 		header.Set("Accept", "text/html, application/xhtml+xml")
 		header.Set("X-Inertia", "true")
@@ -649,6 +663,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if !product.Available {
 		return domain.OrderResult{}, provider.ErrOutOfStock
 	}
+	if props.EmailVerified != nil && !*props.EmailVerified {
+		return domain.OrderResult{}, errEmailUnverified
+	}
 	quote, err := p.quote(ctx, env, product, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
@@ -662,7 +679,15 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	timings.Lap("prepare")
 	if spec.DryRun {
-		return domain.OrderResult{Total: quote.Total, Message: fmt.Sprintf("dry run: product available, gateway=%s, turnstile=%t; %s", gateway, props.TurnstileSiteKey != "", timings)}, nil
+		imageNote := ""
+		if p.needsImageCode() {
+			code, err := p.imageCode(ctx, env, purpose)
+			if err != nil {
+				return domain.OrderResult{}, err
+			}
+			imageNote = ", image_code=" + code
+		}
+		return domain.OrderResult{Total: quote.Total, Message: fmt.Sprintf("dry run: product available, gateway=%s, turnstile=%t%s; %s", gateway, props.TurnstileSiteKey != "", imageNote, timings)}, nil
 	}
 	item, err := buildItem(product, spec)
 	if err != nil {
@@ -676,23 +701,114 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		"pick_ip_ack":        map[string]any{},
 		"purchase_terms_ack": true,
 	}
-	if props.TurnstileSiteKey != "" {
-		solution, err := pre.Solve(ctx, env, p.cartChallenge(props.TurnstileSiteKey, purpose))
+	var result domain.OrderResult
+	var codes []string
+	for attempt := 1; ; attempt++ {
+		if props.TurnstileSiteKey != "" && payload["cf_turnstile_response"] == nil {
+			solution, err := pre.Solve(ctx, env, p.cartChallenge(props.TurnstileSiteKey, purpose))
+			if err != nil {
+				return domain.OrderResult{}, err
+			}
+			payload["cf_turnstile_response"] = solution.Token
+			timings.Lap("captcha_wait")
+			if pre != nil {
+				timings.Note("captcha_solve", pre.Elapsed())
+			}
+		}
+		if p.needsImageCode() {
+			code, err := p.imageCode(ctx, env, purpose)
+			if err != nil {
+				return domain.OrderResult{}, err
+			}
+			payload["img_captcha"] = code
+			codes = append(codes, code)
+			timings.Lap("image_code")
+		}
+		resp, err := p.postJSON(ctx, env, "/cart/checkout", payload, version)
 		if err != nil {
+			logOf(env).Warn("usvps24 checkout request failed", "product", spec.ProductID, "attempt", attempt, "err", err)
 			return domain.OrderResult{}, err
 		}
-		payload["cf_turnstile_response"] = solution.Token
+		timings.Lap("submit")
+		result, err = parseCheckoutResult(resp, p.baseURL, quote)
+		logOf(env).Info("usvps24 checkout", "product", spec.ProductID, "attempt", attempt, "img_captcha", payload["img_captcha"],
+			"http", resp.StatusCode, "invoice", result.InvoiceID, "err", err)
+		retry := attempt < maxCheckoutAttempts
+		switch {
+		case retry && errors.Is(err, errImageCode):
+			// 识别错或站点刚开启图片验证码：换一张重试。Turnstile 是否已被消耗未知，一并重解。
+			p.mu.Lock()
+			p.imageCaptcha = true
+			p.mu.Unlock()
+			delete(payload, "cf_turnstile_response")
+			pre = nil
+			continue
+		case retry && errors.Is(err, errTurnstile):
+			delete(payload, "cf_turnstile_response")
+			pre = nil
+			continue
+		}
+		result.Message = timings.Append(result.Message)
+		if len(codes) > 0 {
+			// 订单记录里保留每次提交的图片验证码与次数，配合 turnstile-solver 的样本图（文件名含答案）排查认错。
+			result.Message += fmt.Sprintf("; attempts=%d image_codes=%s", attempt, strings.Join(codes, ","))
+		}
+		return result, err
 	}
-	timings.Lap("captcha_wait")
-	timings.Note("captcha_solve", pre.Elapsed())
-	resp, err := p.postJSON(ctx, env, "/cart/checkout", payload, version)
+}
+
+func logOf(env provider.Env) *slog.Logger {
+	if env.Log != nil {
+		return env.Log
+	}
+	return slog.Default()
+}
+
+// maxCheckoutAttempts 验证码被拒时最多提交几次（图片验证码 OCR 偶尔认错）。
+const maxCheckoutAttempts = 3
+
+// errEmailUnverified 账号邮箱未验证：站点拒绝结算，需人工点验证邮件，重试无用。
+var errEmailUnverified = fmt.Errorf("%w: 账号邮箱未验证，usvps24 要求先验证邮箱才能结算", provider.ErrOrderRejected)
+
+var (
+	errImageCode = errors.New("image code rejected")
+	errTurnstile = errors.New("turnstile rejected")
+)
+
+func (p *Provider) needsImageCode() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.imageCaptcha
+}
+
+// imageCode 取一张图片验证码（站点按会话出题，新图作废旧图）并求解。
+func (p *Provider) imageCode(ctx context.Context, env provider.Env, purpose string) (string, error) {
+	imageURL := fmt.Sprintf("%s/checkout/vcode?t=%d", p.baseURL, time.Now().UnixMilli())
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: imageURL, Header: http.Header{"Accept": {"image/*"}}})
 	if err != nil {
-		return domain.OrderResult{}, err
+		return "", fmt.Errorf("image code: %w", err)
 	}
-	timings.Lap("submit")
-	result, err := parseCheckoutResult(resp, p.baseURL, quote)
-	result.Message = timings.Append(result.Message)
-	return result, err
+	switch {
+	case resp.StatusCode != http.StatusOK:
+		return "", fmt.Errorf("image code: %w", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL})
+	case strings.Contains(resp.URL, "/verify-email"):
+		return "", errEmailUnverified
+	case !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/"):
+		logOf(env).Warn("usvps24 image code: not an image", "url", resp.URL, "content_type", resp.Header.Get("Content-Type"))
+		return "", provider.ErrSessionExpired // 未登录时被重定向到登录页
+	}
+	started := time.Now()
+	solution, err := env.Solve(ctx, solver.Challenge{Kind: solver.KindImage, Image: resp.Body, PageURL: p.baseURL + "/cart", Purpose: purpose + " 图片验证码"})
+	if err != nil {
+		logOf(env).Warn("usvps24 image code solve failed", "bytes", len(resp.Body), "err", err)
+		return "", err
+	}
+	code := strings.TrimSpace(solution.Token)
+	logOf(env).Info("usvps24 image code", "answer", code, "solved_by", solution.SolvedBy, "bytes", len(resp.Body), "ms", time.Since(started).Milliseconds())
+	if code == "" {
+		return "", errors.New("image code: empty answer")
+	}
+	return code, nil
 }
 
 // cartChallenge 结算用的 Turnstile（站点前端在 /cart 页渲染）。
@@ -749,7 +865,7 @@ func parseCheckoutResult(resp *fetch.Response, baseURL string, quote domain.Quot
 	}
 	data, err := ParsePage(resp.Body)
 	if err != nil {
-		return result, fmt.Errorf("checkout response: %w", err)
+		return result, fmt.Errorf("checkout response: %w (http %d, url %s, body %q)", err, resp.StatusCode, resp.URL, snippet(resp.Body))
 	}
 	var props struct {
 		Errors map[string]any `json:"errors"`
@@ -757,8 +873,14 @@ func parseCheckoutResult(resp *fetch.Response, baseURL string, quote domain.Quot
 	_ = json.Unmarshal(data.Props, &props)
 	if messages := laravelErrors(props.Errors); len(messages) > 0 {
 		message := strings.Join(messages, "; ")
-		if strings.Contains(strings.ToLower(message), "stock") || strings.Contains(message, "售罄") || strings.Contains(message, "库存") {
+		lower := strings.ToLower(message)
+		switch {
+		case strings.Contains(lower, "stock") || strings.Contains(message, "售罄") || strings.Contains(message, "库存"):
 			return result, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+		case props.Errors["img_captcha"] != nil || strings.Contains(lower, "image code") || strings.Contains(message, "图片验证码") || strings.Contains(message, "图形验证码"):
+			return result, fmt.Errorf("%w: %w: checkout rejected: %s", provider.ErrOrderRejected, errImageCode, message)
+		case props.Errors["cf_turnstile_response"] != nil:
+			return result, fmt.Errorf("%w: %w: checkout rejected: %s", provider.ErrOrderRejected, errTurnstile, message)
 		}
 		return result, fmt.Errorf("%w: checkout rejected: %s", provider.ErrOrderRejected, message)
 	}
@@ -769,4 +891,16 @@ func parseCheckoutResult(resp *fetch.Response, baseURL string, quote domain.Quot
 		}
 	}
 	return result, fmt.Errorf("unrecognized checkout result: component=%s url=%s", data.Component, data.URL)
+}
+
+// snippet 响应正文开头（去掉多余空白），用于在错误与日志里定位站点返回了什么。
+func snippet(body []byte) string {
+	if !utf8.Valid(body) {
+		return fmt.Sprintf("<binary %d bytes, %s>", len(body), http.DetectContentType(body))
+	}
+	text := strings.Join(strings.Fields(string(body)), " ")
+	if len(text) > 300 {
+		text = text[:300] + "…"
+	}
+	return text
 }

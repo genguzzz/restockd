@@ -22,6 +22,8 @@ const (
 	KindRecaptchaV2 Kind = "recaptcha_v2"
 	KindRecaptchaV3 Kind = "recaptcha_v3"
 	KindHCaptcha    Kind = "hcaptcha"
+	// KindImage 传统图片验证码：Image 是图片原始字节，Solution.Token 是识别出的字符。
+	KindImage Kind = "image"
 )
 
 // ErrUnsupported Solver 不支持该类型。
@@ -35,6 +37,8 @@ type Challenge struct {
 	Action  string `json:"action,omitempty"`
 	// Invisible 隐形 reCAPTCHA v2（无勾选框，提交时 grecaptcha.execute）：打码服务需按 invisible 求解，否则 token 会被站点拒绝。
 	Invisible bool `json:"invisible,omitempty"`
+	// Image KindImage 的图片原始字节（JSON 里是 base64，界面据此显示图片）。
+	Image []byte `json:"image,omitempty"`
 	// Proxy 站点当前出口的代理地址（直连为空）：求解服务应经同一出口生成 token，站点会拒绝换了 IP 或被拉黑出口的 token。
 	// 可能含代理凭据，不回传界面。
 	Proxy     string `json:"-"`

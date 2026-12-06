@@ -174,3 +174,21 @@ func TestExternalSolverSendsInvisible(t *testing.T) {
 		t.Fatalf("direct egress must omit proxy: %+v", got[1])
 	}
 }
+
+// 图片验证码：外部服务收到 base64 图片，返回的 token 即答案。
+func TestExternalSolverSendsImage(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"token":"CR4KQ"}`))
+	}))
+	defer server.Close()
+	s := &ExternalSolver{Endpoint: server.URL}
+	solution, err := s.Solve(context.Background(), Challenge{Kind: KindImage, Image: []byte{0x89, 'P', 'N', 'G'}, PageURL: "https://usvps24.com/cart"})
+	if err != nil || solution.Token != "CR4KQ" {
+		t.Fatalf("solution %+v err %v", solution, err)
+	}
+	if got["kind"] != "image" || got["image"] != "iVBORw==" {
+		t.Fatalf("unexpected request %v", got)
+	}
+}

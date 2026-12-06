@@ -125,10 +125,12 @@ describe('applyProductDefaults', () => {
 })
 
 describe('defaultAccount', () => {
-  const account = (id: string, status: Account['status']) => ({ id, status }) as Account
-  it('prefers the first active account', () => {
+  const account = (id: string, status: Account['status'], created_at = '2026-01-01T00:00:00Z') => ({ id, status, created_at }) as Account
+  it('prefers the newest active account', () => {
     expect(defaultAccount([account('a', 'expired'), account('b', 'active')])?.id).toBe('b')
     expect(defaultAccount([account('a', 'unknown')])?.id).toBe('a')
+    expect(defaultAccount([account('a', 'active', '2026-11-26T05:49:10Z'), account('b', 'active', '2026-12-05T08:07:34Z')])?.id).toBe('b')
+    expect(defaultAccount([account('a', 'expired', '2026-11-26T05:49:10Z'), account('b', 'active', '2026-01-01T00:00:00Z')])?.id).toBe('b')
     expect(defaultAccount([])).toBeUndefined()
   })
 })

@@ -3,6 +3,7 @@ package solver
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 //
 //	POST <endpoint>  Authorization: Bearer <token>
 //	请求 {"kind":"turnstile","site_key":"...","page_url":"...","action":"..."}，隐形 reCAPTCHA v2 另带 "invisible":true；
+//	图片验证码 {"kind":"image","image":"<base64>","page_url":"..."}，响应的 token 即识别出的字符；
 //	站点走代理出口时另带 "proxy":"socks5://host:port"，求解服务应经该代理生成 token
 //	响应 {"token":"...","cookies":"a=1; b=2","user_agent":"..."}，失败时 {"error":"..."}
 //
@@ -51,6 +53,9 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	}
 	if challenge.Proxy != "" {
 		payload["proxy"] = challenge.Proxy
+	}
+	if len(challenge.Image) > 0 {
+		payload["image"] = base64.StdEncoding.EncodeToString(challenge.Image)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

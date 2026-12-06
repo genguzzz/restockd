@@ -57,6 +57,7 @@ export const challengeKindMeta: Record<ChallengeKind, TagMeta> = {
   recaptcha_v2: { label: 'reCAPTCHA v2', type: 'warning' },
   recaptcha_v3: { label: 'reCAPTCHA v3', type: 'warning' },
   hcaptcha: { label: 'hCaptcha', type: 'warning' },
+  image: { label: '图片验证码', type: 'warning' },
 }
 
 const notifyChannelLabels: Record<string, string> = { telegram: 'Telegram', email: '邮件', bark: 'Bark' }

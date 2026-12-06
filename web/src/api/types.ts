@@ -28,7 +28,7 @@ export type EventType =
   | 'poll_error'
   | 'poll_recovered'
   | 'account'
-export type ChallengeKind = 'turnstile' | 'recaptcha_v2' | 'recaptcha_v3' | 'hcaptcha'
+export type ChallengeKind = 'turnstile' | 'recaptcha_v2' | 'recaptcha_v3' | 'hcaptcha' | 'image'
 export type FieldType = 'text' | 'list' | 'bool' | 'password'
 
 export interface ProviderField {
@@ -330,6 +330,8 @@ export interface Challenge {
   action?: string
   /** 隐形 reCAPTCHA v2：页面无勾选框 */
   invisible?: boolean
+  /** 图片验证码（kind=image）：图片字节的 base64 */
+  image?: string
   site_id: string
   account_id?: string
   purpose: string

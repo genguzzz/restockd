@@ -39,9 +39,10 @@ export function applyProductDefaults(spec: OrderSpecState, product: Product): Or
   return { ...spec, cycle, options, os: osValid ? spec.os : null }
 }
 
-// 默认账号：第一个会话有效的，否则第一个
+// 默认账号：最新添加的会话有效账号，否则最新添加的（新增账号即成为该站默认下单账号）
 export function defaultAccount(accounts: readonly Account[]): Account | undefined {
-  return accounts.find((item) => item.status === 'active') ?? accounts[0]
+  const newest = [...accounts].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+  return newest.find((item) => item.status === 'active') ?? newest[0]
 }
 
 export interface PriceEstimate {

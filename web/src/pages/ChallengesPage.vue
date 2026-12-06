@@ -43,6 +43,7 @@ const kindHelp: Record<ChallengeKind, string> = {
   recaptcha_v2: '在目标站点页面勾选验证后，从开发者工具复制 g-recaptcha-response 的值。',
   recaptcha_v3: '在目标站点页面触发操作后，从开发者工具复制 g-recaptcha-response（或 grecaptcha.execute 返回）的 token。',
   hcaptcha: '在目标站点页面完成验证后，从开发者工具复制 h-captcha-response 的值。',
+  image: '照图片输入字符（不区分大小写），图片与当前会话绑定，过期后任务会重新取图。',
 }
 
 // 隐形 reCAPTCHA v2 没有勾选框：在目标页控制台执行后复制返回的 token（2 分钟内有效）。
@@ -182,6 +183,10 @@ onMounted(() => {
               <n-text depth="3">页面</n-text>
               <a :href="pending.challenge.page_url" target="_blank" rel="noopener noreferrer" class="link">{{ pending.challenge.page_url }}</a>
             </div>
+            <div v-if="pending.challenge.image" class="meta-row">
+              <n-text depth="3">图片</n-text>
+              <img :src="`data:image/png;base64,${pending.challenge.image}`" alt="验证码" class="code-img" />
+            </div>
             <div v-if="pending.challenge.site_key" class="meta-row">
               <n-text depth="3">site_key</n-text>
               <span class="key">
@@ -202,7 +207,10 @@ onMounted(() => {
           </div>
           <n-text depth="3" class="help">{{ pending.challenge.invisible ? invisibleHelp : kindHelp[pending.challenge.kind] }}</n-text>
           <n-form label-placement="top" size="small" class="solve-form">
-            <n-form-item label="Token">
+            <n-form-item v-if="pending.challenge.kind === 'image'" label="验证码">
+              <n-input v-model:value="formOf(pending.id).token" placeholder="输入图片中的字符" @keydown.enter.prevent="submit(pending)" />
+            </n-form-item>
+            <n-form-item v-else label="Token">
               <n-input v-model:value="formOf(pending.id).token" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" placeholder="粘贴验证 token" />
             </n-form-item>
             <n-collapse>
@@ -244,6 +252,11 @@ onMounted(() => {
 }
 .purpose {
   word-break: break-word;
+}
+.code-img {
+  max-width: 220px;
+  border-radius: 4px;
+  background: #fff;
 }
 .countdown {
   font-variant-numeric: tabular-nums;

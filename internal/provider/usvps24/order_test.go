@@ -29,6 +29,14 @@ type fakeSite struct {
 	checkoutBody map[string]any
 	checkoutHdr  http.Header
 	rejectWith   string
+	// 图片验证码：imageCodes 依次作为每张图的答案，requireImage 时结算校验 img_captcha。
+	requireImage bool
+	imageCodes   []string
+	currentCode  string
+	vcodeHits    int
+	checkoutHits int
+	cartErrors   map[string]any
+	lastGet      string // 会话里的"上一页"：Laravel back() 无 Referer 时跳回它
 	jsonHits     int
 	htmlHits     int
 	stockHits    int
@@ -74,6 +82,13 @@ func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
+	back := r.Referer()
+	if back == "" {
+		back = f.lastGet
+	}
+	if r.Method == http.MethodGet && r.URL.Path != "/cart" {
+		f.lastGet = r.URL.String()
+	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/stock":
 		raw, _ := os.ReadFile("../../../testdata/usvps24/stock.json")
@@ -96,18 +111,45 @@ func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"code":"bf2026","discount_cents":3760}`))
+	case r.Method == http.MethodGet && r.URL.Path == "/checkout/vcode":
+		f.currentCode = f.imageCodes[min(f.vcodeHits, len(f.imageCodes)-1)]
+		f.vcodeHits++
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("PNG:" + f.currentCode))
 	case r.Method == http.MethodPost && r.URL.Path == "/cart/checkout":
 		f.checkoutHdr = r.Header.Clone()
+		f.checkoutBody = nil
+		f.checkoutHits++
 		_ = json.NewDecoder(r.Body).Decode(&f.checkoutBody)
+		if f.requireImage {
+			got, _ := f.checkoutBody["img_captcha"].(string)
+			switch {
+			case got == "":
+				f.cartErrors = map[string]any{"img_captcha": "Please enter the image code first. If you do not see the code image above the checkout button, refresh the page and try again."}
+			case got != f.currentCode:
+				f.cartErrors = map[string]any{"img_captcha": "The image code is incorrect."}
+			default:
+				f.cartErrors = nil
+			}
+			f.currentCode = "" // 站点用过即作废
+			if f.cartErrors != nil {
+				http.Redirect(w, r, back, http.StatusFound)
+				return
+			}
+		}
 		if f.rejectWith != "" {
-			http.Redirect(w, r, "/cart", http.StatusFound)
+			http.Redirect(w, r, back, http.StatusFound)
 			return
 		}
 		http.Redirect(w, r, "/invoices/777", http.StatusFound)
 	case r.Method == http.MethodGet && r.URL.Path == "/invoices/777":
 		f.writePage(w, r, map[string]any{"component": "Invoices/Show", "url": "/invoices/777", "version": f.version, "props": map[string]any{"errors": map[string]any{}}})
 	case r.Method == http.MethodGet && r.URL.Path == "/cart":
-		f.writePage(w, r, map[string]any{"component": "Cart", "url": "/cart", "version": f.version, "props": map[string]any{"errors": map[string]any{"items.0": f.rejectWith}}})
+		errs := f.cartErrors
+		if errs == nil {
+			errs = map[string]any{"items.0": f.rejectWith}
+		}
+		f.writePage(w, r, map[string]any{"component": "Cart", "url": "/cart", "version": f.version, "props": map[string]any{"errors": errs}})
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -294,5 +336,126 @@ func TestDryRunAndSessionCheck(t *testing.T) {
 	}
 	if info.Identity != "me@example.com" || info.Balance.Cents != 1234 {
 		t.Fatalf("unexpected info %+v", info)
+	}
+}
+
+// imageSolver Turnstile 给固定 token；图片验证码按 answers 依次作答（模拟 OCR），并记录收到的图片。
+type imageSolver struct {
+	mu        sync.Mutex
+	answers   []string
+	images    []string
+	turnstile int
+}
+
+func (s *imageSolver) Name() string              { return "test" }
+func (s *imageSolver) Supports(solver.Kind) bool { return true }
+func (s *imageSolver) Solve(_ context.Context, challenge solver.Challenge) (solver.Solution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if challenge.Kind != solver.KindImage {
+		s.turnstile++
+		return solver.Solution{Token: fmt.Sprintf("TURNSTILE-%d", s.turnstile)}, nil
+	}
+	s.images = append(s.images, string(challenge.Image))
+	answer := s.answers[min(len(s.images)-1, len(s.answers)-1)]
+	return solver.Solution{Token: answer}, nil
+}
+
+func imageSite(t *testing.T, prop bool, codes ...string) *fakeSite {
+	fake := newFakeSite(t, true)
+	fake.requireImage = true
+	fake.imageCodes = codes
+	fake.page["props"].(map[string]any)["checkoutImageCaptcha"] = prop
+	return fake
+}
+
+var imageSpec = domain.OrderSpec{ProductID: "21", Cycle: domain.CycleMonthly}
+
+// 图片验证码认错一次：换新图、重解 Turnstile 后再提交成功，订单信息里留下每次的答案。
+func TestPlaceOrderImageCodeRetry(t *testing.T) {
+	fake := imageSite(t, true, "K7PQB", "CR4KQ")
+	slv := &imageSolver{answers: []string{"K7PQ8", "CR4KQ"}}
+	p, env := newEnv(t, fake, slv)
+	result, err := p.PlaceOrder(context.Background(), env, imageSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.InvoiceID != "777" || fake.checkoutHits != 2 || fake.vcodeHits != 2 || slv.turnstile != 2 {
+		t.Fatalf("want success on 2nd attempt: %+v checkout=%d vcode=%d turnstile=%d", result, fake.checkoutHits, fake.vcodeHits, slv.turnstile)
+	}
+	if slv.images[0] != "PNG:K7PQB" || fake.checkoutBody["img_captcha"] != "CR4KQ" || fake.checkoutBody["cf_turnstile_response"] != "TURNSTILE-2" {
+		t.Fatalf("unexpected image/body: %v %v", slv.images, fake.checkoutBody)
+	}
+	if !strings.Contains(result.Message, "attempts=2 image_codes=K7PQ8,CR4KQ") {
+		t.Fatalf("message should record codes: %q", result.Message)
+	}
+}
+
+// 站点未在 props 标记、却在结算时要求图片验证码（刚上线）：识别出缺码后补码重试，之后锁单直接先取码。
+func TestPlaceOrderImageCodeDiscovered(t *testing.T) {
+	fake := imageSite(t, false, "F3HDN", "2DW37")
+	slv := &imageSolver{answers: []string{"F3HDN", "2DW37"}}
+	p, env := newEnv(t, fake, slv)
+	result, err := p.PlaceOrder(context.Background(), env, imageSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.InvoiceID != "777" || fake.checkoutHits != 2 || fake.vcodeHits != 1 {
+		t.Fatalf("want missing-code rejection then success: %+v checkout=%d vcode=%d", result, fake.checkoutHits, fake.vcodeHits)
+	}
+	fake.checkoutHits = 0
+	if _, err := p.PlaceOrder(context.Background(), env, imageSpec); err != nil || fake.checkoutHits != 1 || fake.vcodeHits != 2 {
+		t.Fatalf("later orders must fetch the code up front: err=%v checkout=%d vcode=%d", err, fake.checkoutHits, fake.vcodeHits)
+	}
+}
+
+// 一直认错：最多提交 maxCheckoutAttempts 次，返回站点拒绝原文。
+func TestPlaceOrderImageCodeGivesUp(t *testing.T) {
+	fake := imageSite(t, true, "AAAAA")
+	p, env := newEnv(t, fake, &imageSolver{answers: []string{"BBBBB"}})
+	_, err := p.PlaceOrder(context.Background(), env, imageSpec)
+	if !errors.Is(err, provider.ErrOrderRejected) || !strings.Contains(err.Error(), "image code is incorrect") || fake.checkoutHits != maxCheckoutAttempts {
+		t.Fatalf("want rejection after %d attempts, got %v (checkout=%d)", maxCheckoutAttempts, err, fake.checkoutHits)
+	}
+}
+
+// 试下单也走一遍取图与识别，验证求解链路，但不提交。
+func TestDryRunReadsImageCode(t *testing.T) {
+	fake := imageSite(t, true, "MS29C")
+	p, env := newEnv(t, fake, &imageSolver{answers: []string{"MS29C"}})
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "21", Cycle: domain.CycleMonthly, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.checkoutHits != 0 || !strings.Contains(result.Message, "image_code=MS29C") {
+		t.Fatalf("dry run: checkout=%d message=%q", fake.checkoutHits, result.Message)
+	}
+}
+
+// 未登录时验证码地址跳登录页（HTML）：按会话失效处理，触发自动重新登录。
+func TestImageCodeNeedsSession(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html>login</html>"))
+	}))
+	t.Cleanup(server.Close)
+	site := domain.Site{ID: "usvps24", Name: "usvps24", Kind: Kind, BaseURL: server.URL}
+	instance, _ := New(site)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: session, Solver: &imageSolver{answers: []string{"X"}}}
+	if _, err := instance.(*Provider).imageCode(context.Background(), env, "t"); !errors.Is(err, provider.ErrSessionExpired) {
+		t.Fatalf("want ErrSessionExpired, got %v", err)
+	}
+}
+
+// 邮箱未验证的账号：直接报明确原因，不提交、不当成会话过期。
+func TestPlaceOrderEmailUnverified(t *testing.T) {
+	fake := imageSite(t, true, "AAAAA")
+	fake.page["props"].(map[string]any)["emailVerified"] = false
+	p, env := newEnv(t, fake, &imageSolver{answers: []string{"AAAAA"}})
+	_, err := p.PlaceOrder(context.Background(), env, imageSpec)
+	if !errors.Is(err, provider.ErrOrderRejected) || !strings.Contains(err.Error(), "邮箱未验证") || fake.checkoutHits != 0 || fake.vcodeHits != 0 {
+		t.Fatalf("want email-unverified rejection without submitting, got %v (checkout=%d vcode=%d)", err, fake.checkoutHits, fake.vcodeHits)
 	}
 }
