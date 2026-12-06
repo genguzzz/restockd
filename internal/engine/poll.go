@@ -141,10 +141,10 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 		pollCtx, probe := fetch.WithProbe(ctx)
 		started := time.Now()
 		products, err := e.pollSite(pollCtx, runner)
-		if took, ok := probe.Arrival(); ok {
-			if planned {
-				e.log.Debug("aligned poll", "site", runner.site.ID, "slot", slot.Format(time.TimeOnly), "lead", pace.lead(), "arrival", took)
-			}
+		// 只用对齐轮询的样本：它们与下一轮的连接状态一致（间隔短于连接空闲回收时复用、长于时重连）；
+		// 启动首轮总是冷连接，手动轮询的连接状态也不定，用来定提前量会让下一轮早到。
+		if took, ok := probe.Arrival(); ok && planned {
+			e.log.Debug("aligned poll", "site", runner.site.ID, "slot", slot.Format(time.TimeOnly), "lead", pace.lead(), "arrival", took)
 			pace.observe(took)
 		}
 		lastArrival = started
