@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
-	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/notify"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/store"
@@ -56,27 +55,6 @@ func TestSortPrices(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("order %v", got)
-		}
-	}
-}
-
-func TestBackoffAndJitter(t *testing.T) {
-	interval := 10 * time.Second
-	if got := backoff(interval, 1, errors.New("x")); got != interval {
-		t.Fatalf("first failure %s", got)
-	}
-	if got := backoff(interval, 3, errors.New("x")); got != 40*time.Second {
-		t.Fatalf("third failure %s", got)
-	}
-	if got := backoff(interval, 30, errors.New("x")); got != maxBackoff {
-		t.Fatalf("cap %s", got)
-	}
-	if got := backoff(interval, 1, &fetch.RateLimitError{RetryAfter: 2 * time.Minute}); got != 2*time.Minute {
-		t.Fatalf("retry-after %s", got)
-	}
-	for i := 0; i < 200; i++ {
-		if got := jitter(interval); got < 9*time.Second || got > 11*time.Second {
-			t.Fatalf("jitter out of range %s", got)
 		}
 	}
 }

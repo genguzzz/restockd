@@ -36,11 +36,23 @@ func (f *lazyProvider) Catalog(context.Context, provider.Env) (domain.Catalog, e
 
 func nextPollIn(t *testing.T, st *store.Store, siteID string) time.Duration {
 	t.Helper()
+	return time.Until(nextPollAt(t, st, siteID))
+}
+
+func nextPollAt(t *testing.T, st *store.Store, siteID string) time.Time {
+	t.Helper()
 	site, err := st.GetSite(context.Background(), siteID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return time.Until(site.NextPollAt)
+	return site.NextPollAt
+}
+
+// onGrid 下次轮询排在 interval 网格上，且不超过一个间隔之后。
+func onGrid(t *testing.T, st *store.Store, siteID string, interval time.Duration) bool {
+	t.Helper()
+	next := nextPollAt(t, st, siteID)
+	return next.Equal(next.Truncate(interval)) && time.Until(next) > 0 && time.Until(next) <= interval
 }
 
 func TestOnDemandPolling(t *testing.T) {
@@ -59,18 +71,15 @@ func TestOnDemandPolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 无关注、无人访问：首轮后排到 ~1h。
+	// 无关注、无人访问：首轮后排到下一个整点。
 	waitFor(t, "first poll", func() bool { return lazyState.polls.Load() >= 1 })
-	waitFor(t, "idle schedule", func() bool { return nextPollIn(t, st, site.ID) > 50*time.Minute })
+	waitFor(t, "idle schedule", func() bool { return onGrid(t, st, site.ID, time.Hour) })
 
-	// 有人访问：立即刷一次，之后 ~5min。
+	// 有人访问：立即刷一次，之后排到 5 分钟网格。
 	before := lazyState.polls.Load()
 	engine.TouchViewer()
 	waitFor(t, "viewer refresh", func() bool { return lazyState.polls.Load() > before })
-	waitFor(t, "viewer schedule", func() bool {
-		next := nextPollIn(t, st, site.ID)
-		return next > 4*time.Minute && next < 6*time.Minute
-	})
+	waitFor(t, "viewer schedule", func() bool { return onGrid(t, st, site.ID, 5*time.Minute) })
 	// 访问持续时再次 Touch 不重复触发。
 	steady := lazyState.polls.Load()
 	engine.TouchViewer()
@@ -87,11 +96,14 @@ func TestOnDemandPolling(t *testing.T) {
 	afterWatch := lazyState.polls.Load()
 	waitFor(t, "watched fast polling", func() bool { return lazyState.polls.Load() >= afterWatch+2 })
 
-	// 删关注：降回低频（访问中 → ~5min）。
+	// 删关注：降回低频（访问中 → 5 分钟网格）。
 	if err := engine.DeleteWatch(ctx, watch.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "back to lazy", func() bool { return nextPollIn(t, st, site.ID) > 4*time.Minute })
+	waitFor(t, "back to lazy", func() bool {
+		next := nextPollAt(t, st, site.ID)
+		return next.Equal(next.Truncate(5*time.Minute)) && time.Until(next) > time.Second
+	})
 }
 
 // limitedProvider 每次轮询都被站点限流（Retry-After 1 小时）。

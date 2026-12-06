@@ -217,7 +217,7 @@ func NewHTTPClient(timeout time.Duration, proxyURL string) (*HTTPClient, error) 
 
 // Do 发送请求并按约定把质询、限流转换为类型化错误。
 func (c *HTTPClient) Do(ctx context.Context, session *Session, req *Request) (*Response, error) {
-	httpReq, err := buildRequest(ctx, session, req)
+	httpReq, err := buildRequest(traceFirst(ctx), session, req)
 	if err != nil {
 		return nil, err
 	}

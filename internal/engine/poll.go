@@ -92,50 +92,65 @@ func (e *Engine) PollNow(ctx context.Context, siteID string) (int, error) {
 	}
 }
 
+// runSite 站点调度循环：自动轮询对齐到时间网格并按提前量出发（见 schedule.go）。
 func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 	defer e.wg.Done()
 	defer close(runner.done)
-	// 启动时错峰，避免多个站点同时发请求。
+	// 启动时错峰立即轮询一次，避免多个站点同时发请求；之后回到网格。
 	timer := time.NewTimer(time.Duration(rand.Int64N(int64(3 * time.Second))))
 	defer timer.Stop()
-	resetTimer := func(wait time.Duration, failures int) {
-		e.markNextPoll(ctx, runner.site.ID, time.Now().Add(wait), failures)
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
-		timer.Reset(wait)
+	var (
+		pace     pacer
+		failures int
+		// slot 计划中的下次抵达时刻（网格时刻；零值表示计时器上挂的是启动错峰）。
+		slot time.Time
+		// lastArrival 上次请求抵达站点的时刻：对齐轮询取其网格时刻，其余取开始轮询的时刻。
+		lastArrival time.Time
+		// nextAllowed 失败退避期间最早可再轮询的时刻：唤醒不得提前。
+		nextAllowed time.Time
+	)
+	// plan 排到不早于 earliest 的下一个网格时刻，按提前量设好出发计时。
+	plan := func(interval time.Duration, earliest time.Time) {
+		slot = pace.next(time.Now(), earliest, interval)
+		e.markNextPoll(ctx, runner.site.ID, slot, failures)
+		timer.Reset(time.Until(pace.departure(slot)))
 	}
-	failures := 0
-	// nextAllowed 上次轮询 + 等待时间（失败时含退避 / Retry-After）：失败期间唤醒不得提前轮询。
-	var lastPoll, nextAllowed time.Time
 	for {
 		var reply chan pollResult
+		planned := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+			planned = !slot.IsZero()
 		case reply = <-runner.trigger:
 		case kind := <-runner.wake:
 			if failures > 0 && time.Now().Before(nextAllowed) {
 				continue
 			}
+			if lastArrival.IsZero() {
+				continue // 启动错峰的首轮还没跑，到时会按最新状态排期
+			}
 			interval, watched := e.siteInterval(ctx, runner)
-			sinceLast := time.Since(lastPoll)
-			switch {
-			case kind == wakeViewer && !watched && sinceLast >= viewerRefreshMin:
-				// 有人来看：无关注站点立即刷一次。
-			case lastPoll.IsZero() || sinceLast >= interval:
-				// 新间隔下已到期。
-			default:
-				resetTimer(interval-sinceLast, failures)
+			if kind != wakeViewer || watched || time.Since(lastArrival) < viewerRefreshMin {
+				plan(interval, lastArrival.Add(runner.minGap(interval))) // 按新间隔重排到网格
 				continue
 			}
+			// 有人来看：无关注站点立即刷一次。
 		}
-		products, err := e.pollSite(ctx, runner)
-		lastPoll = time.Now()
+		pollCtx, probe := fetch.WithProbe(ctx)
+		started := time.Now()
+		products, err := e.pollSite(pollCtx, runner)
+		if took, ok := probe.Arrival(); ok {
+			if planned {
+				e.log.Debug("aligned poll", "site", runner.site.ID, "slot", slot.Format(time.TimeOnly), "lead", pace.lead(), "arrival", took)
+			}
+			pace.observe(took)
+		}
+		lastArrival = started
+		if planned {
+			lastArrival = slot
+		}
 		if reply != nil {
 			reply <- pollResult{products: products, err: err}
 		}
@@ -143,41 +158,26 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			return
 		}
 		interval, _ := e.siteInterval(ctx, runner)
-		wait := jitter(interval)
+		earliest := lastArrival.Add(runner.minGap(interval))
 		if err != nil {
 			failures++
-			wait = backoff(interval, failures, err)
+			earliest = backoff(lastArrival, time.Now(), interval, failures, err)
+			nextAllowed = earliest
 		} else {
 			failures = 0
 		}
-		nextAllowed = lastPoll.Add(wait)
-		resetTimer(wait, failures)
+		plan(interval, earliest)
 	}
 }
 
-// jitter ±10%，避免固定节奏被站点识别。
-func jitter(interval time.Duration) time.Duration {
-	spread := int64(interval) / 5
-	if spread <= 0 {
-		return interval
+// minGap 两次轮询抵达站点的最小间隔：Provider 的安全下限（不超过当前间隔）。
+// 上次在网格上时，下一个网格时刻本来就隔了整个间隔；上次不在网格上（启动、手动）时，
+// 这个下限让节拍尽快回到最近的网格时刻，又不至于比站点允许的更密。
+func (r *siteRunner) minGap(interval time.Duration) time.Duration {
+	if floor := r.provider.Meta().MinInterval; floor > 0 && floor < interval {
+		return floor
 	}
-	return interval - time.Duration(spread/2) + time.Duration(rand.Int64N(spread))
-}
-
-// backoff 指数退避，限流时至少等待 Retry-After。
-func backoff(interval time.Duration, failures int, err error) time.Duration {
-	wait := interval
-	for i := 1; i < failures && wait < maxBackoff; i++ {
-		wait *= 2
-	}
-	if wait > maxBackoff {
-		wait = maxBackoff
-	}
-	var rateLimit *fetch.RateLimitError
-	if errors.As(err, &rateLimit) && rateLimit.RetryAfter > wait {
-		wait = rateLimit.RetryAfter
-	}
-	return wait
+	return interval
 }
 
 // pollSite 抓取目录 → 比对 → 落库 → 广播 → 触发关注规则，返回商品数。
