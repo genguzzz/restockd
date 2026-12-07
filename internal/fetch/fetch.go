@@ -215,13 +215,6 @@ func NewHTTPClient(timeout time.Duration, proxyURL string) (*HTTPClient, error) 
 	return &HTTPClient{transport: transport, timeout: timeout}, nil
 }
 
-// CloseIdleConnections 关闭共享 Transport 上的空闲连接（出口被移除时调用）。
-func (c *HTTPClient) CloseIdleConnections() {
-	if closer, ok := c.transport.(interface{ CloseIdleConnections() }); ok {
-		closer.CloseIdleConnections()
-	}
-}
-
 // Do 发送请求并按约定把质询、限流转换为类型化错误。
 func (c *HTTPClient) Do(ctx context.Context, session *Session, req *Request) (*Response, error) {
 	httpReq, err := buildRequest(traceFirst(ctx), session, req)
@@ -305,6 +298,18 @@ func IsCloudflareChallenge(resp *Response) bool {
 		head = head[:16<<10]
 	}
 	return bytes.Contains(head, []byte("challenge-platform")) || bytes.Contains(head, []byte("<title>Just a moment..."))
+}
+
+// IsCloudflareBlock 识别 Cloudflare 403 WAF 拦截页（如携带过期或指纹不匹配的 cf_clearance 时）。
+func IsCloudflareBlock(resp *Response) bool {
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		return false
+	}
+	head := resp.Body
+	if len(head) > 16<<10 {
+		head = head[:16<<10]
+	}
+	return bytes.Contains(head, []byte("Attention Required! | Cloudflare"))
 }
 
 // parseRetryAfter 缺失或无法解析时返回 0，由调用方选默认冷却。

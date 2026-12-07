@@ -3,10 +3,8 @@ package fetch
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,7 +15,6 @@ import (
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
-	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"
 	tlsclient "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
 )
@@ -66,64 +63,55 @@ func (c *ChromeClient) Do(ctx context.Context, session *Session, req *Request) (
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := buildChromeRequest(chromeTraceFirst(ctx), req, ua, major)
+	httpReq, err := buildChromeRequest(ctx, req, ua, major)
 	if err != nil {
 		return nil, err
 	}
+	probe, _ := ctx.Value(probeKey{}).(*Probe)
+	markProbe := func(wrote bool) {
+		if probe == nil {
+			return
+		}
+		probe.mu.Lock()
+		defer probe.mu.Unlock()
+		if wrote {
+			if probe.wrote.IsZero() {
+				probe.wrote = time.Now()
+			}
+		} else if probe.firstByte.IsZero() {
+			probe.firstByte = time.Now()
+		}
+	}
+	if probe != nil {
+		first := false
+		probe.once.Do(func() { first = true })
+		if !first {
+			probe = nil
+		}
+	}
+	markProbe(true)
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, c.markProxyDial(err)
+		return nil, err
 	}
+	markProbe(false)
 	defer httpResp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(httpResp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
 	}
+	header := http.Header{}
+	for key, values := range httpResp.Header {
+		for _, v := range values {
+			header.Add(key, v)
+		}
+	}
 	finalURL := req.URL
 	if httpResp.Request != nil && httpResp.Request.URL != nil {
 		finalURL = httpResp.Request.URL.String()
 	}
-	resp := &Response{StatusCode: httpResp.StatusCode, Header: http.Header(httpResp.Header), Body: body, URL: finalURL}
+	resp := &Response{StatusCode: httpResp.StatusCode, Header: header, Body: body, URL: finalURL}
 	return resp, Classify(resp)
-}
-
-// CloseIdleConnections 关闭所有缓存客户端的空闲连接并清空缓存（出口被移除时调用）。
-func (c *ChromeClient) CloseIdleConnections() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for key, client := range c.clients {
-		client.CloseIdleConnections()
-		delete(c.clients, key)
-	}
-}
-
-// chromeTraceFirst 与 traceFirst 相同，但挂的是 fhttp 的 httptrace（tls-client 只认它），
-// 使「请求写完」包含建连与 TLS 握手，提前量估算与 HTTPClient 口径一致。
-func chromeTraceFirst(ctx context.Context) context.Context {
-	probe := claimFirst(ctx)
-	if probe == nil {
-		return ctx
-	}
-	return fhttptrace.WithClientTrace(ctx, &fhttptrace.ClientTrace{
-		WroteRequest:         func(fhttptrace.WroteRequestInfo) { probe.markWrote() },
-		GotFirstResponseByte: probe.markFirstByte,
-	})
-}
-
-// markProxyDial 把经代理时的拨号失败标记为 proxyconnect，与标准库 Transport 的错误形态一致。
-// tls-client 自带代理拨号器，连不上代理只报 "dial"；配置了代理时所有拨号都指向代理本身，
-// 不改写的话出口层（egress.proxyFault）会把代理故障误判为目标站点不可达，只按站点冷却。
-func (c *ChromeClient) markProxyDial(err error) error {
-	var opErr *net.OpError
-	if c.proxyURL == "" || !errors.As(err, &opErr) || opErr.Op != "dial" {
-		return err
-	}
-	proxyErr := &net.OpError{Op: "proxyconnect", Net: opErr.Net, Source: opErr.Source, Addr: opErr.Addr, Err: opErr.Err}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return &url.Error{Op: urlErr.Op, URL: urlErr.URL, Err: proxyErr}
-	}
-	return proxyErr
 }
 
 func (c *ChromeClient) clientFor(session *Session, profileName string, profile profiles.ClientProfile, noRedirect bool) (tlsclient.HttpClient, error) {
@@ -190,33 +178,6 @@ func matchChromeProfile(ua string) (name string, profile profiles.ClientProfile,
 	}
 }
 
-// greaseChars / greaseVersions Chromium 生成 sec-ch-ua 伪品牌（GREASE）用的字符与版本表，
-// 以主版本号为种子确定性选取（components/embedder_support/user_agent_utils.cc）。
-var (
-	greaseChars    = []string{" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"}
-	greaseVersions = []string{"8", "99", "24"}
-	brandOrders    = [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
-)
-
-// chromeBrands 按 Chromium 的算法生成与浏览器逐字一致的 sec-ch-ua（Cloudflare 会校验它与 cf_clearance 签发时一致）。
-// Linux UA 视为 FlareSolverr 的 Chromium（只有 Chromium 一个真实品牌），其余视为用户自己的 Google Chrome。
-func chromeBrands(ua string, major int) string {
-	grease := fmt.Sprintf(`"Not%sA%sBrand";v="%s"`, greaseChars[major%len(greaseChars)], greaseChars[(major+1)%len(greaseChars)], greaseVersions[major%len(greaseVersions)])
-	chromium := fmt.Sprintf(`"Chromium";v="%d"`, major)
-	if chromePlatform(ua) == `"Linux"` {
-		brands := [2]string{}
-		brands[major%2] = grease
-		brands[(major+1)%2] = chromium
-		return brands[0] + ", " + brands[1]
-	}
-	order := brandOrders[major%len(brandOrders)]
-	brands := [3]string{}
-	brands[order[0]] = grease
-	brands[order[1]] = chromium
-	brands[order[2]] = fmt.Sprintf(`"Google Chrome";v="%d"`, major)
-	return strings.Join(brands[:], ", ")
-}
-
 func chromePlatform(ua string) string {
 	switch {
 	case strings.Contains(ua, "Macintosh"), strings.Contains(ua, "Mac OS X"):
@@ -255,27 +216,24 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 	}
 
 	hdr := fhttp.Header{
-		"sec-ch-ua":          {chromeBrands(ua, major)},
+		"sec-ch-ua":          {fmt.Sprintf(`"Chromium";v="%d", "Not_A Brand";v="24", "Google Chrome";v="%d"`, major, major)},
 		"sec-ch-ua-mobile":   {"?0"},
 		"sec-ch-ua-platform": {chromePlatform(ua)},
 		"user-agent":         {ua},
-		"accept-encoding":    {"gzip, deflate, br, zstd"},
-		// 须与过质询的浏览器一致：FlareSolverr 把环境变量 LANG 原样作为 --accept-lang，
-		// 部署时设 LANG=en-US,en（见 deploy/flaresolverr.compose.yml），浏览器即发出同一个值。
-		"accept-language": {"en-US,en;q=0.9"},
-		"sec-fetch-site":  {secSite},
+		"accept-encoding":    {"gzip, deflate, br"},
+		"accept-language":    {"en-US,en;q=0.9"},
+		"sec-fetch-site":     {secSite},
 	}
 	var order []string
 	if isXHR {
 		hdr["accept"] = []string{"application/json, text/javascript, */*; q=0.01"}
 		hdr["sec-fetch-mode"] = []string{"cors"}
 		hdr["sec-fetch-dest"] = []string{"empty"}
-		hdr["priority"] = []string{"u=1, i"}
 		order = []string{
 			"sec-ch-ua-platform", "user-agent", "accept", "sec-ch-ua", "content-type",
 			"x-requested-with", "sec-ch-ua-mobile", "origin",
 			"sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "referer",
-			"accept-encoding", "accept-language", "cookie", "priority",
+			"accept-encoding", "accept-language",
 		}
 	} else {
 		hdr["upgrade-insecure-requests"] = []string{"1"}
@@ -283,12 +241,11 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		hdr["sec-fetch-mode"] = []string{"navigate"}
 		hdr["sec-fetch-user"] = []string{"?1"}
 		hdr["sec-fetch-dest"] = []string{"document"}
-		hdr["priority"] = []string{"u=0, i"}
 		order = []string{
 			"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
 			"origin", "content-type", "upgrade-insecure-requests", "user-agent", "accept",
 			"sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "referer",
-			"accept-encoding", "accept-language", "cookie", "priority",
+			"accept-encoding", "accept-language",
 		}
 	}
 	if contentType != "" {
@@ -305,6 +262,9 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		if !slices.Contains(order, lk) {
 			order = append(order, lk)
 		}
+	}
+	if !slices.Contains(order, "cookie") {
+		order = append(order, "cookie")
 	}
 	hdr[fhttp.HeaderOrderKey] = order
 	hdr[fhttp.PHeaderOrderKey] = []string{":method", ":authority", ":scheme", ":path"}
