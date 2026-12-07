@@ -72,6 +72,8 @@ type Capabilities struct {
 	Login bool `json:"login"`
 	// Cancel 支持取消未付款订单（实现 Canceler；具体订单仍可能被站点拒绝）。
 	Cancel bool `json:"cancel"`
+	// ProductRefresh 支持单商品（或单商品组）快速刷新（实现 ProductRefresher）。
+	ProductRefresh bool `json:"product_refresh"`
 	// StockNeedsLogin 查询库存是否必须登录（决定监控时是否带账号会话）。
 	StockNeedsLogin bool `json:"stock_needs_login"`
 }
@@ -148,6 +150,12 @@ func SplitList(value string) []string {
 type Provider interface {
 	Meta() Meta
 	Catalog(ctx context.Context, env Env) (domain.Catalog, error)
+}
+
+// ProductRefresher 可选能力：单独刷新单个商品（或其所在商品组）的实时库存与价格，
+// 避免点击单品刷新时拉取全站目录。返回 ErrNotSupported 时引擎自动回退整站刷新。
+type ProductRefresher interface {
+	RefreshProduct(ctx context.Context, env Env, current domain.Product) (domain.Product, error)
 }
 
 // Orderer 可选能力：算价（含优惠码校验）与下单锁单。

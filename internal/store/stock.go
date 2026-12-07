@@ -91,13 +91,31 @@ type StockChanges struct {
 // TrackStock 用一次完整目录快照维护站点的在售期：可下单且没有在售期的开一段（restocked 里没有的记为 Baseline，
 // 即不是本次观测到的补货），仍可下单的更新 last_seen，不再可下单或已下架的在 now 结束。
 func (s *Store) TrackStock(ctx context.Context, siteID string, products []domain.Product, restocked map[string]bool, now time.Time) (StockChanges, error) {
+	return s.trackStock(ctx, siteID, "", products, restocked, now)
+}
+
+// TrackProductStock 仅更新单个商品的在售期（用于单品刷新，不触碰站点下其它商品的未结束窗口）。
+func (s *Store) TrackProductStock(ctx context.Context, siteID string, product domain.Product, restocked bool, now time.Time) (StockChanges, error) {
+	flags := map[string]bool{}
+	if restocked {
+		flags[product.ID] = true
+	}
+	return s.trackStock(ctx, siteID, product.ID, []domain.Product{product}, flags, now)
+}
+
+func (s *Store) trackStock(ctx context.Context, siteID, onlyProductID string, products []domain.Product, restocked map[string]bool, now time.Time) (StockChanges, error) {
 	changes := StockChanges{Closed: map[string]domain.StockWindow{}, Previous: map[string]domain.StockWindow{}}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return changes, err
 	}
 	defer tx.Rollback()
-	openWindows, err := queryStockWindows(ctx, tx, `SELECT `+stockWindowColumns+` FROM stock_windows WHERE site_id=? AND ended_at IS NULL`, siteID)
+	var openWindows []domain.StockWindow
+	if onlyProductID != "" {
+		openWindows, err = queryStockWindows(ctx, tx, `SELECT `+stockWindowColumns+` FROM stock_windows WHERE site_id=? AND product_id=? AND ended_at IS NULL`, siteID, onlyProductID)
+	} else {
+		openWindows, err = queryStockWindows(ctx, tx, `SELECT `+stockWindowColumns+` FROM stock_windows WHERE site_id=? AND ended_at IS NULL`, siteID)
+	}
 	if err != nil {
 		return changes, err
 	}

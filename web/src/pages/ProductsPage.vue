@@ -21,13 +21,13 @@ import {
   useMessage,
   type DataTableColumns,
 } from 'naive-ui'
-import { productsApi, sitesApi } from '@/api'
+import { productsApi } from '@/api'
 import type { EventType, Product, StockStatus } from '@/api/types'
 import { errorText, useAction, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useProductHiding } from '@/composables/useProductHiding'
-import { useSites } from '@/composables/useSites'
-import { stockMeta } from '@/utils/labels'
+import { useProviders, useSites } from '@/composables/useSites'
+import { metaOf, stockMeta } from '@/utils/labels'
 import {
   PRODUCT_SORT_OPTIONS,
   buildCategoryTree,
@@ -102,6 +102,15 @@ const route = useRoute()
 const router = useRouter()
 const isMobile = useIsMobile()
 const { sites, siteNames } = useSites()
+const { providerOf } = useProviders()
+const supportsItemRefresh = (siteId: string): boolean => {
+  const site = sites.value.find((item) => item.id === siteId)
+  return Boolean(site && providerOf(site.kind)?.capabilities.product_refresh)
+}
+const pollBusyKey = (product: Product): string =>
+  supportsItemRefresh(product.site_id) ? rowKey(product) : product.site_id
+const pollTitle = (product: Product): string =>
+  supportsItemRefresh(product.site_id) ? '刷新此商品库存' : '刷新站点全部商品'
 const { hide, unhide } = useProductHiding()
 const view = ref<ViewMode>(readView())
 const grouped = ref<boolean>(readGrouped())
@@ -316,11 +325,25 @@ onBeforeUnmount(() => {
   if (liveTimer) clearTimeout(liveTimer)
 })
 
-// 立即轮询商品所在站点并刷新列表（同站点的商品共用加载态）
-async function pollSite(product: Product): Promise<void> {
-  const result = await track(product.site_id, () => act(() => sitesApi.poll(product.site_id)))
+function stockSummary(stock: Product['stock']): string {
+  const label = metaOf(stockMeta, stock.status).label
+  if (stock.qty !== undefined && stock.qty !== null && stock.status !== 'out_of_stock') return `${label} ${stock.qty}`
+  return label
+}
+
+// 刷新单个商品：支持单品刷新的站点仅刷该商品并就地更新；不支持的站点回退整站轮询
+async function pollProduct(product: Product): Promise<void> {
+  const result = await track(pollBusyKey(product), () => act(() => productsApi.poll(product.site_id, product.id)))
   if (!result) return
-  message.success(`已刷新，共 ${result.products} 个商品`)
+  if (result.scope === 'product' && result.product) {
+    const updated = result.product
+    const key = rowKey(updated)
+    products.value = products.value.map((item) => (rowKey(item) === key ? updated : item))
+    if (orderProduct.value && rowKey(orderProduct.value) === key) orderProduct.value = updated
+    message.success(`已刷新 ${updated.name}：${stockSummary(updated.stock)}`)
+    return
+  }
+  message.success(`已刷新站点，共 ${result.products} 个商品`)
   void loadProducts()
 }
 
@@ -366,8 +389,13 @@ function renderTaxonomy(row: Product) {
   ])
 }
 
-// 刷新图标按钮：轮询商品所在站点（同站点共用加载态）
-const renderRefresh = (product: Product) => h(RefreshIconButton, { loading: isBusy(product.site_id), onClick: () => void pollSite(product) })
+// 刷新图标按钮：按站点能力区分单商品刷新（仅本行转圈）与整站刷新（同站点共用加载态）
+const renderRefresh = (product: Product) =>
+  h(RefreshIconButton, {
+    loading: isBusy(pollBusyKey(product)),
+    title: pollTitle(product),
+    onClick: () => void pollProduct(product),
+  })
 
 function renderPrices(row: Product) {
   if (row.prices.length === 0) return h(NText, { depth: 3 }, () => '-')
@@ -532,7 +560,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                     <div class="card-footer">
                       <span class="updated" @click.stop>
                         <n-text depth="3">更新于 <time-ago :value="product.fetched_at" /></n-text>
-                        <RefreshIconButton :loading="isBusy(product.site_id)" @click="pollSite(product)" />
+                        <RefreshIconButton :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
                       </span>
                       <ProductActions
                         :product="product"
@@ -588,7 +616,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                 <div class="card-footer">
                   <span class="updated" @click.stop>
                     <n-text depth="3">更新于 <time-ago :value="product.fetched_at" /></n-text>
-                    <RefreshIconButton :loading="isBusy(product.site_id)" @click="pollSite(product)" />
+                    <RefreshIconButton :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
                   </span>
                   <ProductActions
                     :product="product"
@@ -617,7 +645,15 @@ const columns = computed<DataTableColumns<Product>>(() => [
     </div>
 
     <watch-form-drawer v-model:show="watchShow" :product="watchProduct" @saved="loadProducts" />
-    <ProductOrderDrawer v-model:show="orderShow" :product="orderProduct" @ordered="loadProducts" @hide="hideProduct" />
+    <ProductOrderDrawer
+      v-model:show="orderShow"
+      :product="orderProduct"
+      :refreshing="Boolean(orderProduct && isBusy(pollBusyKey(orderProduct)))"
+      :refresh-title="orderProduct ? pollTitle(orderProduct) : undefined"
+      @ordered="loadProducts"
+      @hide="hideProduct"
+      @refresh="pollProduct"
+    />
   </div>
 </template>
 

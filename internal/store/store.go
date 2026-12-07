@@ -355,6 +355,17 @@ FROM (SELECT id IN (` + placeholders + `) AS hidden, json_extract(data, '$.stock
 	return counts, err
 }
 
+// UpsertProduct 更新单个商品快照（不影响站点下其它商品）。
+func (s *Store) UpsertProduct(ctx context.Context, siteID string, product domain.Product) error {
+	product.SiteID = siteID
+	data, err := marshal(product)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO products(site_id, id, data) VALUES(?, ?, ?) ON CONFLICT(site_id, id) DO UPDATE SET data=excluded.data`, siteID, product.ID, data)
+	return err
+}
+
 // GetProduct 读取单个商品快照。
 func (s *Store) GetProduct(ctx context.Context, siteID, id string) (domain.Product, error) {
 	var product domain.Product

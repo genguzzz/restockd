@@ -9,6 +9,7 @@ import type {
   PendingChallenge,
   Product,
   ProductOrderInput,
+  ProductPollResult,
   StockWindow,
   ProviderMeta,
   Quote,
@@ -58,6 +59,8 @@ const productPath = (siteId: string, productId: string) =>
 
 export const productsApi = {
   list: (query: ProductQuery = {}) => http.get<Product[]>('/api/products', { ...query }),
+  poll: (siteId: string, productId: string) =>
+    http.post<ProductPollResult>(`${productPath(siteId, productId)}/poll`),
   hide: (siteId: string, productId: string) => http.post<Site>(`${productPath(siteId, productId)}/hide`),
   unhide: (siteId: string, productId: string) => http.post<Site>(`${productPath(siteId, productId)}/unhide`),
   stockHistory: (siteId: string, productId: string, limit = 100) =>

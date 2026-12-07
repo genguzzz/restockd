@@ -41,6 +41,7 @@ const capabilityLabels: Record<keyof ProviderMeta['capabilities'], string> = {
   session_check: '会话校验',
   login: '账号密码登录',
   cancel: '取消订单',
+  product_refresh: '单品刷新',
   stock_needs_login: '库存需登录',
 }
 

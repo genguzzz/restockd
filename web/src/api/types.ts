@@ -52,6 +52,8 @@ export interface ProviderMeta {
     session_check: boolean
     /** 支持取消未付款订单（具体订单仍可能被站点拒绝） */
     cancel: boolean
+    /** 支持单商品（或单商品组）快速刷新 */
+    product_refresh: boolean
     login: boolean
     stock_needs_login: boolean
   }
@@ -394,6 +396,13 @@ export interface EgressTestResult {
   colo?: string
   ms?: number
   error?: string
+}
+
+export interface ProductPollResult {
+  ok: boolean
+  scope: 'product' | 'site'
+  products: number
+  product?: Product
 }
 
 export interface Stats {

@@ -113,6 +113,65 @@ func (s *Server) handlePollSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "products": products})
 }
 
+func (s *Server) handlePollProduct(w http.ResponseWriter, r *http.Request) {
+	siteID := r.PathValue("id")
+	productID := r.PathValue("product_id")
+	result, err := s.engine.PollProduct(r.Context(), siteID, productID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	payload := map[string]any{"ok": true, "scope": result.Scope, "products": result.Products}
+	if result.Product != nil {
+		dto, err := s.buildProductDTO(r.Context(), *result.Product)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		payload["product"] = dto
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (s *Server) buildProductDTO(ctx context.Context, product domain.Product) (productDTO, error) {
+	watches, err := s.store.ListWatches(ctx, product.SiteID)
+	if err != nil {
+		return productDTO{}, err
+	}
+	orders, err := s.store.LatestOrders(ctx, product.SiteID)
+	if err != nil {
+		return productDTO{}, err
+	}
+	histories, err := s.store.StockHistories(ctx, product.SiteID, time.Now())
+	if err != nil {
+		return productDTO{}, err
+	}
+	site, err := s.store.GetSite(ctx, product.SiteID)
+	if err != nil {
+		return productDTO{}, err
+	}
+	key := store.ProductKey{SiteID: product.SiteID, ProductID: product.ID}
+	dto := productDTO{Product: product, Hidden: site.Hidden(product.ID)}
+	for _, watch := range watches {
+		if watch.ProductID == product.ID {
+			dto.Watched = true
+			break
+		}
+	}
+	markSince := time.Now().Add(-s.engine.Settings().Orders.MarkTTL())
+	if state, ok := orders[key]; ok && !state.Last.CreatedAt.Before(markSince) {
+		last := state.Last
+		dto.LastOrder = &orderSummary{Status: last.Status, CreatedAt: last.CreatedAt, PayURL: last.Result.PayURL, InvoiceID: last.Result.InvoiceID, Error: last.Error}
+	}
+	if state, ok := orders[key]; ok && !state.LastPlacedAt.Before(markSince) {
+		dto.LastPlacedAt = &state.LastPlacedAt
+	}
+	if history, ok := histories[key]; ok {
+		dto.StockHistory = &history
+	}
+	return dto, nil
+}
+
 // ---- products ----
 
 type productDTO struct {

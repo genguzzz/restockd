@@ -408,3 +408,98 @@ func TestPollErrorRecordedOnceUntilRecovered(t *testing.T) {
 		t.Fatalf("events: %v", counts)
 	}
 }
+
+type fakeRefreshProvider struct {
+	*fakeProvider
+	refresh func(current domain.Product) (domain.Product, error)
+}
+
+func (f *fakeRefreshProvider) RefreshProduct(_ context.Context, _ provider.Env, current domain.Product) (domain.Product, error) {
+	return f.refresh(current)
+}
+
+func TestPollProduct(t *testing.T) {
+	var refreshFn func(current domain.Product) (domain.Product, error)
+	provider.Register(provider.Meta{Kind: "fake-refresh", Name: "FakeRefresh", Caps: provider.Capabilities{Catalog: true, ProductRefresh: true}}, func(domain.Site) (provider.Provider, error) {
+		return &fakeRefreshProvider{
+			fakeProvider: fakeState,
+			refresh: func(current domain.Product) (domain.Product, error) {
+				return refreshFn(current)
+			},
+		}, nil
+	})
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	eng, err := New(Options{Store: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Stop()
+
+	// 1. 不支持 ProductRefresher 的站点回退整站轮询（scope="site"）。
+	fakeState.set(product("1", domain.StockOut, 500), product("2", domain.StockIn, 900))
+	siteFallback, err := eng.SaveSite(ctx, domain.Site{ID: "fb", Kind: "fake", Name: "Fallback", BaseURL: "https://fake.test", Enabled: true, Config: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resFallback, err := eng.PollProduct(ctx, siteFallback.ID, "1")
+	if err != nil {
+		t.Fatalf("PollProduct fallback: %v", err)
+	}
+	if resFallback.Scope != "site" || resFallback.Products != 2 || resFallback.Product != nil {
+		t.Fatalf("unexpected fallback result: %+v", resFallback)
+	}
+
+	// 2. 支持 ProductRefresher 的站点只刷新目标商品（scope="product"），记录补货事件且不触碰其它商品。
+	siteItem, err := eng.SaveSite(ctx, domain.Site{ID: "it", Kind: "fake-refresh", Name: "Item", BaseURL: "https://fake.test", Enabled: true, Config: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.PollNow(ctx, siteItem.ID); err != nil {
+		t.Fatal(err)
+	}
+	refreshFn = func(current domain.Product) (domain.Product, error) {
+		current.Stock = domain.Stock{Status: domain.StockIn}
+		return current, nil
+	}
+	resItem, err := eng.PollProduct(ctx, siteItem.ID, "1")
+	if err != nil {
+		t.Fatalf("PollProduct item: %v", err)
+	}
+	if resItem.Scope != "product" || resItem.Product == nil || resItem.Product.ID != "1" || resItem.Product.Stock.Status != domain.StockIn {
+		t.Fatalf("unexpected item refresh result: %+v", resItem)
+	}
+	p2, err := st.GetProduct(ctx, siteItem.ID, "2")
+	if err != nil || p2.Stock.Status != domain.StockIn {
+		t.Fatalf("other product should remain untouched: %v %+v", err, p2)
+	}
+	events, err := st.ListEvents(ctx, siteItem.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRestock := false
+	for _, ev := range events {
+		if ev.Type == domain.EventRestock && ev.ProductID == "1" {
+			foundRestock = true
+		}
+	}
+	if !foundRestock {
+		t.Fatalf("expected restock event for product 1, got %+v", events)
+	}
+
+	// 3. RefreshProduct 返回 ErrNotSupported 时回退整站轮询。
+	refreshFn = func(domain.Product) (domain.Product, error) {
+		return domain.Product{}, provider.ErrNotSupported
+	}
+	resErrFallback, err := eng.PollProduct(ctx, siteItem.ID, "1")
+	if err != nil || resErrFallback.Scope != "site" || resErrFallback.Products != 2 {
+		t.Fatalf("expected ErrNotSupported fallback to site, got %v %+v", err, resErrFallback)
+	}
+}

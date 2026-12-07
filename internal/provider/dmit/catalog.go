@@ -46,7 +46,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "DMIT",
 		Description:     "dmit.io（定制 WHMCS 购物车 dmit_cart_2020）：单次抓取全量机房 / 线路库存与规格，支持额外特价 PID、账号密码登录与自动锁单",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, ProductRefresh: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
@@ -74,6 +74,8 @@ type Provider struct {
 	mu              sync.Mutex
 	checkoutSiteKey string
 }
+
+var _ provider.ProductRefresher = (*Provider)(nil)
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {
@@ -405,6 +407,69 @@ func parseCartStock(box *goquery.Selection) domain.Stock {
 		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: cmp.Or(qtyText, "Out of Stock")}
 	}
 	return domain.Stock{Status: domain.StockIn}
+}
+
+// RefreshProduct 实现 provider.ProductRefresher：仅拉取单个商品加购页（~150 KB），
+// 保留原商品的分类 / 地区 / 线路 / 规格元数据，仅更新实时库存、价格与 FetchedAt。
+func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current domain.Product) (domain.Product, error) {
+	if strings.TrimSpace(current.ID) == "" {
+		return domain.Product{}, provider.ErrNotSupported
+	}
+	pageURL := p.baseURL + "/cart.php?a=add&pid=" + current.ID + "&language=english"
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	if err != nil {
+		return domain.Product{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return domain.Product{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+	}
+	if err := maintenanceError(htmlutil.Title(resp.Body)); err != nil {
+		return domain.Product{}, err
+	}
+	doc, err := htmlutil.Parse(resp.Body)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	updated := current
+	updated.FetchedAt = time.Now().UTC()
+	form := doc.Find("#frmConfigureProduct").First()
+	if form.Length() > 0 {
+		updated.Stock = domain.Stock{Status: domain.StockIn}
+		if parsed := parseConfigurePrices(form); len(parsed) > 0 {
+			updated.Prices = mergeRefreshPrices(current.Prices, parsed)
+		}
+		return updated, nil
+	}
+	if outOfStockText.Match(resp.Body) {
+		zero := 0
+		updated.Stock = domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "Out of Stock"}
+		return updated, nil
+	}
+	updated.Stock = domain.Stock{Status: domain.StockUnknown}
+	return updated, nil
+}
+
+// mergeRefreshPrices 单品配置页通常列出全部周期，而目录页只展示主周期；
+// 原商品已有价格时优先按原周期匹配更新，保持卡片高度与价格行数在单品刷新与整站轮询间稳定一致。
+func mergeRefreshPrices(existing, parsed []domain.Price) []domain.Price {
+	if len(existing) == 0 {
+		return parsed
+	}
+	byCycle := make(map[domain.BillingCycle]domain.Price, len(parsed))
+	for _, price := range parsed {
+		byCycle[price.Cycle] = price
+	}
+	matched := make([]domain.Price, 0, len(existing))
+	for _, old := range existing {
+		if fresh, ok := byCycle[old.Cycle]; ok {
+			fresh.Setup = old.Setup
+			matched = append(matched, fresh)
+		}
+	}
+	if len(matched) > 0 {
+		return matched
+	}
+	return parsed
 }
 
 // probeExtraPID 探测未列在 cart.php 的特价 PID（如 LAX.Pro.WEE / LAX.EB.WEE）。

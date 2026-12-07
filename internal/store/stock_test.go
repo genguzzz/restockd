@@ -97,3 +97,44 @@ INSERT INTO events(type, site_id, product_id, title, created_at) VALUES
 		t.Fatalf("p2 unpaired restock of a sold-out product should be dropped: %+v", p2)
 	}
 }
+
+func TestUpsertAndTrackProductStockIsolated(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	t0 := time.Date(2026, 4, 20, 10, 0, 0, 0, time.UTC)
+
+	if err := st.ReplaceProducts(ctx, "s", []domain.Product{stocked("a", domain.StockIn), stocked("b", domain.StockIn)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TrackStock(ctx, "s", []domain.Product{stocked("a", domain.StockIn), stocked("b", domain.StockIn)}, nil, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	// 单品刷新将 a 标为售罄：只应更新 a 的快照并关闭 a 的在售期，不能触碰 b！
+	aOut := stocked("a", domain.StockOut)
+	if err := st.UpsertProduct(ctx, "s", aOut); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := st.TrackProductStock(ctx, "s", aOut, false, t0.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, closedA := changes.Closed["a"]; !closedA {
+		t.Fatalf("expected window a closed, got %+v", changes)
+	}
+	if _, closedB := changes.Closed["b"]; closedB {
+		t.Fatalf("window b must NOT be closed by single-product refresh: %+v", changes)
+	}
+	wb, err := st.StockWindows(ctx, "s", "b", 0)
+	if err != nil || len(wb) != 1 || wb[0].EndedAt != nil {
+		t.Fatalf("window b should remain open, got %v %+v", err, wb)
+	}
+	all, err := st.ListProducts(ctx, "s")
+	if err != nil || len(all) != 2 {
+		t.Fatalf("expected 2 products retained after upsert, got %v %d", err, len(all))
+	}
+}

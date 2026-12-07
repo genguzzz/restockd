@@ -331,3 +331,79 @@ func TestPlaceOrderDryRunAndSubmit(t *testing.T) {
 		t.Fatalf("expected ErrOrderRejected on wrapped ajax error, got %v", err)
 	}
 }
+
+func TestRefreshProduct(t *testing.T) {
+	var hitPaths []string
+	var oos bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitPaths = append(hitPaths, r.URL.RequestURI())
+		if oos {
+			_, _ = w.Write([]byte(`<html><body><h1>Out of Stock</h1><p>We are currently out of stock on this item.</p></body></html>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<html><body><form id="frmConfigureProduct">
+			<select id="inputBillingcycle" name="billingcycle">
+				<option value="monthly">$6.90 USD Monthly</option>
+				<option value="quarterly">$20.00 USD Quarterly</option>
+				<option value="annually">$69.00 USD Annually</option>
+			</select>
+		</form></body></html>`))
+	}))
+	defer srv.Close()
+
+	raw, err := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := raw.(*Provider)
+	env := newTestEnv(t, srv.URL, nil)
+	base := domain.Product{
+		ID:       "198",
+		SiteID:   "dmit",
+		Name:     "LAX.EB.INTRO",
+		Category: []string{"LAX", "Eyeball"},
+		Region:   "LAX",
+		Line:     "Eyeball",
+		Specs:    domain.Specs{CPU: "1", RAMMB: 1024},
+		Stock:    domain.Stock{Status: domain.StockOut},
+		Prices: []domain.Price{
+			{Cycle: domain.CycleMonthly, Amount: domain.Money{Cents: 600, Currency: "USD"}, Setup: domain.Money{Cents: 100, Currency: "USD"}},
+		},
+	}
+
+	// 1. In stock: preserves metadata, updates stock and matching cycle price (keeps setup fee).
+	refreshed, err := p.RefreshProduct(context.Background(), env, base)
+	if err != nil {
+		t.Fatalf("RefreshProduct in stock: %v", err)
+	}
+	if refreshed.Stock.Status != domain.StockIn {
+		t.Fatalf("want StockIn, got %+v", refreshed.Stock)
+	}
+	if refreshed.Name != "LAX.EB.INTRO" || refreshed.Region != "LAX" || refreshed.Specs.CPU != "1" {
+		t.Fatalf("metadata lost: %+v", refreshed)
+	}
+	if len(refreshed.Prices) != 1 || refreshed.Prices[0].Cycle != domain.CycleMonthly || refreshed.Prices[0].Amount.Cents != 690 || refreshed.Prices[0].Setup.Cents != 100 {
+		t.Fatalf("unexpected prices: %+v", refreshed.Prices)
+	}
+	if len(hitPaths) != 1 || hitPaths[0] != "/cart.php?a=add&pid=198&language=english" {
+		t.Fatalf("unexpected requests: %v", hitPaths)
+	}
+
+	// 2. Out of stock: updates stock to StockOut qty 0 and preserves existing prices.
+	oos = true
+	refreshedOOS, err := p.RefreshProduct(context.Background(), env, refreshed)
+	if err != nil {
+		t.Fatalf("RefreshProduct OOS: %v", err)
+	}
+	if refreshedOOS.Stock.Status != domain.StockOut || refreshedOOS.Stock.Qty == nil || *refreshedOOS.Stock.Qty != 0 {
+		t.Fatalf("want StockOut qty 0, got %+v", refreshedOOS.Stock)
+	}
+	if len(refreshedOOS.Prices) != 1 || refreshedOOS.Prices[0].Amount.Cents != 690 {
+		t.Fatalf("OOS should preserve prices, got %+v", refreshedOOS.Prices)
+	}
+
+	// 3. Empty ID returns ErrNotSupported.
+	if _, err := p.RefreshProduct(context.Background(), env, domain.Product{}); !errors.Is(err, provider.ErrNotSupported) {
+		t.Fatalf("want ErrNotSupported, got %v", err)
+	}
+}

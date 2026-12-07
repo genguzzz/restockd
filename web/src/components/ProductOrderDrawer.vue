@@ -13,16 +13,18 @@ import { applyProductDefaults, defaultAccount, emptySpec, estimatePrice, type Or
 import LastOrderTag from './LastOrderTag.vue'
 import OrderResultModal from './OrderResultModal.vue'
 import OrderSpecForm from './OrderSpecForm.vue'
+import RefreshIconButton from './RefreshIconButton.vue'
 import SpecLine from './SpecLine.vue'
 import StockHistoryList from './StockHistoryList.vue'
 import StockBadge from './StockBadge.vue'
 
-const props = defineProps<{ show: boolean; product: Product | null }>()
+const props = defineProps<{ show: boolean; product: Product | null; refreshing?: boolean; refreshTitle?: string }>()
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
   (e: 'ordered', order: Order): void
   /** 屏蔽该商品（由页面执行并从列表移除），抽屉随即关闭 */
   (e: 'hide', product: Product): void
+  (e: 'refresh', product: Product): void
 }>()
 
 const message = useMessage()
@@ -116,6 +118,7 @@ const submit = async (dryRun: boolean) => {
       <n-space vertical :size="8" class="head">
         <n-space :size="8" align="center" wrap>
           <StockBadge :stock="product.stock" />
+          <RefreshIconButton :loading="Boolean(refreshing)" :title="refreshTitle" @click="emit('refresh', product)" />
           <n-text depth="3">{{ siteNames[product.site_id] ?? product.site_id }}</n-text>
           <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
           <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>

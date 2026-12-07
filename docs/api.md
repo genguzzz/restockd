@@ -43,6 +43,8 @@
 `GET /api/sites` → `Site[]`；`POST /api/sites` 新建；`PUT /api/sites/{id}` 更新；`DELETE /api/sites/{id}`；
 `POST /api/sites/{id}/poll` 立即轮询一次，返回 `{"ok":true,"products":4}`（站点未启用 400，抓取失败 502）。
 
+`POST /api/sites/{id}/products/{product_id}/poll` 单品刷新：支持 `product_refresh` 的站点（如 `dmit` 拉取单品加购页、`whmcs` 仅拉取所属商品组）返回 `{"ok":true,"scope":"product","products":1,"product":{...}}`；不支持的站点自动回退整站轮询，返回 `{"ok":true,"scope":"site","products":N}`。
+
 ```json
 {
   "id": "novixlink",

@@ -92,6 +92,96 @@ func (e *Engine) PollNow(ctx context.Context, siteID string) (int, error) {
 	}
 }
 
+// ProductPollResult 单品刷新结果：支持单品（或单分组）刷新的站点返回 Scope="product" 及最新商品快照；
+// 不支持的站点自动回退整站刷新，返回 Scope="site" 与整站商品数。
+type ProductPollResult struct {
+	Scope    string          `json:"scope"`
+	Product  *domain.Product `json:"product,omitempty"`
+	Products int             `json:"products"`
+}
+
+// PollProduct 优先对单个商品执行轻量刷新；站点不支持单品刷新（或商品未命中当前快照 / 分组）时自动回退 PollNow。
+func (e *Engine) PollProduct(ctx context.Context, siteID, productID string) (ProductPollResult, error) {
+	e.mu.RLock()
+	runner, ok := e.sites[siteID]
+	e.mu.RUnlock()
+	if !ok {
+		return ProductPollResult{}, invalidf("site %s is not running (disabled?)", siteID)
+	}
+	refresher, ok := runner.provider.(provider.ProductRefresher)
+	if !ok {
+		count, err := e.PollNow(ctx, siteID)
+		if err != nil {
+			return ProductPollResult{}, err
+		}
+		return ProductPollResult{Scope: "site", Products: count}, nil
+	}
+	current, err := e.store.GetProduct(ctx, siteID, productID)
+	if errors.Is(err, store.ErrNotFound) {
+		count, pollErr := e.PollNow(ctx, siteID)
+		if pollErr != nil {
+			return ProductPollResult{}, pollErr
+		}
+		return ProductPollResult{Scope: "site", Products: count}, nil
+	}
+	if err != nil {
+		return ProductPollResult{}, err
+	}
+	site, err := e.store.GetSite(ctx, siteID)
+	if err != nil {
+		return ProductPollResult{}, err
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	started := time.Now()
+	c, err := e.prepare(pollCtx, site, site.MonitorAccount)
+	if err != nil {
+		return ProductPollResult{}, err
+	}
+	var refreshed domain.Product
+	err = e.run(pollCtx, c, runner.provider.Meta().Caps.StockNeedsLogin, func() error {
+		var refreshErr error
+		refreshed, refreshErr = refresher.RefreshProduct(pollCtx, c.env, current)
+		return refreshErr
+	})
+	if errors.Is(err, provider.ErrNotSupported) {
+		count, pollErr := e.PollNow(ctx, siteID)
+		if pollErr != nil {
+			return ProductPollResult{}, pollErr
+		}
+		return ProductPollResult{Scope: "site", Products: count}, nil
+	}
+	if err != nil {
+		return ProductPollResult{}, err
+	}
+	refreshed.SiteID = site.ID
+	refreshed.SortPrices()
+	if err := e.store.UpsertProduct(ctx, site.ID, refreshed); err != nil {
+		return ProductPollResult{}, err
+	}
+	e.log.Debug("polled product", "site", site.ID, "product", refreshed.ID, "status", refreshed.Stock.Status, "elapsed", time.Since(started))
+	changes := Diff(site.ID, []domain.Product{current}, []domain.Product{refreshed})
+	history := e.trackProductStock(ctx, site.ID, refreshed, changes)
+	watches, err := e.store.ListWatches(ctx, site.ID)
+	if err != nil {
+		return ProductPollResult{Scope: "product", Product: &refreshed, Products: 1}, err
+	}
+	byID := map[string]domain.Product{refreshed.ID: refreshed}
+	watched := watchIndex(watches)
+	for _, change := range changes {
+		if site.Hidden(change.ProductID) {
+			continue
+		}
+		change.Detail = withStockHistory(change, history, time.Now())
+		event, message := stockNotice(site, change, watched, byID)
+		e.recordEvent(ctx, event, message)
+	}
+	if !site.Hidden(refreshed.ID) {
+		e.triggerWatches(site, byID, watches)
+	}
+	return ProductPollResult{Scope: "product", Product: &refreshed, Products: 1}, nil
+}
+
 // runSite 站点调度循环：自动轮询对齐到时间网格并按提前量出发（见 schedule.go）。
 func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 	defer e.wg.Done()

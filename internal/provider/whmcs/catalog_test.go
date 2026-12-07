@@ -2,6 +2,7 @@ package whmcs
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -320,5 +321,50 @@ func TestParseGroupResiUXInStock(t *testing.T) {
 	}
 	if p.URL != "https://resiux.com/cart.php?a=add&pid=4" {
 		t.Fatalf("unexpected order url: %s", p.URL)
+	}
+}
+
+func TestRefreshProductFetchesOnlyTargetGroup(t *testing.T) {
+	var hitPaths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitPaths = append(hitPaths, r.URL.RequestURI())
+		if r.URL.Path == "/store/g2" {
+			_, _ = w.Write([]byte(`<html><body><div class="products row"><div class="nhb-plan" id="product42">
+<div class="nhb-plan-name"><span id="product42-name">Plan 42</span></div>
+<div class="nhb-plan-price" id="product42-price">$9.99 <small>/ Monthly</small></div>
+<div class="nhb-plan-state">仅剩 7 台</div>
+<div class="nhb-plan-cta"><a href="/cart.php?a=add&amp;pid=42" class="btn nhb-btn-ink">Buy</a></div>
+</div></div></body></html>`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	site := domain.Site{ID: "multi", BaseURL: srv.URL, Config: map[string]string{"groups": "g1,g2,g3", "currency": "USD"}}
+	instance, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := instance.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(srv.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: session}
+
+	got, err := p.RefreshProduct(context.Background(), env, domain.Product{ID: "42", Group: "g2"})
+	if err != nil {
+		t.Fatalf("RefreshProduct: %v", err)
+	}
+	if len(hitPaths) != 1 || hitPaths[0] != "/store/g2" {
+		t.Fatalf("should only hit target group g2, got %v", hitPaths)
+	}
+	if got.ID != "42" || got.Stock.Status != domain.StockIn || got.Stock.Qty == nil || *got.Stock.Qty != 7 {
+		t.Fatalf("unexpected refreshed product: %+v", got)
+	}
+	if _, err := p.RefreshProduct(context.Background(), env, domain.Product{ID: "999", Group: "g2"}); !errors.Is(err, provider.ErrNotSupported) {
+		t.Fatalf("missing product should return ErrNotSupported, got %v", err)
+	}
+	if _, err := p.RefreshProduct(context.Background(), env, domain.Product{ID: "42"}); !errors.Is(err, provider.ErrNotSupported) {
+		t.Fatalf("empty group on multi-group site should return ErrNotSupported, got %v", err)
 	}
 }

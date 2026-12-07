@@ -28,6 +28,22 @@ func (e *Engine) trackStock(ctx context.Context, siteID string, products []domai
 	return history
 }
 
+// trackProductStock 单品刷新时仅更新该商品的在售期，不触碰站点下其它商品。
+func (e *Engine) trackProductStock(ctx context.Context, siteID string, product domain.Product, changes []domain.Event) store.StockChanges {
+	restocked := false
+	for _, change := range changes {
+		if change.Type == domain.EventRestock && change.ProductID == product.ID {
+			restocked = true
+			break
+		}
+	}
+	history, err := e.store.TrackProductStock(ctx, siteID, product, restocked, time.Now())
+	if err != nil {
+		e.log.Warn("track product stock", "site", siteID, "product", product.ID, "err", err)
+	}
+	return history
+}
+
 // withStockHistory 给补货 / 售罄事件补上历史：售罄写本次在售时长，补货写上次补货距今与当时在售多久。
 func withStockHistory(event domain.Event, history store.StockChanges, now time.Time) string {
 	var note string

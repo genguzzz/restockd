@@ -41,7 +41,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "WHMCS",
 		Description:     "通用 WHMCS 站点（Lagom / standard_cart / twenty-one 主题），按商品组页面监控，购物车流程锁单",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, ProductRefresh: true},
 		MinInterval:     20 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
@@ -116,35 +116,67 @@ func (p *Provider) useRouteParam(group string) bool {
 func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
 	var catalog domain.Catalog
 	for _, group := range p.groups {
-		pageURL := p.GroupURL(group)
-		resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+		products, err := p.fetchGroup(ctx, env, group)
 		if err != nil {
 			return domain.Catalog{}, err
-		}
-		if resp.StatusCode == http.StatusNotFound && p.useRouteParam(group) {
-			pageURL = p.GroupURL(group)
-			if resp, err = env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL}); err != nil {
-				return domain.Catalog{}, err
-			}
-		}
-		if resp.StatusCode != http.StatusOK {
-			return domain.Catalog{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
-		}
-		if captcha, _, ok := detectAddonCaptcha(resp.Body, captchaCheckout); ok {
-			p.rememberCheckoutCaptcha(captcha)
-		}
-		title := htmlutil.Title(resp.Body)
-		if err := maintenanceError(title); err != nil {
-			return domain.Catalog{}, err
-		}
-		products, err := p.ParseGroup(resp.Body, group, pageURL)
-		if err != nil {
-			// 带上实际落地页与标题：跳转到登录 / 首页、质询页或改版都能一眼看出。
-			return domain.Catalog{}, fmt.Errorf("group %s: %w (got %s, title %q)", group, err, resp.URL, title)
 		}
 		catalog.Products = append(catalog.Products, products...)
 	}
 	return catalog, nil
+}
+
+var _ provider.ProductRefresher = (*Provider)(nil)
+
+// RefreshProduct 实现 provider.ProductRefresher：仅抓取该商品所属分组页面，
+// 多分组 WHMCS 站点可避免拉取其余分组，同时保留卡片上的精确库存数、价格与规格。
+func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current domain.Product) (domain.Product, error) {
+	group := strings.TrimSpace(current.Group)
+	if group == "" && len(p.groups) == 1 {
+		group = p.groups[0]
+	}
+	if group == "" {
+		return domain.Product{}, provider.ErrNotSupported
+	}
+	products, err := p.fetchGroup(ctx, env, group)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	for _, prod := range products {
+		if prod.ID == current.ID {
+			return prod, nil
+		}
+	}
+	return domain.Product{}, provider.ErrNotSupported
+}
+
+func (p *Provider) fetchGroup(ctx context.Context, env provider.Env, group string) ([]domain.Product, error) {
+	pageURL := p.GroupURL(group)
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound && p.useRouteParam(group) {
+		pageURL = p.GroupURL(group)
+		if resp, err = env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL}); err != nil {
+			return nil, err
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+	}
+	if captcha, _, ok := detectAddonCaptcha(resp.Body, captchaCheckout); ok {
+		p.rememberCheckoutCaptcha(captcha)
+	}
+	title := htmlutil.Title(resp.Body)
+	if err := maintenanceError(title); err != nil {
+		return nil, err
+	}
+	products, err := p.ParseGroup(resp.Body, group, pageURL)
+	if err != nil {
+		// 带上实际落地页与标题：跳转到登录 / 首页、质询页或改版都能一眼看出。
+		return nil, fmt.Errorf("group %s: %w (got %s, title %q)", group, err, resp.URL, title)
+	}
+	return products, nil
 }
 
 var productIDPattern = regexp.MustCompile(`^product(\d+)$`)
