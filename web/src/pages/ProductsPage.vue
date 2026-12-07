@@ -401,7 +401,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
     width: 115,
     render: (row) => h('span', { style: 'display: inline-flex; align-items: center; gap: 2px' }, [h(TimeAgo, { value: row.fetched_at }), renderRefresh(row)]),
   },
-  { title: '操作', key: 'actions', width: 150, fixed: isMobile.value ? undefined : 'right', render: renderActions },
+  { title: '操作', key: 'actions', width: 205, fixed: isMobile.value ? undefined : 'right', render: renderActions },
 ])
 </script>
 
