@@ -55,6 +55,8 @@ type Route struct {
 	ID     string
 	Name   string
 	Client fetch.Client
+	// Chrome 可选的 Chrome TLS/H2 指纹伪装客户端；在启用浏览器过质询（Cloudflare 站点）时优先使用以复用 cf_clearance。
+	Chrome fetch.Client
 	// Proxy 代理地址，直连为空；浏览器回落经同一代理，连接失败按它区分是代理还是目标站点的问题。
 	Proxy string
 }
@@ -66,19 +68,29 @@ type Pool interface {
 
 // Registry 静态登记表实现的 Pool：直连 + 设置里登记的代理；代理客户端按 URL 复用。
 type Registry struct {
-	mu       sync.RWMutex
-	direct   fetch.Client
-	timeout  time.Duration
-	health   *Health
-	proxies  map[string]Proxy
-	defaults []string
-	clients  map[string]fetch.Client
+	mu            sync.RWMutex
+	direct        fetch.Client
+	chromeDirect  fetch.Client
+	timeout       time.Duration
+	health        *Health
+	proxies       map[string]Proxy
+	defaults      []string
+	clients       map[string]fetch.Client
+	chromeClients map[string]fetch.Client
 }
 
 // NewRegistry direct 为服务器默认出口客户端，timeout 用于新建代理客户端；
 // health 为 Client 共用的冷却表，代理地址变更时清掉该出口的冷却（可为 nil）。
 func NewRegistry(direct fetch.Client, timeout time.Duration, health *Health) *Registry {
-	return &Registry{direct: direct, timeout: timeout, health: health, proxies: map[string]Proxy{}, clients: map[string]fetch.Client{}}
+	return &Registry{
+		direct:        direct,
+		chromeDirect:  fetch.NewChromeClient(timeout, ""),
+		timeout:       timeout,
+		health:        health,
+		proxies:       map[string]Proxy{},
+		clients:       map[string]fetch.Client{},
+		chromeClients: map[string]fetch.Client{},
+	}
 }
 
 // Apply 热更新登记表：释放不再登记的代理客户端；地址变了的代理视为新出口，清除其冷却。
@@ -99,6 +111,7 @@ func (r *Registry) Apply(settings Settings) {
 	for proxyURL := range r.clients {
 		if !urls[proxyURL] {
 			delete(r.clients, proxyURL)
+			delete(r.chromeClients, proxyURL)
 		}
 	}
 	r.proxies = proxies
@@ -149,7 +162,7 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 }
 
 func (r *Registry) directRoute() Route {
-	return Route{ID: Direct, Name: "直连", Client: r.direct}
+	return Route{ID: Direct, Name: "直连", Client: r.direct, Chrome: r.chromeDirect}
 }
 
 // Route 单个出口（测试连通性用）。
@@ -183,7 +196,12 @@ func (r *Registry) route(id string) (Route, bool, error) {
 		client = httpClient
 		r.clients[proxy.URL] = client
 	}
-	return Route{ID: proxy.ID, Name: cmp.Or(proxy.Name, proxy.ID), Client: client, Proxy: proxy.URL}, true, nil
+	chrome, ok := r.chromeClients[proxy.URL]
+	if !ok {
+		chrome = fetch.NewChromeClient(r.timeout, proxy.URL)
+		r.chromeClients[proxy.URL] = chrome
+	}
+	return Route{ID: proxy.ID, Name: cmp.Or(proxy.Name, proxy.ID), Client: client, Chrome: chrome, Proxy: proxy.URL}, true, nil
 }
 
 // Health 出口冷却状态，跨请求共享。连接失败：代理连不上按出口全局冷却，目标 host 连不上按「出口 + host」冷却；
@@ -344,14 +362,19 @@ func (c *Client) ProxyFor(rawURL string) string {
 const cfClearance = "cf_clearance"
 
 // attempt 用一个出口发请求；遇到质询且配置了浏览器时在同一出口上过质询。
+// 配置了浏览器且出口具备 Chrome TLS/H2 指纹客户端时优先使用 Chrome 客户端，以直接复用浏览器拿到的 cf_clearance。
 // 浏览器能原样表达的请求（GET / 表单 POST、无自定义头）直接用浏览器的响应；其余请求先让浏览器 GET 页面
 // 拿到 cf_clearance 与 UA（写回会话），再用原客户端重发，保留 JSON 与请求头。
 func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route) (*fetch.Response, error) {
-	resp, err := route.Client.Do(ctx, session, req)
-	if fetch.IsChallenge(err) && session != nil && session.DropCookie(cfClearance) {
-		// 失效的 cf_clearance（站点改了 Cloudflare 规则、或是另一个出口 IP 拿到的）会被直接拦截，
+	httpClient := route.Client
+	if c.Browser != nil && route.Chrome != nil {
+		httpClient = route.Chrome
+	}
+	resp, err := httpClient.Do(ctx, session, req)
+	if (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) && session != nil && session.DropCookie(cfClearance) {
+		// 失效或不匹配的 cf_clearance（站点改了 Cloudflare 规则、换了出口 IP 或浏览器升级）会被直接拦截，
 		// 带着它连浏览器也过不去（FlareSolverr 会误报 IP 被封）：去掉后重试一次。
-		resp, err = route.Client.Do(ctx, session, req)
+		resp, err = httpClient.Do(ctx, session, req)
 	}
 	if c.Browser == nil || !fetch.IsChallenge(err) {
 		return resp, err
@@ -362,7 +385,7 @@ func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch
 	if _, err := c.Browser.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: req.URL}, route.Proxy); err != nil {
 		return nil, err
 	}
-	return route.Client.Do(ctx, session, req)
+	return httpClient.Do(ctx, session, req)
 }
 
 // fallbackReason 判断能否换下一个出口，并按原因冷却当前出口。

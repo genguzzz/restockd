@@ -321,3 +321,43 @@ func TestProxyForSkipsCoolingRoutes(t *testing.T) {
 		t.Fatalf("cooling proxy must be skipped (direct next), got %q", got)
 	}
 }
+
+func TestChromeClientPreferredAndRecoversFromCFBlock(t *testing.T) {
+	session, _ := fetch.NewSession("https://www.shop.test", []*http.Cookie{{Name: "cf_clearance", Value: "good"}}, "")
+	stdRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return nil, errors.New("std client should not be called when Browser and Chrome are set")
+	}}
+	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		if session.Cookie("cf_clearance") == "good" {
+			return &fetch.Response{StatusCode: 200, Body: []byte("chrome-ok")}, nil
+		}
+		if session.Cookie("cf_clearance") == "stale" {
+			return &fetch.Response{StatusCode: 403, Body: []byte("<title>Attention Required! | Cloudflare</title>")}, nil
+		}
+		return &fetch.Response{StatusCode: 403}, &fetch.ChallengeError{Kind: "cloudflare", URL: req.URL}
+	}}
+	browser := &stubBrowser{}
+	client := &Client{
+		SiteID:  "s",
+		Routes:  []Route{{ID: Direct, Client: stdRoute, Chrome: chromeRoute}},
+		Health:  NewHealth(),
+		Browser: browser,
+	}
+
+	// 1) 有效 cf_clearance：走 Chrome 客户端直接返回，不触发 Browser。
+	resp, err := client.Do(context.Background(), session, &fetch.Request{URL: "https://www.shop.test/cart.php"})
+	if err != nil || string(resp.Body) != "chrome-ok" || stdRoute.calls != 0 || chromeRoute.calls != 1 || len(browser.reqs) != 0 {
+		t.Fatalf("expected Chrome client direct hit: err=%v body=%q std=%d chrome=%d browser=%d", err, resp.Body, stdRoute.calls, chromeRoute.calls, len(browser.reqs))
+	}
+
+	// 2) 失效 cf_clearance 触发 403 Attention Required：自动丢弃旧 Cookie，重试转 Challenge 后交 Browser 重过。
+	session.SetCookies([]*http.Cookie{{Name: "cf_clearance", Value: "stale"}})
+	chromeRoute.calls = 0
+	resp, err = client.Do(context.Background(), session, &fetch.Request{URL: "https://www.shop.test/cart.php"})
+	if err != nil || string(resp.Body) != "browser" || chromeRoute.calls != 2 || len(browser.reqs) != 1 {
+		t.Fatalf("expected CF block recovery via browser: err=%v body=%q chrome=%d browser=%d", err, resp.Body, chromeRoute.calls, len(browser.reqs))
+	}
+	if session.Cookie("cf_clearance") != "ok" {
+		t.Fatalf("expected refreshed cf_clearance from browser, got %q", session.Cookie("cf_clearance"))
+	}
+}
