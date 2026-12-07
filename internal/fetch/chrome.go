@@ -190,6 +190,33 @@ func matchChromeProfile(ua string) (name string, profile profiles.ClientProfile,
 	}
 }
 
+// greaseChars / greaseVersions Chromium 生成 sec-ch-ua 伪品牌（GREASE）用的字符与版本表，
+// 以主版本号为种子确定性选取（components/embedder_support/user_agent_utils.cc）。
+var (
+	greaseChars    = []string{" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"}
+	greaseVersions = []string{"8", "99", "24"}
+	brandOrders    = [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
+)
+
+// chromeBrands 按 Chromium 的算法生成与浏览器逐字一致的 sec-ch-ua（Cloudflare 会校验它与 cf_clearance 签发时一致）。
+// Linux UA 视为 FlareSolverr 的 Chromium（只有 Chromium 一个真实品牌），其余视为用户自己的 Google Chrome。
+func chromeBrands(ua string, major int) string {
+	grease := fmt.Sprintf(`"Not%sA%sBrand";v="%s"`, greaseChars[major%len(greaseChars)], greaseChars[(major+1)%len(greaseChars)], greaseVersions[major%len(greaseVersions)])
+	chromium := fmt.Sprintf(`"Chromium";v="%d"`, major)
+	if chromePlatform(ua) == `"Linux"` {
+		brands := [2]string{}
+		brands[major%2] = grease
+		brands[(major+1)%2] = chromium
+		return brands[0] + ", " + brands[1]
+	}
+	order := brandOrders[major%len(brandOrders)]
+	brands := [3]string{}
+	brands[order[0]] = grease
+	brands[order[1]] = chromium
+	brands[order[2]] = fmt.Sprintf(`"Google Chrome";v="%d"`, major)
+	return strings.Join(brands[:], ", ")
+}
+
 func chromePlatform(ua string) string {
 	switch {
 	case strings.Contains(ua, "Macintosh"), strings.Contains(ua, "Mac OS X"):
@@ -228,24 +255,27 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 	}
 
 	hdr := fhttp.Header{
-		"sec-ch-ua":          {fmt.Sprintf(`"Chromium";v="%d", "Not_A Brand";v="24", "Google Chrome";v="%d"`, major, major)},
+		"sec-ch-ua":          {chromeBrands(ua, major)},
 		"sec-ch-ua-mobile":   {"?0"},
 		"sec-ch-ua-platform": {chromePlatform(ua)},
 		"user-agent":         {ua},
 		"accept-encoding":    {"gzip, deflate, br, zstd"},
-		"accept-language":    {"en-US,en;q=0.9"},
-		"sec-fetch-site":     {secSite},
+		// 须与过质询的浏览器一致：FlareSolverr 把环境变量 LANG 原样作为 --accept-lang，
+		// 部署时设 LANG=en-US,en（见 deploy/flaresolverr.compose.yml），浏览器即发出同一个值。
+		"accept-language": {"en-US,en;q=0.9"},
+		"sec-fetch-site":  {secSite},
 	}
 	var order []string
 	if isXHR {
 		hdr["accept"] = []string{"application/json, text/javascript, */*; q=0.01"}
 		hdr["sec-fetch-mode"] = []string{"cors"}
 		hdr["sec-fetch-dest"] = []string{"empty"}
+		hdr["priority"] = []string{"u=1, i"}
 		order = []string{
 			"sec-ch-ua-platform", "user-agent", "accept", "sec-ch-ua", "content-type",
 			"x-requested-with", "sec-ch-ua-mobile", "origin",
 			"sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "referer",
-			"accept-encoding", "accept-language",
+			"accept-encoding", "accept-language", "cookie", "priority",
 		}
 	} else {
 		hdr["upgrade-insecure-requests"] = []string{"1"}
@@ -253,11 +283,12 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		hdr["sec-fetch-mode"] = []string{"navigate"}
 		hdr["sec-fetch-user"] = []string{"?1"}
 		hdr["sec-fetch-dest"] = []string{"document"}
+		hdr["priority"] = []string{"u=0, i"}
 		order = []string{
 			"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
 			"origin", "content-type", "upgrade-insecure-requests", "user-agent", "accept",
 			"sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "referer",
-			"accept-encoding", "accept-language",
+			"accept-encoding", "accept-language", "cookie", "priority",
 		}
 	}
 	if contentType != "" {
@@ -274,9 +305,6 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		if !slices.Contains(order, lk) {
 			order = append(order, lk)
 		}
-	}
-	if !slices.Contains(order, "cookie") {
-		order = append(order, "cookie")
 	}
 	hdr[fhttp.HeaderOrderKey] = order
 	hdr[fhttp.PHeaderOrderKey] = []string{":method", ":authority", ":scheme", ":path"}

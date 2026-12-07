@@ -6,6 +6,10 @@ services:
     environment:
       - LOG_LEVEL=info
       - TZ=Asia/Shanghai
+      # FlareSolverr 把 LANG 原样作为浏览器 --accept-lang。restockd 的 Chrome 指纹客户端固定发
+      # Accept-Language: en-US,en;q=0.9 来复用 cf_clearance，Cloudflare 会校验它与签发时一致：
+      # 不能用 C.UTF-8 / en_US.UTF-8 这类 locale 名，否则每次请求都会回落到浏览器。
+      - LANG=en-US,en
     ports:
       - "127.0.0.1:8191:8191"
     restart: unless-stopped
