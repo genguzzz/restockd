@@ -243,6 +243,10 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, spec domain
 		values.Set("billingcycle", string(spec.Cycle))
 	}
 	applyServerFields(values, spec)
+	// Beta 商品（如 HKG Eyeball）带隐藏域 beta_ack=""，前端弹窗确认后置为 "1"。
+	if _, hasBeta := values["beta_ack"]; hasBeta && values.Get("beta_ack") == "" {
+		values.Set("beta_ack", "1")
+	}
 	// DMIT 配置页强制校验 OpenSSH 公钥（#dmitSshKey，字段名形如 customfield[2278]）。
 	if sshNode := form.Find("#dmitSshKey").First(); sshNode.Length() > 0 {
 		if field := sshNode.AttrOr("name", ""); field != "" && strings.TrimSpace(values.Get(field)) == "" {

@@ -232,6 +232,7 @@ func TestPlaceOrderDryRunAndSubmit(t *testing.T) {
 	var (
 		mu             sync.Mutex
 		gotSSHKey      string
+		gotBetaAck     string
 		gotTurnstile   string
 		gotGateway     string
 		submitCalls    int
@@ -245,11 +246,12 @@ func TestPlaceOrderDryRunAndSubmit(t *testing.T) {
 		case r.URL.Path == "/cart.php" && q.Get("a") == "empty":
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == "/cart.php" && q.Get("a") == "add":
-			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><form id="frmConfigureProduct"><input type="hidden" name="token" value="tok2"><input type="hidden" name="i" value="0"><select name="billingcycle"><option value="monthly" selected>Monthly</option></select><input name="hostname" value=""><input name="rootpw" value="N/A"><textarea id="dmitSshKey" name="customfield[2278]"></textarea></form></body></html>`))
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><form id="frmConfigureProduct"><input type="hidden" name="token" value="tok2"><input type="hidden" name="i" value="0"><input type="hidden" name="beta_ack" value="" id="inputBetaAck"><select name="billingcycle"><option value="monthly" selected>Monthly</option></select><input name="hostname" value=""><input name="rootpw" value="N/A"><textarea id="dmitSshKey" name="customfield[2278]"></textarea></form></body></html>`))
 		case r.URL.Path == "/cart.php" && r.Method == http.MethodPost && q.Get("a") == "":
 			_ = r.ParseForm()
 			mu.Lock()
 			gotSSHKey = r.FormValue("customfield[2278]")
+			gotBetaAck = r.FormValue("beta_ack")
 			reject := rejectSSHOnAdd
 			mu.Unlock()
 			if reject {
@@ -290,10 +292,13 @@ func TestPlaceOrderDryRunAndSubmit(t *testing.T) {
 		t.Fatalf("DryRun result = %+v", dryRes)
 	}
 	mu.Lock()
-	ssh1, submits1 := gotSSHKey, submitCalls
+	ssh1, beta1, submits1 := gotSSHKey, gotBetaAck, submitCalls
 	mu.Unlock()
 	if !strings.HasPrefix(ssh1, "ssh-ed25519 ") {
 		t.Fatalf("expected auto-generated ssh-ed25519 pubkey, got %q", ssh1)
+	}
+	if beta1 != "1" {
+		t.Fatalf("expected beta_ack=1, got %q", beta1)
 	}
 	if submits1 != 0 {
 		t.Fatalf("DryRun should not submit checkout, got %d submits", submits1)
