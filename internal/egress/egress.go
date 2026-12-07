@@ -108,10 +108,15 @@ func (r *Registry) Apply(settings Settings) {
 			changed = append(changed, id)
 		}
 	}
-	for proxyURL := range r.clients {
-		if !urls[proxyURL] {
-			delete(r.clients, proxyURL)
-			delete(r.chromeClients, proxyURL)
+	for _, clients := range []map[string]fetch.Client{r.clients, r.chromeClients} {
+		for proxyURL, client := range clients {
+			if !urls[proxyURL] {
+				// 只关空闲连接：仍在途的请求（已取到旧 Route）不受影响。
+				if closer, ok := client.(interface{ CloseIdleConnections() }); ok {
+					closer.CloseIdleConnections()
+				}
+				delete(clients, proxyURL)
+			}
 		}
 	}
 	r.proxies = proxies
@@ -371,9 +376,10 @@ func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch
 		httpClient = route.Chrome
 	}
 	resp, err := httpClient.Do(ctx, session, req)
-	if (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) && session != nil && session.DropCookie(cfClearance) {
+	if fetch.IsChallenge(err) && session != nil && session.DropCookie(cfClearance) {
 		// 失效或不匹配的 cf_clearance（站点改了 Cloudflare 规则、换了出口 IP 或浏览器升级）会被直接拦截，
 		// 带着它连浏览器也过不去（FlareSolverr 会误报 IP 被封）：去掉后重试一次。
+		// 403「Attention Required」是 WAF 规则 / IP 封禁，与 cf_clearance 无关，不能据此丢弃有效的放行 Cookie。
 		resp, err = httpClient.Do(ctx, session, req)
 	}
 	if c.Browser == nil || !fetch.IsChallenge(err) {

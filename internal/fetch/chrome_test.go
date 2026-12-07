@@ -95,14 +95,3 @@ func TestChromeClientRoundTripAndCookies(t *testing.T) {
 		t.Fatalf("Origin = %q, want %q", seenOrigin, srv.URL)
 	}
 }
-
-func TestIsCloudflareBlock(t *testing.T) {
-	block := &Response{StatusCode: http.StatusForbidden, Body: []byte("<title>Attention Required! | Cloudflare</title>")}
-	if !IsCloudflareBlock(block) {
-		t.Fatal("expected Cloudflare 403 block to be detected")
-	}
-	ok := &Response{StatusCode: http.StatusOK, Body: []byte("Attention Required! | Cloudflare")}
-	if IsCloudflareBlock(ok) {
-		t.Fatal("200 should not be treated as Cloudflare block")
-	}
-}

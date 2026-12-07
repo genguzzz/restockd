@@ -3,8 +3,10 @@ package fetch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"
 	tlsclient "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
 )
@@ -63,55 +66,64 @@ func (c *ChromeClient) Do(ctx context.Context, session *Session, req *Request) (
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := buildChromeRequest(ctx, req, ua, major)
+	httpReq, err := buildChromeRequest(chromeTraceFirst(ctx), req, ua, major)
 	if err != nil {
 		return nil, err
 	}
-	probe, _ := ctx.Value(probeKey{}).(*Probe)
-	markProbe := func(wrote bool) {
-		if probe == nil {
-			return
-		}
-		probe.mu.Lock()
-		defer probe.mu.Unlock()
-		if wrote {
-			if probe.wrote.IsZero() {
-				probe.wrote = time.Now()
-			}
-		} else if probe.firstByte.IsZero() {
-			probe.firstByte = time.Now()
-		}
-	}
-	if probe != nil {
-		first := false
-		probe.once.Do(func() { first = true })
-		if !first {
-			probe = nil
-		}
-	}
-	markProbe(true)
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, c.markProxyDial(err)
 	}
-	markProbe(false)
 	defer httpResp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(httpResp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
 	}
-	header := http.Header{}
-	for key, values := range httpResp.Header {
-		for _, v := range values {
-			header.Add(key, v)
-		}
-	}
 	finalURL := req.URL
 	if httpResp.Request != nil && httpResp.Request.URL != nil {
 		finalURL = httpResp.Request.URL.String()
 	}
-	resp := &Response{StatusCode: httpResp.StatusCode, Header: header, Body: body, URL: finalURL}
+	resp := &Response{StatusCode: httpResp.StatusCode, Header: http.Header(httpResp.Header), Body: body, URL: finalURL}
 	return resp, Classify(resp)
+}
+
+// CloseIdleConnections 关闭所有缓存客户端的空闲连接并清空缓存（出口被移除时调用）。
+func (c *ChromeClient) CloseIdleConnections() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, client := range c.clients {
+		client.CloseIdleConnections()
+		delete(c.clients, key)
+	}
+}
+
+// chromeTraceFirst 与 traceFirst 相同，但挂的是 fhttp 的 httptrace（tls-client 只认它），
+// 使「请求写完」包含建连与 TLS 握手，提前量估算与 HTTPClient 口径一致。
+func chromeTraceFirst(ctx context.Context) context.Context {
+	probe := claimFirst(ctx)
+	if probe == nil {
+		return ctx
+	}
+	return fhttptrace.WithClientTrace(ctx, &fhttptrace.ClientTrace{
+		WroteRequest:         func(fhttptrace.WroteRequestInfo) { probe.markWrote() },
+		GotFirstResponseByte: probe.markFirstByte,
+	})
+}
+
+// markProxyDial 把经代理时的拨号失败标记为 proxyconnect，与标准库 Transport 的错误形态一致。
+// tls-client 自带代理拨号器，连不上代理只报 "dial"；配置了代理时所有拨号都指向代理本身，
+// 不改写的话出口层（egress.proxyFault）会把代理故障误判为目标站点不可达，只按站点冷却。
+func (c *ChromeClient) markProxyDial(err error) error {
+	var opErr *net.OpError
+	if c.proxyURL == "" || !errors.As(err, &opErr) || opErr.Op != "dial" {
+		return err
+	}
+	proxyErr := &net.OpError{Op: "proxyconnect", Net: opErr.Net, Source: opErr.Source, Addr: opErr.Addr, Err: opErr.Err}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &url.Error{Op: urlErr.Op, URL: urlErr.URL, Err: proxyErr}
+	}
+	return proxyErr
 }
 
 func (c *ChromeClient) clientFor(session *Session, profileName string, profile profiles.ClientProfile, noRedirect bool) (tlsclient.HttpClient, error) {
@@ -220,7 +232,7 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		"sec-ch-ua-mobile":   {"?0"},
 		"sec-ch-ua-platform": {chromePlatform(ua)},
 		"user-agent":         {ua},
-		"accept-encoding":    {"gzip, deflate, br"},
+		"accept-encoding":    {"gzip, deflate, br, zstd"},
 		"accept-language":    {"en-US,en;q=0.9"},
 		"sec-fetch-site":     {secSite},
 	}

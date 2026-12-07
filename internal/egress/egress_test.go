@@ -322,17 +322,14 @@ func TestProxyForSkipsCoolingRoutes(t *testing.T) {
 	}
 }
 
-func TestChromeClientPreferredAndRecoversFromCFBlock(t *testing.T) {
+func TestChromeClientPreferredAndRecoversFromStaleClearance(t *testing.T) {
 	session, _ := fetch.NewSession("https://www.shop.test", []*http.Cookie{{Name: "cf_clearance", Value: "good"}}, "")
 	stdRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
 		return nil, errors.New("std client should not be called when Browser and Chrome are set")
 	}}
 	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
-		if session.Cookie("cf_clearance") == "good" {
+		if session.Cookie("cf_clearance") == "good" || session.Cookie("cf_clearance") == "ok" {
 			return &fetch.Response{StatusCode: 200, Body: []byte("chrome-ok")}, nil
-		}
-		if session.Cookie("cf_clearance") == "stale" {
-			return &fetch.Response{StatusCode: 403, Body: []byte("<title>Attention Required! | Cloudflare</title>")}, nil
 		}
 		return &fetch.Response{StatusCode: 403}, &fetch.ChallengeError{Kind: "cloudflare", URL: req.URL}
 	}}
@@ -343,21 +340,67 @@ func TestChromeClientPreferredAndRecoversFromCFBlock(t *testing.T) {
 		Health:  NewHealth(),
 		Browser: browser,
 	}
-
 	// 1) 有效 cf_clearance：走 Chrome 客户端直接返回，不触发 Browser。
 	resp, err := client.Do(context.Background(), session, &fetch.Request{URL: "https://www.shop.test/cart.php"})
 	if err != nil || string(resp.Body) != "chrome-ok" || stdRoute.calls != 0 || chromeRoute.calls != 1 || len(browser.reqs) != 0 {
-		t.Fatalf("expected Chrome client direct hit: err=%v body=%q std=%d chrome=%d browser=%d", err, resp.Body, stdRoute.calls, chromeRoute.calls, len(browser.reqs))
+		t.Fatalf("expected Chrome client direct hit: err=%v std=%d chrome=%d browser=%d", err, stdRoute.calls, chromeRoute.calls, len(browser.reqs))
 	}
-
-	// 2) 失效 cf_clearance 触发 403 Attention Required：自动丢弃旧 Cookie，重试转 Challenge 后交 Browser 重过。
+	// 2) 失效 cf_clearance 被质询：丢弃旧 Cookie 重试一次，仍是质询再交 Browser 重过。
 	session.SetCookies([]*http.Cookie{{Name: "cf_clearance", Value: "stale"}})
 	chromeRoute.calls = 0
 	resp, err = client.Do(context.Background(), session, &fetch.Request{URL: "https://www.shop.test/cart.php"})
 	if err != nil || string(resp.Body) != "browser" || chromeRoute.calls != 2 || len(browser.reqs) != 1 {
-		t.Fatalf("expected CF block recovery via browser: err=%v body=%q chrome=%d browser=%d", err, resp.Body, chromeRoute.calls, len(browser.reqs))
+		t.Fatalf("expected stale clearance recovery via browser: err=%v chrome=%d browser=%d", err, chromeRoute.calls, len(browser.reqs))
 	}
 	if session.Cookie("cf_clearance") != "ok" {
 		t.Fatalf("expected refreshed cf_clearance from browser, got %q", session.Cookie("cf_clearance"))
+	}
+}
+
+// WAF 403 拦截页与 cf_clearance 无关：不能丢弃有效 Cookie、不重试、不触发浏览器。
+func TestWAFBlockKeepsClearance(t *testing.T) {
+	session, _ := fetch.NewSession("https://www.shop.test", []*http.Cookie{{Name: "cf_clearance", Value: "good"}}, "")
+	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 403, Body: []byte("<title>Attention Required! | Cloudflare</title>")}, nil
+	}}
+	browser := &stubBrowser{}
+	client := &Client{SiteID: "s", Routes: []Route{{ID: Direct, Client: &stubClient{}, Chrome: chromeRoute}}, Health: NewHealth(), Browser: browser}
+	resp, err := client.Do(context.Background(), session, &fetch.Request{Method: http.MethodPost, URL: "https://www.shop.test/cart.php"})
+	if err != nil || resp.StatusCode != 403 {
+		t.Fatalf("expected 403 passthrough, got resp=%v err=%v", resp, err)
+	}
+	if session.Cookie("cf_clearance") != "good" || chromeRoute.calls != 1 || len(browser.reqs) != 0 {
+		t.Fatalf("WAF block must keep cf_clearance: cookie=%q chrome=%d browser=%d", session.Cookie("cf_clearance"), chromeRoute.calls, len(browser.reqs))
+	}
+}
+
+// Chrome 客户端经代理连不上时须判为代理故障（整条出口冷却），与标准客户端一致。
+func TestChromeProxyDialFailureIsProxyFault(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyURL := "http://" + listener.Addr().String()
+	listener.Close()
+	session, _ := fetch.NewSession("https://www.shop.test", nil, "")
+	for name, client := range map[string]fetch.Client{
+		"chrome": fetch.NewChromeClient(5*time.Second, proxyURL),
+		"direct": fetch.NewChromeClient(5*time.Second, ""),
+	} {
+		target := "https://www.shop.test/"
+		if name == "direct" {
+			target = proxyURL // 直连到不通的端口：是站点不可达，不是代理故障
+		}
+		_, err := client.Do(context.Background(), session, &fetch.Request{URL: target})
+		route := Route{ID: "p", Proxy: proxyURL}
+		if name == "direct" {
+			route.Proxy = ""
+		}
+		if !isConnectError(err) {
+			t.Fatalf("%s: expected connect error, got %v", name, err)
+		}
+		if got, want := proxyFault(route, err), name == "chrome"; got != want {
+			t.Fatalf("%s: proxyFault = %v, want %v (err=%v)", name, got, want, err)
+		}
 	}
 }
