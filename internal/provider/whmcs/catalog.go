@@ -156,19 +156,23 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		return nil, err
 	}
 	now := time.Now().UTC()
+	groupTitle := parseGroupTitle(doc, group)
 	var products []domain.Product
 	doc.Find(`[id^="product"]`).Each(func(_ int, node *goquery.Selection) {
 		match := productIDPattern.FindStringSubmatch(node.AttrOr("id", ""))
 		if match == nil {
 			return
 		}
-		product := domain.Product{ID: match[1], Group: group, FetchedAt: now, URL: pageURL}
+		product := domain.Product{ID: match[1], Group: group, Category: []string{groupTitle}, FetchedAt: now, URL: pageURL}
 		product.Name = htmlutil.CleanText(node.Find(".package-title, .product-title, .nhb-plan-name, [id$='-name'], header span, h3, h4").First().Text())
 		product.Prices = p.parsePrices(node)
 		product.Specs = parseSpecs(node)
+		parsedLocation := product.Specs.Location
 		if product.Specs.Location == "" {
 			product.Specs.Location = p.location
 		}
+		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, groupTitle, p.location)
+		product.Line = htmlutil.InferLine(product.Name, groupTitle, product.Specs.IPType, parsedLocation, p.location, group)
 		product.Stock = parseStock(node)
 		if href := node.Find("a.btn-order-now, .nhb-plan-cta a").First().AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
 			product.URL = htmlutil.Resolve(pageURL, href)
@@ -181,6 +185,28 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		return nil, fmt.Errorf("no products found on page")
 	}
 	return products, nil
+}
+
+var genericGroupTitle = regexp.MustCompile(`(?i)^(?:shopping\s*cart|cart|store|order|products?|购物车|購物車|商店)$`)
+
+// parseGroupTitle 从 WHMCS 商品组页提取人类可读分类名（优先页面主标题 h1，再试 <title> 前缀，兜底用组 slug）。
+func parseGroupTitle(doc *goquery.Document, fallback string) string {
+	for _, selector := range []string{"h1.main-header-title", ".header-lined h1", ".cart-body h1", "#order-standard_cart h1", ".nhb-hero h1", "h1"} {
+		if text := htmlutil.CleanText(doc.Find(selector).First().Text()); text != "" && !genericGroupTitle.MatchString(text) {
+			return text
+		}
+	}
+	if title := htmlutil.CleanText(doc.Find("title").First().Text()); title != "" {
+		for _, sep := range []string{" - ", " | ", " — "} {
+			if head, _, ok := strings.Cut(title, sep); ok {
+				head = strings.TrimSpace(head)
+				if head != "" && !genericGroupTitle.MatchString(head) {
+					return head
+				}
+			}
+		}
+	}
+	return fallback
 }
 
 func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {

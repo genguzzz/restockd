@@ -65,6 +65,9 @@ func TestParseCartFixture(t *testing.T) {
 	if hkg.Group != "Hong Kong · Pro" {
 		t.Fatalf("pid 265 group = %q", hkg.Group)
 	}
+	if len(hkg.Category) != 2 || hkg.Category[0] != "Hong Kong" || hkg.Category[1] != "Pro" || hkg.Region != "中国香港" || hkg.Line != "Premium (Pro)" {
+		t.Fatalf("pid 265 taxonomy = cat:%v region:%q line:%q", hkg.Category, hkg.Region, hkg.Line)
+	}
 	if hkg.Stock.Status != domain.StockIn {
 		t.Fatalf("pid 265 stock = %+v, want in", hkg.Stock)
 	}

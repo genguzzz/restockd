@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// 商品页：站点 / 库存多选筛选（窄屏芯片、宽屏侧栏，状态存在 URL）+ 关键词，卡片或表格视图。
-// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）；刷新为图标按钮；关注与更多操作见 ProductActions
+// 商品页：站点 / 地区 / 线路 / 库存多选筛选（窄屏芯片、宽屏侧栏，状态存在 URL）+ 单站点层级分类导航 + 可折叠分组展示。
+// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）；支持 ?product=<id> 直达商品抽屉（事件流点击跳转）
 import { useIsMobile } from '@/composables/useIsMobile'
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
+  NButton,
   NCard,
   NDataTable,
   NEmpty,
@@ -13,6 +14,7 @@ import {
   NRadioGroup,
   NSpace,
   NSpin,
+  NSwitch,
   NTag,
   NText,
   useMessage,
@@ -25,6 +27,15 @@ import { onLive } from '@/composables/useLive'
 import { useProductHiding } from '@/composables/useProductHiding'
 import { useSites } from '@/composables/useSites'
 import { stockMeta } from '@/utils/labels'
+import {
+  buildCategoryTree,
+  buildFacetOptions,
+  groupProducts,
+  isOrderable,
+  matchesCategory,
+  productCategory,
+} from '@/utils/taxonomy'
+import CategoryBar from '@/components/CategoryBar.vue'
 import CycleLabel from '@/components/CycleLabel.vue'
 import FilterGroup, { type FilterOption } from '@/components/FilterGroup.vue'
 import LastOrderTag from '@/components/LastOrderTag.vue'
@@ -45,16 +56,24 @@ type ViewMode = 'cards' | 'table'
 const KEYWORD_DEBOUNCE_MS = 300
 const LIVE_DEBOUNCE_MS = 1000
 const VIEW_STORAGE_KEY = 'restockd.products.view'
+const GROUPED_STORAGE_KEY = 'restockd.products.grouped'
 // URL 里没有 stock 参数时默认只看有货；stock= 空值表示全部
 const DEFAULT_STOCK: StockStatus[] = ['in_stock']
 const refreshEventTypes: EventType[] = ['restock', 'sold_out', 'new_product', 'price_change']
-const orderableStatuses: StockStatus[] = ['in_stock', 'preorder']
 
 const readView = (): ViewMode => {
   try {
     return localStorage.getItem(VIEW_STORAGE_KEY) === 'table' ? 'table' : 'cards'
   } catch {
     return 'cards'
+  }
+}
+
+const readGrouped = (): boolean => {
+  try {
+    return localStorage.getItem(GROUPED_STORAGE_KEY) !== '0'
+  } catch {
+    return true
   }
 }
 
@@ -67,6 +86,8 @@ const isMobile = useIsMobile()
 const { sites, siteNames } = useSites()
 const { hide, unhide } = useProductHiding()
 const view = ref<ViewMode>(readView())
+const grouped = ref<boolean>(readGrouped())
+const collapsed = ref<Record<string, boolean>>({})
 const products = ref<Product[]>([])
 const loading = ref(false)
 const loaded = ref(false)
@@ -79,11 +100,23 @@ const orderProduct = ref<Product | null>(null)
 const listParam = (value: unknown): string[] | null => (typeof value === 'string' ? value.split(',').filter(Boolean) : null)
 const siteFilter = computed<string[]>({
   get: () => listParam(route.query.site) ?? [],
-  set: (value) => setQuery({ site: value.length ? value.join(',') : undefined }),
+  set: (value) => setQuery({ site: value.length ? value.join(',') : undefined, cat: undefined }),
 })
 const stockFilter = computed<string[]>({
   get: () => listParam(route.query.stock) ?? DEFAULT_STOCK,
   set: (value) => setQuery({ stock: value.join(',') }),
+})
+const regionFilter = computed<string[]>({
+  get: () => listParam(route.query.region) ?? [],
+  set: (value) => setQuery({ region: value.length ? value.join(',') : undefined }),
+})
+const lineFilter = computed<string[]>({
+  get: () => listParam(route.query.line) ?? [],
+  set: (value) => setQuery({ line: value.length ? value.join(',') : undefined }),
+})
+const categoryFilter = computed<string[]>({
+  get: () => (typeof route.query.cat === 'string' && route.query.cat ? route.query.cat.split('/').filter(Boolean) : []),
+  set: (value) => setQuery({ cat: value.length ? value.join('/') : undefined }),
 })
 // 「已屏蔽」开关：?hidden=1 时连同屏蔽商品一起加载，且只显示屏蔽的
 const HIDDEN = 'hidden'
@@ -97,8 +130,14 @@ const hiddenOptions = computed<FilterOption[]>(() => [
 ])
 const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const appliedKeyword = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
+
 function setQuery(patch: Record<string, string | undefined>): void {
   void router.replace({ query: { ...route.query, ...patch } })
+}
+
+function resetFilters(): void {
+  keyword.value = ''
+  void router.replace({ query: { stock: '' } })
 }
 
 // 已停用站点的商品是过期快照，后端不再返回，筛选里也不列出
@@ -107,24 +146,96 @@ const siteOptions = computed<FilterOption[]>(() =>
   enabledSites.value.map((site) => ({ value: site.id, label: site.name, count: `${site.in_stock_count}/${site.product_count}` })),
 )
 const stockOptions: FilterOption[] = (Object.keys(stockMeta) as StockStatus[]).map((key) => ({ value: key, label: stockMeta[key].label }))
-const hasFilter = computed(() => siteFilter.value.length > 0 || stockFilter.value.length > 0 || Boolean(appliedKeyword.value) || hiddenOnly.value)
 
-// 站点与库存在本地过滤（支持多选；看已屏蔽时不按库存过滤）；可下单（有货 / 预售）优先，其次按站点、名称
-const visibleProducts = computed<Product[]>(() => {
+// 站点 + 屏蔽状态范围内的商品：用于计算地区 / 线路 / 分类计数，使每个筛选项直观显示「有货/总数」
+const siteScopedProducts = computed<Product[]>(() => {
   const siteSet = new Set(siteFilter.value)
-  const stockSet = new Set(hiddenOnly.value ? [] : stockFilter.value)
-  const rank = (item: Product): number => (orderableStatuses.includes(item.stock.status) ? 0 : 1)
   return products.value
     .filter((item) => Boolean(item.hidden) === hiddenOnly.value)
-    .filter((item) => (siteSet.size === 0 || siteSet.has(item.site_id)) && (stockSet.size === 0 || stockSet.has(item.stock.status)))
+    .filter((item) => siteSet.size === 0 || siteSet.has(item.site_id))
+})
+
+const regionOptions = computed<FilterOption[]>(() => buildFacetOptions(siteScopedProducts.value, (item) => item.region))
+
+const regionScopedProducts = computed<Product[]>(() => {
+  const regionSet = new Set(regionFilter.value)
+  if (regionSet.size === 0) return siteScopedProducts.value
+  return siteScopedProducts.value.filter((item) => item.region && regionSet.has(item.region))
+})
+
+const lineOptions = computed<FilterOption[]>(() => buildFacetOptions(regionScopedProducts.value, (item) => item.line))
+
+// 单站点模式下展示站点原生 1~2 级分类胶囊导航（如 DMIT 机房 → 线路、Blossom 系列 → 节点、usvps24 / WHMCS 分组）
+const categoryScopeProducts = computed<Product[]>(() => {
+  const stockSet = new Set(hiddenOnly.value ? [] : stockFilter.value)
+  if (stockSet.size === 0) return siteScopedProducts.value
+  return siteScopedProducts.value.filter((item) => stockSet.has(item.stock.status))
+})
+const categoryTree = computed(() => (siteFilter.value.length === 1 ? buildCategoryTree(categoryScopeProducts.value) : []))
+const categoryTotalCount = computed(() => categoryScopeProducts.value.length)
+const categoryInStockCount = computed(() => categoryScopeProducts.value.filter(isOrderable).length)
+
+const hasExtraFilter = computed(
+  () =>
+    siteFilter.value.length > 0 ||
+    regionFilter.value.length > 0 ||
+    lineFilter.value.length > 0 ||
+    categoryFilter.value.length > 0 ||
+    Boolean(appliedKeyword.value) ||
+    hiddenOnly.value,
+)
+const hasFilter = computed(() => hasExtraFilter.value || stockFilter.value.length > 0)
+
+// 本地多维过滤与排序：可下单（有货 / 预售）优先，其次按站点、分类、名称
+const visibleProducts = computed<Product[]>(() => {
+  const regionSet = new Set(regionFilter.value)
+  const lineSet = new Set(lineFilter.value)
+  const stockSet = new Set(hiddenOnly.value ? [] : stockFilter.value)
+  const catPath = siteFilter.value.length === 1 ? categoryFilter.value : []
+  const rank = (item: Product): number => (isOrderable(item) ? 0 : 1)
+  return siteScopedProducts.value
+    .filter((item) => stockSet.size === 0 || stockSet.has(item.stock.status))
+    .filter((item) => regionSet.size === 0 || (item.region ? regionSet.has(item.region) : false))
+    .filter((item) => lineSet.size === 0 || (item.line ? lineSet.has(item.line) : false))
+    .filter((item) => matchesCategory(item, catPath))
     .sort((a, b) => {
       const byRank = rank(a) - rank(b)
       if (byRank !== 0) return byRank
       const bySite = (siteNames.value[a.site_id] ?? a.site_id).localeCompare(siteNames.value[b.site_id] ?? b.site_id)
       if (bySite !== 0) return bySite
+      const byCat = productCategory(a).join('/').localeCompare(productCategory(b).join('/'))
+      if (byCat !== 0) return byCat
       return a.name.localeCompare(b.name)
     })
 })
+
+const groupedSections = computed(() => groupProducts(visibleProducts.value, siteNames.value))
+const showGrouped = computed(() => grouped.value && view.value === 'cards' && groupedSections.value.length > 1)
+const toggleSection = (key: string) => {
+  collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
+}
+
+// ---------- 直达商品抽屉（事件流点击 ?product=<id> 跳转） ----------
+function tryOpenLinkedProduct(): void {
+  const targetId = typeof route.query.product === 'string' ? route.query.product : ''
+  if (!targetId || products.value.length === 0) return
+  const siteSet = new Set(siteFilter.value)
+  const found = products.value.find((item) => item.id === targetId && (siteSet.size === 0 || siteSet.has(item.site_id)))
+  if (found) {
+    orderProduct.value = found
+    orderShow.value = true
+  }
+}
+
+watch(orderShow, (visible) => {
+  if (!visible && route.query.product) {
+    setQuery({ product: undefined })
+  }
+})
+watch(
+  () => route.query.product,
+  () => tryOpenLinkedProduct(),
+)
 
 let requestSeq = 0
 async function loadProducts(): Promise<void> {
@@ -132,7 +243,10 @@ async function loadProducts(): Promise<void> {
   loading.value = true
   try {
     const list = await productsApi.list({ q: appliedKeyword.value || undefined, include_hidden: hiddenOnly.value ? 1 : undefined })
-    if (seq === requestSeq) products.value = list
+    if (seq === requestSeq) {
+      products.value = list
+      tryOpenLinkedProduct()
+    }
   } catch (err) {
     if (seq === requestSeq) message.error(errorText(err))
   } finally {
@@ -156,6 +270,13 @@ watch([appliedKeyword, hiddenOnly], () => void loadProducts())
 watch(view, (value) => {
   try {
     localStorage.setItem(VIEW_STORAGE_KEY, value)
+  } catch {
+    // 忽略
+  }
+})
+watch(grouped, (value) => {
+  try {
+    localStorage.setItem(GROUPED_STORAGE_KEY, value ? '1' : '0')
   } catch {
     // 忽略
   }
@@ -216,6 +337,18 @@ function renderName(row: Product) {
   return h('div', [h(ProductTitle, { name: row.name, url: row.url }), h(NSpace, { size: 4, style: 'margin-top: 2px' }, () => tags)])
 }
 
+function renderTaxonomy(row: Product) {
+  const cat = productCategory(row).join(' › ')
+  const pills = [
+    row.region ? h(NTag, { size: 'tiny', bordered: false }, () => row.region) : null,
+    row.line ? h(NTag, { size: 'tiny', type: 'info', bordered: false }, () => row.line) : null,
+  ].filter(Boolean)
+  return h('div', { style: 'display: flex; flex-direction: column; gap: 3px' }, [
+    cat ? h(NText, { depth: 2, style: 'font-size: 12px' }, () => cat) : null,
+    pills.length > 0 ? h(NSpace, { size: 4 }, () => pills) : null,
+  ])
+}
+
 // 刷新图标按钮：轮询商品所在站点（同站点共用加载态）
 const renderRefresh = (product: Product) => h(RefreshIconButton, { loading: isBusy(product.site_id), onClick: () => void pollSite(product) })
 
@@ -247,24 +380,25 @@ function renderActions(row: Product) {
 const rowProps = (row: Product) => ({ style: 'cursor: pointer', onClick: () => openOrder(row) })
 
 const columns = computed<DataTableColumns<Product>>(() => [
-  { title: '商品', key: 'name', minWidth: 220, render: renderName },
-  { title: '站点', key: 'site_id', width: 120, render: (row) => siteNames.value[row.site_id] ?? row.site_id },
+  { title: '商品', key: 'name', minWidth: 210, render: renderName },
+  { title: '站点', key: 'site_id', width: 110, render: (row) => siteNames.value[row.site_id] ?? row.site_id },
+  { title: '分类 / 地区线路', key: 'taxonomy', minWidth: 165, render: renderTaxonomy },
   {
     title: '库存',
     key: 'stock',
-    width: 170,
+    width: 165,
     render: (row) =>
       h('div', { style: 'display: flex; flex-direction: column; gap: 2px; align-items: flex-start' }, [
         h(StockBadge, { stock: row.stock }),
         h(StockHistoryLine, { history: row.stock_history }),
       ]),
   },
-  { title: '规格', key: 'specs', minWidth: 200, render: (row) => h(SpecLine, { specs: row.specs }) },
-  { title: '价格', key: 'prices', width: 170, render: renderPrices },
+  { title: '规格', key: 'specs', minWidth: 190, render: (row) => h(SpecLine, { specs: row.specs }) },
+  { title: '价格', key: 'prices', width: 165, render: renderPrices },
   {
     title: '更新',
     key: 'fetched_at',
-    width: 120,
+    width: 115,
     render: (row) => h('span', { style: 'display: inline-flex; align-items: center; gap: 2px' }, [h(TimeAgo, { value: row.fetched_at }), renderRefresh(row)]),
   },
   { title: '操作', key: 'actions', width: 150, fixed: isMobile.value ? undefined : 'right', render: renderActions },
@@ -274,30 +408,123 @@ const columns = computed<DataTableColumns<Product>>(() => [
 <template>
   <div class="page">
     <page-header title="商品" :subtitle="loaded ? `显示 ${visibleProducts.length} / ${products.length} 个` : undefined">
-      <n-radio-group v-model:value="view" size="small">
-        <n-radio-button value="cards">卡片</n-radio-button>
-        <n-radio-button value="table">表格</n-radio-button>
-      </n-radio-group>
+      <n-space :size="10" align="center">
+        <span v-if="view === 'cards'" class="group-toggle">
+          <n-text depth="3" style="font-size: 12px">按分类分组</n-text>
+          <n-switch v-model:value="grouped" size="small" />
+        </span>
+        <n-radio-group v-model:value="view" size="small">
+          <n-radio-button value="cards">卡片</n-radio-button>
+          <n-radio-button value="table">表格</n-radio-button>
+        </n-radio-group>
+      </n-space>
     </page-header>
 
     <div :class="{ layout: !isMobile }">
       <aside :class="isMobile ? 'filters-mobile' : 'filters-side'">
         <FilterGroup v-model:value="siteFilter" title="站点" :options="siteOptions" />
         <FilterGroup v-if="!hiddenOnly" v-model:value="stockFilter" title="库存" :options="stockOptions" />
+        <FilterGroup v-if="regionOptions.length > 0" v-model:value="regionFilter" title="地区" :options="regionOptions" />
+        <FilterGroup v-if="lineOptions.length > 0" v-model:value="lineFilter" title="线路" :options="lineOptions" />
         <FilterGroup v-model:value="hiddenToggle" title="其他" :options="hiddenOptions" :show-all="false" />
-        <n-input v-if="isMobile" v-model:value="keyword" placeholder="搜索商品名称" clearable />
+        <n-button v-if="hasExtraFilter" size="tiny" quaternary @click="resetFilters">重置筛选</n-button>
+        <n-input v-if="isMobile" v-model:value="keyword" placeholder="搜索名称 / 地区 / 线路" clearable />
       </aside>
 
       <main class="content">
-        <n-input v-if="!isMobile" v-model:value="keyword" placeholder="搜索商品名称" clearable class="keyword" />
+        <div v-if="!isMobile" class="toolbar">
+          <n-input v-model:value="keyword" placeholder="搜索商品名称、地区、线路、分类" clearable class="keyword" />
+          <n-button v-if="hasExtraFilter" size="small" quaternary @click="resetFilters">清空筛选</n-button>
+        </div>
+
+        <CategoryBar
+          v-if="categoryTree.length > 0"
+          v-model:value="categoryFilter"
+          :tree="categoryTree"
+          :total-count="categoryTotalCount"
+          :in-stock-count="categoryInStockCount"
+        />
+
         <n-spin :show="loading">
           <n-empty v-if="loaded && visibleProducts.length === 0" class="empty" :description="hasFilter ? '没有符合条件的商品' : '暂无商品'">
-            <template v-if="!hasFilter" #extra>
+            <template v-if="hasFilter" #extra>
+              <n-button size="small" secondary @click="resetFilters">查看全部商品</n-button>
+            </template>
+            <template v-else #extra>
               <n-text depth="3">商品会在站点首次轮询后出现，</n-text>
               <router-link to="/sites">去站点页添加或立即轮询</router-link>
             </template>
           </n-empty>
 
+          <!-- 按分类可折叠分组视图 -->
+          <div v-else-if="showGrouped" class="sections">
+            <section v-for="sec in groupedSections" :key="sec.key" class="section">
+              <button type="button" class="section-header" @click="toggleSection(sec.key)">
+                <span class="section-left">
+                  <span class="chevron" :class="{ folded: collapsed[sec.key] }">▾</span>
+                  <n-tag v-if="siteFilter.length !== 1" size="tiny" :bordered="false">{{ sec.siteName }}</n-tag>
+                  <span class="section-title">{{ sec.title }}</span>
+                </span>
+                <span class="section-counts">
+                  <n-tag v-if="sec.inStock > 0" size="tiny" type="success" :bordered="false">有货 {{ sec.inStock }} / {{ sec.total }}</n-tag>
+                  <n-text v-else depth="3" style="font-size: 12px">{{ sec.total }} 个</n-text>
+                </span>
+              </button>
+              <div v-show="!collapsed[sec.key]" class="grid-cards">
+                <n-card
+                  v-for="product in sec.items"
+                  :key="rowKey(product)"
+                  size="small"
+                  hoverable
+                  class="product-card"
+                  @click="openOrder(product)"
+                >
+                  <template #header>
+                    <ProductTitle :name="product.name" :url="product.url" />
+                  </template>
+                  <template #header-extra>
+                    <stock-badge :stock="product.stock" />
+                  </template>
+                  <n-space vertical :size="8">
+                    <n-space :size="6" align="center" wrap>
+                      <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
+                      <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>
+                      <n-tag v-if="product.no_discount" size="tiny" type="warning" :bordered="false">优惠不可用</n-tag>
+                    </n-space>
+                    <spec-line :specs="product.specs" />
+                    <StockHistoryLine :history="product.stock_history" />
+                    <div class="price-list">
+                      <div v-for="price in product.prices" :key="price.cycle" class="price-row">
+                        <n-text depth="3"><cycle-label :cycle="price.cycle" /></n-text>
+                        <money-text :money="price.amount" strong />
+                      </div>
+                      <n-text v-if="product.prices.length === 0" depth="3">暂无价格</n-text>
+                    </div>
+                  </n-space>
+                  <div v-if="product.last_order" class="last-order" @click.stop>
+                    <LastOrderTag :order="product.last_order" />
+                  </div>
+                  <template #footer>
+                    <div class="card-footer">
+                      <span class="updated" @click.stop>
+                        <n-text depth="3">更新于 <time-ago :value="product.fetched_at" /></n-text>
+                        <RefreshIconButton :loading="isBusy(product.site_id)" @click="pollSite(product)" />
+                      </span>
+                      <ProductActions
+                        :product="product"
+                        @open="openOrder(product)"
+                        @watch="openWatch(product)"
+                        @hide="hideProduct(product)"
+                        @restore="restoreProduct(product)"
+                      />
+                    </div>
+                  </template>
+                </n-card>
+              </div>
+            </section>
+          </div>
+
+          <!-- 平铺卡片视图 -->
           <div v-else-if="view === 'cards'" class="grid-cards">
             <n-card
               v-for="product in visibleProducts"
@@ -314,8 +541,10 @@ const columns = computed<DataTableColumns<Product>>(() => [
                 <stock-badge :stock="product.stock" />
               </template>
               <n-space vertical :size="8">
-                <n-space :size="6" align="center">
+                <n-space :size="6" align="center" wrap>
                   <n-text depth="3" style="font-size: 12px">{{ siteNames[product.site_id] ?? product.site_id }}</n-text>
+                  <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
+                  <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>
                   <n-tag v-if="product.no_discount" size="tiny" type="warning" :bordered="false">优惠不可用</n-tag>
                 </n-space>
                 <spec-line :specs="product.specs" />
@@ -355,7 +584,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
             :data="visibleProducts"
             :row-key="rowKey"
             :row-props="rowProps"
-            :scroll-x="1000"
+            :scroll-x="1140"
             size="small"
             :bordered="false"
           />
@@ -371,7 +600,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
 <style scoped>
 .layout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 210px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -380,9 +609,10 @@ const columns = computed<DataTableColumns<Product>>(() => [
   top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   max-height: calc(100vh - 100px);
   overflow-y: auto;
+  padding-right: 4px;
 }
 .filters-mobile {
   display: flex;
@@ -390,9 +620,71 @@ const columns = computed<DataTableColumns<Product>>(() => [
   gap: 8px;
   margin-bottom: 12px;
 }
-.keyword {
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
-  max-width: 320px;
+}
+.keyword {
+  max-width: 340px;
+}
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--n-color-embedded, rgba(128, 128, 128, 0.06));
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+.section-header:hover {
+  background: var(--n-color-hover, rgba(128, 128, 128, 0.11));
+}
+.section-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chevron {
+  display: inline-block;
+  font-size: 12px;
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+.chevron.folded {
+  transform: rotate(-90deg);
+}
+.section-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.section-counts {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 .empty {
   padding: 48px 0;

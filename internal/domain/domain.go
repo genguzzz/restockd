@@ -100,9 +100,15 @@ type Stock struct {
 
 // Product 统一商品模型。
 type Product struct {
-	SiteID      string         `json:"site_id"`
-	ID          string         `json:"id"`
-	Group       string         `json:"group,omitempty"`
+	SiteID string `json:"site_id"`
+	ID     string `json:"id"`
+	Group  string `json:"group,omitempty"`
+	// Category 站点内层级分类路径（1~2 级），如 ["Los Angeles", "Pro"]、["ISP", "Odessa, TX · NetWest"]、["住宅家宽NAT"]。
+	Category []string `json:"category,omitempty"`
+	// Region 规范化地区（跨站 / 站内筛选用），如 "美国 洛杉矶"、"中国香港"、"日本 东京"。
+	Region string `json:"region,omitempty"`
+	// Line 线路 / 运营商 / 类型标签（跨站 / 站内筛选用），如 "Premium (Pro)"、"AT&T 家宽"、"独服 (Bare Metal)"。
+	Line        string         `json:"line,omitempty"`
 	Name        string         `json:"name"`
 	URL         string         `json:"url,omitempty"`
 	Specs       Specs          `json:"specs"`

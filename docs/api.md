@@ -75,7 +75,7 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 
 ## Product（商品快照）
 
-`GET /api/products?site_id=&status=&q=&include_hidden=` → `Product[]`（`status` 可选 `in_stock|out_of_stock|preorder|closed|unknown`；`q` 名称模糊匹配；
+`GET /api/products?site_id=&status=&region=&line=&category=&q=&include_hidden=` → `Product[]`（`status` 可选 `in_stock|out_of_stock|preorder|closed|unknown`；`region` / `line` 精确匹配规范化地区 / 线路；`category` 按 `/` 路径前缀匹配层级分类；`q` 模糊匹配 ID / 名称 / 分类 / 地区 / 线路；
 默认不含隐藏商品，`include_hidden=1` 时包含并带 `"hidden": true`）。
 `GET /api/sites/{id}/products` 同上，限定站点。
 
@@ -94,7 +94,10 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 {
   "site_id": "usvps24",
   "id": "21",
-  "group": "",
+  "group": "Pinnacle 邀请制会员专线",
+  "category": ["Pinnacle 邀请制会员专线"],
+  "region": "美国 加州",
+  "line": "Pinnacle 专线",
   "name": "pinnacle network - 邀请制会员专线 2号服务器",
   "url": "https://usvps24.com/orders/create?product=pinnacle-network-2",
   "specs": {"cpu": "2", "ram_mb": 2048, "disk_gb": 20, "bandwidth_mbps": 200, "traffic_gb": 0, "location": "US-OC-LAKEFOREST", "ip_type": "商业静态IP(非IDC机房)", "extra": {"slug": "pinnacle-network-2"}},

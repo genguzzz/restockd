@@ -30,6 +30,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/provider/htmlutil"
 	"github.com/genguzzz/restockd/internal/solver"
 )
 
@@ -183,10 +184,13 @@ func (p *Provider) loadCatalog(ctx context.Context, env provider.Env) (rawCatalo
 
 func (p *Provider) product(plan rawPlan) domain.Product {
 	product := domain.Product{
-		ID:    plan.Key,
-		Group: cmp.Or(plan.OfferLabel, plan.Family),
-		Name:  productName(plan),
-		URL:   p.baseURL + "/#/buy/" + plan.Key,
+		ID:       plan.Key,
+		Group:    cmp.Or(plan.OfferLabel, plan.Family),
+		Category: blossomCategory(plan),
+		Region:   htmlutil.NormalizeRegion(plan.Location, plan.OfferLabel),
+		Line:     blossomLine(plan),
+		Name:     productName(plan),
+		URL:      p.baseURL + "/#/buy/" + plan.Key,
 		Specs: domain.Specs{
 			CPU:           strconv.Itoa(plan.VCPU),
 			RAMMB:         int(math.Round(plan.RAMGB * 1024)),
@@ -225,6 +229,33 @@ func (p *Provider) product(plan rawPlan) domain.Product {
 		product.OSTemplates = append(product.OSTemplates, domain.Choice{Value: image.Key, Label: image.Name})
 	}
 	return product
+}
+
+func blossomCategory(plan rawPlan) []string {
+	if plan.Physical || strings.EqualFold(plan.Family, "metal") {
+		if plan.Location != "" {
+			return []string{"Bare Metal", plan.Location}
+		}
+		return []string{"Bare Metal"}
+	}
+	sub := strings.Join(nonEmpty(plan.Location, plan.Carrier), " · ")
+	if sub != "" {
+		return []string{"ISP", sub}
+	}
+	if plan.OfferLabel != "" {
+		return []string{plan.OfferLabel}
+	}
+	if plan.Family != "" {
+		return []string{strings.ToUpper(plan.Family)}
+	}
+	return nil
+}
+
+func blossomLine(plan rawPlan) string {
+	if plan.Physical || strings.EqualFold(plan.Family, "metal") {
+		return "独服 (Bare Metal)"
+	}
+	return cmp.Or(htmlutil.InferLine(plan.Carrier, plan.IPLabel, plan.OfferLabel), strings.TrimSpace(plan.Carrier))
 }
 
 // productName 「套餐 · 运营商 · 机房」，预售加后缀：同名套餐（ISP-XS 等）在多个线路都有，靠运营商与机房区分。

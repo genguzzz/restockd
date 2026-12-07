@@ -137,6 +137,9 @@ func TestParseGroupStandardCartChinese(t *testing.T) {
 	if specs.Location != "日本 东京 (普通民宅)" || !strings.Contains(specs.IPType, "SoftBank") {
 		t.Fatalf("label-style location / ip not parsed: %+v", specs)
 	}
+	if len(softbank.Category) != 1 || softbank.Category[0] != "住宅家宽NAT" || softbank.Region != "日本 东京" || softbank.Line != "SoftBank 家宽" {
+		t.Fatalf("softbank taxonomy = cat:%v region:%q line:%q", softbank.Category, softbank.Region, softbank.Line)
+	}
 }
 
 // CloudSilk：未开库存控制的商品只有可用的下单按钮（友好 URL）；周期写「每年 / 每月」。

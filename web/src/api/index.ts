@@ -45,6 +45,9 @@ export const sitesApi = {
 export interface ProductQuery {
   site_id?: string
   status?: StockStatus | ''
+  region?: string
+  line?: string
+  category?: string
   q?: string
   /** 1：连同已屏蔽的商品一起返回（带 hidden: true） */
   include_hidden?: 1

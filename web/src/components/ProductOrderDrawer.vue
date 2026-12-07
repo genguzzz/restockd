@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 商品详情与直接下单：选周期 / 配置 / 账号等，试下单或锁单（真实锁单前确认，有效期内重复锁单再次确认）
 import { computed, ref, watch } from 'vue'
-import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NSpace, NText, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NSpace, NTag, NText, useMessage } from 'naive-ui'
 import { accountsApi, productsApi } from '@/api'
 import type { Account, Order, Product, ProductOrderInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
@@ -113,9 +113,11 @@ const submit = async (dryRun: boolean) => {
   <n-drawer :show="show" width="min(520px, 100vw)" @update:show="(value: boolean) => emit('update:show', value)">
     <n-drawer-content v-if="product" :title="product.name" closable :native-scrollbar="false">
       <n-space vertical :size="8" class="head">
-        <n-space :size="8" align="center">
+        <n-space :size="8" align="center" wrap>
           <StockBadge :stock="product.stock" />
           <n-text depth="3">{{ siteNames[product.site_id] ?? product.site_id }}</n-text>
+          <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
+          <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>
           <a v-if="product.url" :href="product.url" target="_blank" rel="noopener noreferrer">商品页</a>
           <n-button v-if="!product.hidden" text size="tiny" @click="hideProduct(product)">屏蔽</n-button>
         </n-space>

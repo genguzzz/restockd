@@ -182,13 +182,19 @@ func (p *Provider) ParseCart(body []byte, pageURL string) ([]domain.Product, err
 		if len(p.networks) > 0 && !p.networks[networkKey] {
 			return
 		}
+		specs := parseCartSpecs(box, gm, gid, category)
+		city := cmp.Or(gm.city, regionPrefix(name))
+		netCode := cmp.Or(gm.network, networkFromName(name))
 		product := domain.Product{
 			ID:        pid,
 			Group:     groupName(gm, name),
+			Category:  categoryPath(city, netCode),
+			Region:    htmlutil.NormalizeRegion(city, specs.Location, name),
+			Line:      lineLabel(netCode, gm.networkLbl),
 			Name:      name,
 			URL:       p.baseURL + "/cart.php?a=add&pid=" + pid,
 			Prices:    parseCartPrice(box),
-			Specs:     parseCartSpecs(box, gm, gid, category),
+			Specs:     specs,
 			Stock:     parseCartStock(box),
 			FetchedAt: now,
 		}
@@ -254,6 +260,30 @@ func groupName(gm gidMeta, productName string) string {
 		return city
 	default:
 		return "DMIT"
+	}
+}
+
+func categoryPath(city, net string) []string {
+	var path []string
+	if city != "" {
+		path = append(path, city)
+	}
+	if net != "" {
+		path = append(path, net)
+	}
+	return path
+}
+
+func lineLabel(netCode, netLabel string) string {
+	switch strings.ToLower(strings.TrimSpace(netCode)) {
+	case "pro":
+		return "Premium (Pro)"
+	case "eb":
+		return "Eyeball (EB)"
+	case "t1":
+		return "Tier 1 (T1)"
+	default:
+		return cmp.Or(strings.TrimSpace(netLabel), strings.TrimSpace(netCode))
 	}
 }
 
@@ -395,10 +425,20 @@ func (p *Provider) probeExtraPID(ctx context.Context, env provider.Env, extra ex
 		return domain.Product{}, err
 	}
 	now := time.Now().UTC()
+	name := cmp.Or(extra.name, "PID "+extra.id)
+	city := regionPrefix(name)
+	netCode := networkFromName(name)
+	cat := categoryPath(city, netCode)
+	if len(cat) == 0 {
+		cat = []string{"Specials"}
+	}
 	product := domain.Product{
 		ID:        extra.id,
-		Group:     "Specials",
-		Name:      cmp.Or(extra.name, "PID "+extra.id),
+		Group:     cmp.Or(strings.Join(cat, " · "), "Specials"),
+		Category:  cat,
+		Region:    htmlutil.NormalizeRegion(city, name),
+		Line:      lineLabel(netCode, ""),
+		Name:      name,
 		URL:       p.baseURL + "/cart.php?a=add&pid=" + extra.id,
 		FetchedAt: now,
 	}

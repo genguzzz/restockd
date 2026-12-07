@@ -84,6 +84,9 @@ func TestStockCatalogEnrichedFromCachedOrderPage(t *testing.T) {
 	if pinnacle.Stock.Status != domain.StockIn || *pinnacle.Stock.Qty != 12 {
 		t.Fatalf("stock must come from the stock api: %+v", pinnacle.Stock)
 	}
+	if pinnacle.Group != "Pinnacle 邀请制会员专线" || len(pinnacle.Category) != 1 || pinnacle.Category[0] != "Pinnacle 邀请制会员专线" || pinnacle.Region != "美国 加州" || pinnacle.Line != "Pinnacle 专线" {
+		t.Fatalf("pinnacle taxonomy = group:%q cat:%v region:%q line:%q", pinnacle.Group, pinnacle.Category, pinnacle.Region, pinnacle.Line)
+	}
 	if !byID["pro-gw-mini-pool"].NoDiscount {
 		t.Fatal("no_discount flag lost")
 	}

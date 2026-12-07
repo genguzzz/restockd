@@ -177,6 +177,9 @@ func (s *Server) handleListProducts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status := r.URL.Query().Get("status")
+	region := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("region")))
+	line := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("line")))
+	category := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
 	keyword := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	includeHidden := r.URL.Query().Get("include_hidden") == "1"
 	// 下单标记有效期外的订单不再标到商品上（也不再触发防重复确认）。
@@ -194,9 +197,24 @@ func (s *Server) handleListProducts(w http.ResponseWriter, r *http.Request) {
 		if status != "" && string(product.Stock.Status) != status {
 			continue
 		}
-		// 关键词也匹配商品 ID（如 isp-att-xxs，名字里的 AT&T 搜 att 搜不到）。
-		if keyword != "" && !strings.Contains(strings.ToLower(product.ID+" "+product.Name+" "+product.Group+" "+product.Specs.Location), keyword) {
+		if region != "" && strings.ToLower(product.Region) != region {
 			continue
+		}
+		if line != "" && strings.ToLower(product.Line) != line {
+			continue
+		}
+		if category != "" {
+			catPath := strings.ToLower(strings.Join(product.Category, "/"))
+			if catPath != category && !strings.HasPrefix(catPath, category+"/") {
+				continue
+			}
+		}
+		// 关键词也匹配商品 ID、分类、地区与线路（如 isp-att-xxs，名字里的 AT&T 搜 att 搜不到）。
+		if keyword != "" {
+			haystack := strings.ToLower(strings.Join([]string{product.ID, product.Name, product.Group, strings.Join(product.Category, " "), product.Region, product.Line, product.Specs.Location}, " "))
+			if !strings.Contains(haystack, keyword) {
+				continue
+			}
 		}
 		dto := productDTO{Product: product, Watched: watched[key], Hidden: hidden[key]}
 		if state, ok := orders[key]; ok && !state.Last.CreatedAt.Before(markSince) {

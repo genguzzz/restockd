@@ -132,6 +132,12 @@ export interface Product {
   site_id: string
   id: string
   group?: string
+  /** 站点内层级分类路径（1~2 级），如 ['Los Angeles', 'Pro']、['ISP', 'Odessa, TX · NetWest'] */
+  category?: string[]
+  /** 规范化地区（跨站 / 站内筛选），如 '美国 洛杉矶'、'中国香港' */
+  region?: string
+  /** 线路 / 运营商 / 类型标签，如 'Premium (Pro)'、'AT&T 家宽' */
+  line?: string
   name: string
   url?: string
   specs: Specs

@@ -152,6 +152,9 @@ func TestCatalog(t *testing.T) {
 	if texas.ID != "isp-texas-xxs" || texas.Name != "ISP-XXS · NetWest · Odessa, TX" || texas.Stock.Status != domain.StockIn || *texas.Stock.Qty != 39 {
 		t.Fatalf("texas: %+v", texas)
 	}
+	if len(texas.Category) != 2 || texas.Category[0] != "ISP" || texas.Category[1] != "Odessa, TX · NetWest" || texas.Region != "美国 得州" || texas.Line != "NetWest 家宽" {
+		t.Fatalf("texas taxonomy = cat:%v region:%q line:%q", texas.Category, texas.Region, texas.Line)
+	}
 	if texas.Specs.RAMMB != 1024 || texas.Specs.BandwidthMbps != 1000 || texas.Specs.TrafficGB != 1000 || len(texas.OSTemplates) != 2 {
 		t.Fatalf("texas specs: %+v", texas.Specs)
 	}

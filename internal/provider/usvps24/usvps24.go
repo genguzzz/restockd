@@ -30,6 +30,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/provider/htmlutil"
 	"github.com/genguzzz/restockd/internal/solver"
 )
 
@@ -183,6 +184,7 @@ type stockResponse struct {
 type stockPlan struct {
 	Slug        string         `json:"slug"`
 	Name        string         `json:"name"`
+	Group       string         `json:"group"`
 	GroupTitle  string         `json:"group_title"`
 	LineLabel   string         `json:"line_label"`
 	Region      string         `json:"region"`
@@ -239,9 +241,25 @@ func (p *Provider) stockCatalog(stock *stockResponse) domain.Catalog {
 }
 
 func (p *Provider) planProduct(plan stockPlan, now time.Time) domain.Product {
+	name := cmp.Or(strings.TrimSpace(plan.Name), plan.Slug)
+	groupTitle := cmp.Or(strings.TrimSpace(plan.GroupTitle), strings.TrimSpace(plan.Group))
+	carrier := asString(plan.Specs["carrier"])
+	line := cmp.Or(htmlutil.InferLine(groupTitle, name, carrier, plan.LineLabel), carrier)
+	var category []string
+	if groupTitle != "" {
+		category = []string{groupTitle}
+	} else if lbl := strings.TrimSpace(plan.LineLabel); lbl != "" {
+		category = []string{lbl}
+	} else if line != "" {
+		category = []string{line}
+	}
 	product := domain.Product{
 		ID:        plan.Slug,
-		Name:      cmp.Or(strings.TrimSpace(plan.Name), plan.Slug),
+		Group:     cmp.Or(groupTitle, line),
+		Category:  category,
+		Region:    htmlutil.NormalizeRegion(plan.Region, name, groupTitle),
+		Line:      line,
+		Name:      name,
 		URL:       cmp.Or(plan.URL, p.baseURL+"/plans/"+plan.Slug),
 		FetchedAt: now,
 		Stock:     planStock(plan),
@@ -262,7 +280,7 @@ func (p *Provider) planProduct(plan stockPlan, now time.Time) domain.Product {
 	if plan.LineLabel != "" {
 		product.Specs.Extra["line"] = plan.LineLabel
 	}
-	if carrier := asString(plan.Specs["carrier"]); carrier != "" {
+	if carrier != "" {
 		product.Specs.Extra["carrier"] = carrier
 	}
 	if plan.PriceMonth != nil && !plan.PriceTBD {

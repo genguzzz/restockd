@@ -139,7 +139,9 @@ onBeforeUnmount(() => {
               <div v-for="site in sites" :key="site.id" class="site-row">
                 <div class="site-main">
                   <div class="site-title">
-                    <n-text strong>{{ site.name }}</n-text>
+                    <router-link :to="{ path: '/products', query: { site: site.id, stock: '' } }" class="site-link">
+                      <n-text strong>{{ site.name }}</n-text>
+                    </router-link>
                     <n-tag size="tiny" :bordered="false">{{ site.kind }}</n-tag>
                     <n-tag v-if="!site.enabled" size="tiny" type="default" :bordered="false">已停用</n-tag>
                     <n-badge v-if="site.consecutive_fail > 0" :value="`连续失败 ${site.consecutive_fail}`" type="error" />
@@ -205,6 +207,13 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.site-link {
+  color: inherit;
+  text-decoration: none;
+}
+.site-link:hover {
+  text-decoration: underline;
 }
 .site-meta {
   font-size: 12px;
