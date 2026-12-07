@@ -1,11 +1,132 @@
-// 商品分类 / 地区 / 线路聚合与分组工具，以及事件跳转路由解析
+// 商品分类 / 地区 / 线路聚合、分组、排序工具，以及事件跳转路由解析
 import type { RouteLocationRaw } from 'vue-router'
-import type { AppEvent, Product, StockStatus } from '@/api/types'
+import type { AppEvent, BillingCycle, Product, StockStatus } from '@/api/types'
 import type { FilterOption } from '@/components/FilterGroup.vue'
+import { hasTime } from './format'
+import { cycleMonths } from './orderSpec'
 
 const ORDERABLE: ReadonlySet<StockStatus> = new Set(['in_stock', 'preorder'])
 
 export const isOrderable = (product: Product): boolean => ORDERABLE.has(product.stock.status)
+
+export type ProductSortKey = 'default' | 'price_asc' | 'price_desc' | 'restocked_desc' | 'updated_desc' | 'name_asc'
+
+export const PRODUCT_SORT_OPTIONS: ReadonlyArray<{ value: ProductSortKey; label: string }> = [
+  { value: 'default', label: '默认（有货优先）' },
+  { value: 'price_asc', label: '价格：从低到高' },
+  { value: 'price_desc', label: '价格：从高到低' },
+  { value: 'restocked_desc', label: '最近补货优先' },
+  { value: 'updated_desc', label: '最近更新优先' },
+  { value: 'name_asc', label: '名称：A → Z' },
+]
+
+export const isProductSortKey = (value: unknown): value is ProductSortKey =>
+  typeof value === 'string' && PRODUCT_SORT_OPTIONS.some((opt) => opt.value === value)
+
+// 仅用于跨币种排序估算；同币种比较时汇率抵消，保持精确
+const USD_RATE: Record<string, number> = {
+  USD: 1,
+  CNY: 0.14,
+  EUR: 1.08,
+  GBP: 1.27,
+  CAD: 0.72,
+  HKD: 0.128,
+  AUD: 0.65,
+  JPY: 0.0065,
+}
+
+const CYCLE_ORDER: ReadonlyArray<BillingCycle> = [
+  'monthly',
+  'quarterly',
+  'semiannually',
+  'annually',
+  'biennially',
+  'triennially',
+  'onetime',
+]
+
+/** 取商品用于排序的折合月价（美元分）：优先取最短续费周期折算月价，跨币种按近似汇率换算；无价格返回 null */
+export function productMonthlyPriceUSD(product: Product): number | null {
+  const valid = product.prices.filter((p) => p.amount && p.amount.cents >= 0)
+  if (valid.length === 0) return null
+  const picked = [...valid].sort((a, b) => {
+    const ai = CYCLE_ORDER.indexOf(a.cycle)
+    const bi = CYCLE_ORDER.indexOf(b.cycle)
+    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi)
+  })[0]
+  const months = cycleMonths[picked.cycle] || 1
+  const rate = USD_RATE[(picked.amount.currency || 'USD').toUpperCase()] ?? 1
+  return (picked.amount.cents / months) * rate
+}
+
+const restockRank = (product: Product): { observed: boolean; ts: number } => {
+  const win = product.stock_history?.current ?? product.stock_history?.last
+  if (!win || !hasTime(win.started_at)) return { observed: false, ts: 0 }
+  const ts = Date.parse(win.started_at)
+  if (Number.isNaN(ts)) return { observed: false, ts: 0 }
+  return { observed: !win.baseline, ts }
+}
+
+const compareName = (a: Product, b: Product): number =>
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+
+/** 对可见商品列表排序（分组模式下各分组内自动继承此顺序） */
+export function sortProducts(
+  products: readonly Product[],
+  sortBy: ProductSortKey,
+  siteNames: Record<string, string>,
+): Product[] {
+  const list = [...products]
+  switch (sortBy) {
+    case 'price_asc':
+    case 'price_desc': {
+      const dir = sortBy === 'price_asc' ? 1 : -1
+      return list.sort((a, b) => {
+        const pa = productMonthlyPriceUSD(a)
+        const pb = productMonthlyPriceUSD(b)
+        // 无价格商品无论升序/降序均排最后
+        if (pa === null && pb === null) return compareName(a, b)
+        if (pa === null) return 1
+        if (pb === null) return -1
+        if (pa !== pb) return (pa - pb) * dir
+        return compareName(a, b)
+      })
+    }
+    case 'restocked_desc':
+      return list.sort((a, b) => {
+        const ra = restockRank(a)
+        const rb = restockRank(b)
+        // 优先排观测到的真实补货（非 baseline），其次 baseline，再无补货记录
+        const tier = (r: { observed: boolean; ts: number }) => (r.ts <= 0 ? 2 : r.observed ? 0 : 1)
+        const byTier = tier(ra) - tier(rb)
+        if (byTier !== 0) return byTier
+        if (ra.ts !== rb.ts) return rb.ts - ra.ts
+        return compareName(a, b)
+      })
+    case 'updated_desc':
+      return list.sort((a, b) => {
+        const ta = Date.parse(a.fetched_at) || 0
+        const tb = Date.parse(b.fetched_at) || 0
+        if (ta !== tb) return tb - ta
+        return compareName(a, b)
+      })
+    case 'name_asc':
+      return list.sort(compareName)
+    case 'default':
+    default: {
+      const rank = (item: Product): number => (isOrderable(item) ? 0 : 1)
+      return list.sort((a, b) => {
+        const byRank = rank(a) - rank(b)
+        if (byRank !== 0) return byRank
+        const bySite = (siteNames[a.site_id] ?? a.site_id).localeCompare(siteNames[b.site_id] ?? b.site_id)
+        if (bySite !== 0) return bySite
+        const byCat = productCategory(a).join('/').localeCompare(productCategory(b).join('/'))
+        if (byCat !== 0) return byCat
+        return compareName(a, b)
+      })
+    }
+  }
+}
 
 /** 取商品的站点内分类路径：优先 structured category，旧快照兜底回落 group */
 export function productCategory(product: Product): string[] {

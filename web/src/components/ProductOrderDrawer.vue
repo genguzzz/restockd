@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 商品详情与直接下单：选周期 / 配置 / 账号等，试下单或锁单（真实锁单前确认，有效期内重复锁单再次确认）
 import { computed, ref, watch } from 'vue'
-import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NSpace, NTag, NText, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NIcon, NSpace, NTag, NText, useMessage } from 'naive-ui'
+import { FlashOutline } from '@vicons/ionicons5'
 import { accountsApi, productsApi } from '@/api'
 import type { Account, Order, Product, ProductOrderInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
@@ -137,7 +138,12 @@ const submit = async (dryRun: boolean) => {
       <template #footer>
         <n-space justify="end">
           <n-button secondary type="info" :loading="isBusy('dry')" :disabled="isBusy('order')" @click="submit(true)">试下单</n-button>
-          <n-button type="warning" :loading="isBusy('order')" :disabled="isBusy('dry')" @click="submit(false)">锁单</n-button>
+          <n-button type="primary" :loading="isBusy('order')" :disabled="isBusy('dry')" @click="submit(false)">
+            <template #icon>
+              <n-icon><FlashOutline /></n-icon>
+            </template>
+            锁单
+          </n-button>
         </n-space>
       </template>
     </n-drawer-content>

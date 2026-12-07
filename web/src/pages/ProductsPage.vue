@@ -12,6 +12,7 @@ import {
   NInput,
   NRadioButton,
   NRadioGroup,
+  NSelect,
   NSpace,
   NSpin,
   NSwitch,
@@ -28,12 +29,16 @@ import { useProductHiding } from '@/composables/useProductHiding'
 import { useSites } from '@/composables/useSites'
 import { stockMeta } from '@/utils/labels'
 import {
+  PRODUCT_SORT_OPTIONS,
   buildCategoryTree,
   buildFacetOptions,
   groupProducts,
   isOrderable,
+  isProductSortKey,
   matchesCategory,
   productCategory,
+  sortProducts,
+  type ProductSortKey,
 } from '@/utils/taxonomy'
 import CategoryBar from '@/components/CategoryBar.vue'
 import CycleLabel from '@/components/CycleLabel.vue'
@@ -57,6 +62,7 @@ const KEYWORD_DEBOUNCE_MS = 300
 const LIVE_DEBOUNCE_MS = 1000
 const VIEW_STORAGE_KEY = 'restockd.products.view'
 const GROUPED_STORAGE_KEY = 'restockd.products.grouped'
+const SORT_STORAGE_KEY = 'restockd.products.sort'
 // URL 里没有 stock 参数时默认只看有货；stock= 空值表示全部
 const DEFAULT_STOCK: StockStatus[] = ['in_stock']
 const refreshEventTypes: EventType[] = ['restock', 'sold_out', 'new_product', 'price_change']
@@ -77,6 +83,18 @@ const readGrouped = (): boolean => {
   }
 }
 
+const readSort = (querySort: unknown): ProductSortKey => {
+  if (isProductSortKey(querySort)) return querySort
+  try {
+    const saved = localStorage.getItem(SORT_STORAGE_KEY)
+    return isProductSortKey(saved) ? saved : 'default'
+  } catch {
+    return 'default'
+  }
+}
+
+const sortSelectOptions = PRODUCT_SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))
+
 const message = useMessage()
 const act = useAction()
 const { isBusy, track } = useBusy()
@@ -87,6 +105,7 @@ const { sites, siteNames } = useSites()
 const { hide, unhide } = useProductHiding()
 const view = ref<ViewMode>(readView())
 const grouped = ref<boolean>(readGrouped())
+const sortBy = ref<ProductSortKey>(readSort(route.query.sort))
 const collapsed = ref<Record<string, boolean>>({})
 const products = ref<Product[]>([])
 const loading = ref(false)
@@ -186,27 +205,18 @@ const hasExtraFilter = computed(
 )
 const hasFilter = computed(() => hasExtraFilter.value || stockFilter.value.length > 0)
 
-// 本地多维过滤与排序：可下单（有货 / 预售）优先，其次按站点、分类、名称
+// 本地多维过滤与排序（分组模式下各分组内按所选排序排列）
 const visibleProducts = computed<Product[]>(() => {
   const regionSet = new Set(regionFilter.value)
   const lineSet = new Set(lineFilter.value)
   const stockSet = new Set(hiddenOnly.value ? [] : stockFilter.value)
   const catPath = siteFilter.value.length === 1 ? categoryFilter.value : []
-  const rank = (item: Product): number => (isOrderable(item) ? 0 : 1)
-  return siteScopedProducts.value
+  const filtered = siteScopedProducts.value
     .filter((item) => stockSet.size === 0 || stockSet.has(item.stock.status))
     .filter((item) => regionSet.size === 0 || (item.region ? regionSet.has(item.region) : false))
     .filter((item) => lineSet.size === 0 || (item.line ? lineSet.has(item.line) : false))
     .filter((item) => matchesCategory(item, catPath))
-    .sort((a, b) => {
-      const byRank = rank(a) - rank(b)
-      if (byRank !== 0) return byRank
-      const bySite = (siteNames.value[a.site_id] ?? a.site_id).localeCompare(siteNames.value[b.site_id] ?? b.site_id)
-      if (bySite !== 0) return bySite
-      const byCat = productCategory(a).join('/').localeCompare(productCategory(b).join('/'))
-      if (byCat !== 0) return byCat
-      return a.name.localeCompare(b.name)
-    })
+  return sortProducts(filtered, sortBy.value, siteNames.value)
 })
 
 const groupedSections = computed(() => groupProducts(visibleProducts.value, siteNames.value))
@@ -277,6 +287,13 @@ watch(view, (value) => {
 watch(grouped, (value) => {
   try {
     localStorage.setItem(GROUPED_STORAGE_KEY, value ? '1' : '0')
+  } catch {
+    // 忽略
+  }
+})
+watch(sortBy, (value) => {
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, value)
   } catch {
     // 忽略
   }
@@ -428,13 +445,20 @@ const columns = computed<DataTableColumns<Product>>(() => [
         <FilterGroup v-if="lineOptions.length > 0" v-model:value="lineFilter" title="线路" :options="lineOptions" />
         <FilterGroup v-model:value="hiddenToggle" title="其他" :options="hiddenOptions" :show-all="false" />
         <n-button v-if="hasExtraFilter" size="tiny" quaternary @click="resetFilters">重置筛选</n-button>
-        <n-input v-if="isMobile" v-model:value="keyword" placeholder="搜索名称 / 地区 / 线路" clearable />
+        <div v-if="isMobile" class="mobile-controls">
+          <n-input v-model:value="keyword" placeholder="搜索名称 / 地区 / 线路" clearable />
+          <n-select v-model:value="sortBy" :options="sortSelectOptions" size="small" class="sort-select" />
+        </div>
       </aside>
 
       <main class="content">
         <div v-if="!isMobile" class="toolbar">
           <n-input v-model:value="keyword" placeholder="搜索商品名称、地区、线路、分类" clearable class="keyword" />
           <n-button v-if="hasExtraFilter" size="small" quaternary @click="resetFilters">清空筛选</n-button>
+          <span class="toolbar-right">
+            <n-text depth="3" style="font-size: 12px; white-space: nowrap">排序</n-text>
+            <n-select v-model:value="sortBy" :options="sortSelectOptions" size="small" class="sort-select" />
+          </span>
         </div>
 
         <CategoryBar
@@ -625,6 +649,21 @@ const columns = computed<DataTableColumns<Product>>(() => [
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+.toolbar-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mobile-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sort-select {
+  width: 168px;
+  flex-shrink: 0;
 }
 .keyword {
   max-width: 340px;

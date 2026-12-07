@@ -8,6 +8,7 @@ import {
   NDataTable,
   NDescriptions,
   NDescriptionsItem,
+  NIcon,
   NModal,
   NSpace,
   NSwitch,
@@ -16,6 +17,7 @@ import {
   useMessage,
   type DataTableColumns,
 } from 'naive-ui'
+import { FlashOutline } from '@vicons/ionicons5'
 import { accountsApi, productsApi, watchesApi } from '@/api'
 import type { Account, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
@@ -209,7 +211,7 @@ const columns = computed<DataTableColumns<Watch>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 330,
+    width: 348,
     fixed: isMobile.value ? undefined : 'right',
     render: (row) =>
       h(NSpace, { size: 6, wrap: true }, () => [
@@ -220,13 +222,17 @@ const columns = computed<DataTableColumns<Watch>>(() => [
           { size: 'small', secondary: true, type: 'info', loading: isBusy(`${row.id}:dry`), onClick: () => void runOrder(row, true) },
           () => '试下单',
         ),
-        h(ConfirmButton, {
-          text: '立即锁单',
-          type: 'warning',
-          confirm: '将用所选账号在站点创建一笔真实的未支付订单（需在站点内手动付款），确定继续？',
-          disabled: !row.account_id,
-          action: () => runOrder(row, false),
-        }),
+        h(
+          ConfirmButton,
+          {
+            text: '立即锁单',
+            type: 'primary',
+            confirm: '将用所选账号在站点创建一笔真实的未支付订单（需在站点内手动付款），确定继续？',
+            disabled: !row.account_id,
+            action: () => runOrder(row, false),
+          },
+          { icon: () => h(NIcon, null, () => h(FlashOutline)) },
+        ),
         h(ConfirmButton, { text: '删除', type: 'error', secondary: true, confirm: '确定删除这条关注？', action: () => removeWatch(row) }),
       ]),
   },

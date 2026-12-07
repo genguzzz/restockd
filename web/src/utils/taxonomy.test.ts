@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { AppEvent, Product } from '@/api/types'
-import { buildCategoryTree, buildFacetOptions, eventTarget, groupProducts, matchesCategory } from './taxonomy'
+import {
+  buildCategoryTree,
+  buildFacetOptions,
+  eventTarget,
+  groupProducts,
+  matchesCategory,
+  productMonthlyPriceUSD,
+  sortProducts,
+} from './taxonomy'
 
 const mkProduct = (overrides: Partial<Product>): Product => ({
   site_id: 'dmit',
@@ -74,5 +82,111 @@ describe('taxonomy', () => {
     expect(eventTarget(mkEvent({ type: 'challenge' }))).toBe('/challenges')
     expect(eventTarget(mkEvent({ type: 'account' }))).toBe('/accounts')
     expect(eventTarget(mkEvent({ type: 'poll_error' }))).toBe('/sites')
+  })
+
+  it('normalizes monthly price across cycles and currencies', () => {
+    const annualOnly = mkProduct({
+      id: 'wee',
+      prices: [{ cycle: 'annually', amount: { cents: 3990, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+    })
+    const monthlyAndAnnual = mkProduct({
+      id: 'tiny',
+      prices: [
+        { cycle: 'annually', amount: { cents: 12900, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } },
+        { cycle: 'monthly', amount: { cents: 1290, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } },
+      ],
+    })
+    const cnyMonthly = mkProduct({
+      id: 'cn',
+      prices: [{ cycle: 'monthly', amount: { cents: 3500, currency: 'CNY' }, setup: { cents: 0, currency: 'CNY' } }],
+    })
+    const noPrice = mkProduct({ id: 'empty', prices: [] })
+
+    expect(productMonthlyPriceUSD(annualOnly)).toBeCloseTo(332.5, 2)
+    expect(productMonthlyPriceUSD(monthlyAndAnnual)).toBe(1290)
+    expect(productMonthlyPriceUSD(cnyMonthly)).toBeCloseTo(490, 2)
+    expect(productMonthlyPriceUSD(noPrice)).toBeNull()
+  })
+
+  it('sorts products by price within groups and keeps priceless items last', () => {
+    const items: Product[] = [
+      mkProduct({
+        id: 'starter',
+        name: 'LAX.Pro.STARTER',
+        category: ['Los Angeles', 'Pro'],
+        stock: { status: 'in_stock' },
+        prices: [{ cycle: 'monthly', amount: { cents: 2888, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+      }),
+      mkProduct({
+        id: 'noprice',
+        name: 'LAX.Pro.CUSTOM',
+        category: ['Los Angeles', 'Pro'],
+        stock: { status: 'in_stock' },
+        prices: [],
+      }),
+      mkProduct({
+        id: 'wee',
+        name: 'LAX.Pro.WEE',
+        category: ['Los Angeles', 'Pro'],
+        stock: { status: 'out_of_stock' },
+        prices: [{ cycle: 'annually', amount: { cents: 3990, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+      }),
+      mkProduct({
+        id: 'tiny',
+        name: 'LAX.Pro.TINY',
+        category: ['Los Angeles', 'Pro'],
+        stock: { status: 'in_stock' },
+        prices: [{ cycle: 'monthly', amount: { cents: 1490, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+      }),
+      mkProduct({
+        id: 'hkg-b',
+        name: 'HKG.EB.MINI',
+        category: ['Hong Kong', 'EB'],
+        stock: { status: 'in_stock' },
+        prices: [{ cycle: 'monthly', amount: { cents: 3990, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+      }),
+      mkProduct({
+        id: 'hkg-a',
+        name: 'HKG.EB.TINY',
+        category: ['Hong Kong', 'EB'],
+        stock: { status: 'in_stock' },
+        prices: [{ cycle: 'monthly', amount: { cents: 1990, currency: 'USD' }, setup: { cents: 0, currency: 'USD' } }],
+      }),
+    ]
+
+    const asc = groupProducts(sortProducts(items, 'price_asc', { dmit: 'DMIT' }), { dmit: 'DMIT' })
+    const laxAsc = asc.find((s) => s.title === 'Los Angeles › Pro')
+    const hkgAsc = asc.find((s) => s.title === 'Hong Kong › EB')
+    expect(laxAsc?.items.map((p) => p.id)).toEqual(['wee', 'tiny', 'starter', 'noprice'])
+    expect(hkgAsc?.items.map((p) => p.id)).toEqual(['hkg-a', 'hkg-b'])
+
+    const desc = groupProducts(sortProducts(items, 'price_desc', { dmit: 'DMIT' }), { dmit: 'DMIT' })
+    const laxDesc = desc.find((s) => s.title === 'Los Angeles › Pro')
+    expect(laxDesc?.items.map((p) => p.id)).toEqual(['starter', 'tiny', 'wee', 'noprice'])
+  })
+
+  it('sorts by observed restock recency and natural name order', () => {
+    const items: Product[] = [
+      mkProduct({
+        id: 'baseline',
+        name: 'Plan 10',
+        stock_history: {
+          current: { id: 1, site_id: 'dmit', product_id: 'baseline', started_at: '2026-12-07T05:00:00Z', last_seen_at: '2026-12-07T06:00:00Z', baseline: true },
+          restocks_30d: 0,
+        },
+      }),
+      mkProduct({
+        id: 'restocked',
+        name: 'Plan 2',
+        stock_history: {
+          current: { id: 2, site_id: 'dmit', product_id: 'restocked', started_at: '2026-12-07T04:00:00Z', last_seen_at: '2026-12-07T06:00:00Z' },
+          restocks_30d: 1,
+        },
+      }),
+      mkProduct({ id: 'never', name: 'Plan 1' }),
+    ]
+
+    expect(sortProducts(items, 'restocked_desc', {}).map((p) => p.id)).toEqual(['restocked', 'baseline', 'never'])
+    expect(sortProducts(items, 'name_asc', {}).map((p) => p.id)).toEqual(['never', 'restocked', 'baseline'])
   })
 })

@@ -27,6 +27,9 @@ const run = async () => {
   <n-popconfirm @positive-click="run">
     <template #trigger>
       <n-button :type="type ?? 'default'" :size="size ?? 'small'" :secondary="secondary" :disabled="disabled" :loading="loading">
+        <template v-if="$slots.icon" #icon>
+          <slot name="icon" />
+        </template>
         {{ text }}
       </n-button>
     </template>
