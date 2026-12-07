@@ -99,7 +99,8 @@ func (c *FlareSolverrClient) Do(ctx context.Context, session *Session, req *Requ
 	payload := flareRequest{Cmd: "request.get", URL: req.URL, MaxTimeout: c.maxTimeout.Milliseconds()}
 	if req.Method == http.MethodPost {
 		payload.Cmd = "request.post"
-		payload.PostData = req.Form.Encode()
+		// FlareSolverr 构造表单提交时不把 '+' 还原为空格，须用 %20（如 SSH 公钥含空格）。
+		payload.PostData = strings.ReplaceAll(req.Form.Encode(), "+", "%20")
 	}
 	proxy, err := toFlareProxy(proxyURL)
 	if err != nil {

@@ -167,4 +167,10 @@ func TestFlareSolverrUsesRouteProxy(t *testing.T) {
 	if _, err := client.Do(context.Background(), session, &Request{Method: http.MethodPost, URL: "https://shop.test/", JSON: []byte(`{}`)}, ""); err == nil {
 		t.Fatal("json body must be rejected")
 	}
+	if _, err := client.Do(context.Background(), session, &Request{Method: http.MethodPost, URL: "https://shop.test/", Form: map[string][]string{"ssh": {"ssh-ed25519 AAAA key"}}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if postData, _ := got["postData"].(string); postData != "ssh=ssh-ed25519%20AAAA%20key" {
+		t.Fatalf("postData spaces must be %%20-encoded, got %q", postData)
+	}
 }

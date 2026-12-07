@@ -1,0 +1,325 @@
+package dmit
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/solver"
+)
+
+func newTestEnv(t *testing.T, baseURL string, slv solver.Solver) provider.Env {
+	t.Helper()
+	client, err := fetch.NewHTTPClient(0, "")
+	if err != nil {
+		t.Fatalf("NewHTTPClient: %v", err)
+	}
+	sess, err := fetch.NewSession(baseURL, nil, "")
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	return provider.Env{Site: domain.Site{Name: "DMIT", BaseURL: baseURL}, Client: client, Session: sess, Solver: slv}
+}
+
+func loadFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "dmit", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	return data
+}
+
+func TestParseCartFixture(t *testing.T) {
+	raw, err := New(domain.Site{Kind: Kind, BaseURL: "https://www.dmit.io"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	p := raw.(*Provider)
+	products, err := p.ParseCart(loadFixture(t, "cart.html"), "https://www.dmit.io/cart.php?language=english")
+	if err != nil {
+		t.Fatalf("ParseCart: %v", err)
+	}
+	if len(products) != 8 {
+		t.Fatalf("got %d products, want 8", len(products))
+	}
+
+	byID := map[string]domain.Product{}
+	for _, prod := range products {
+		byID[prod.ID] = prod
+	}
+
+	hkg := byID["265"]
+	if hkg.Name != "HKG.AS3.Pro.TINY" {
+		t.Fatalf("pid 265 name = %q", hkg.Name)
+	}
+	if hkg.Group != "Hong Kong · Pro" {
+		t.Fatalf("pid 265 group = %q", hkg.Group)
+	}
+	if hkg.Stock.Status != domain.StockIn {
+		t.Fatalf("pid 265 stock = %+v, want in", hkg.Stock)
+	}
+	if len(hkg.Prices) != 1 || hkg.Prices[0].Amount.Cents != 3990 || hkg.Prices[0].Amount.Currency != "USD" || hkg.Prices[0].Cycle != domain.CycleMonthly {
+		t.Fatalf("pid 265 prices = %+v", hkg.Prices)
+	}
+	if hkg.Specs.CPU != "1" || hkg.Specs.RAMMB != 1024 || hkg.Specs.DiskGB != 20 {
+		t.Fatalf("pid 265 specs = %+v", hkg.Specs)
+	}
+	if hkg.Specs.TrafficGB != 500 || hkg.Specs.BandwidthMbps != 1000 {
+		t.Fatalf("pid 265 traffic/bw = %d/%d", hkg.Specs.TrafficGB, hkg.Specs.BandwidthMbps)
+	}
+	if !strings.Contains(hkg.Specs.Location, "Hong Kong") || !strings.Contains(hkg.Specs.IPType, "IPv4") {
+		t.Fatalf("pid 265 location/ip = %q / %q", hkg.Specs.Location, hkg.Specs.IPType)
+	}
+	if hkg.Specs.Extra["generation"] != "AS3" || hkg.Specs.Extra["routing"] != "Premium" || hkg.Specs.Extra["transfer"] != "Bidirectional" {
+		t.Fatalf("pid 265 extra = %+v", hkg.Specs.Extra)
+	}
+
+	lax := byID["253"]
+	if lax.Name != "LAX.AS3.Pro.TINY" || lax.Group != "Los Angeles · Pro" {
+		t.Fatalf("pid 253 = %q / %q", lax.Name, lax.Group)
+	}
+	if lax.Stock.Status != domain.StockOut || lax.Stock.Qty == nil || *lax.Stock.Qty != 0 {
+		t.Fatalf("pid 253 stock = %+v, want out qty=0", lax.Stock)
+	}
+
+	// Verify region + network filtering.
+	filteredRaw, err := New(domain.Site{
+		Kind:   Kind,
+		Config: map[string]string{configRegions: "LAX, TYO", configNetworks: "Premium"},
+	})
+	if err != nil {
+		t.Fatalf("New filtered: %v", err)
+	}
+	filtered, err := filteredRaw.(*Provider).ParseCart(loadFixture(t, "cart.html"), "https://www.dmit.io/cart.php?language=english")
+	if err != nil {
+		t.Fatalf("ParseCart filtered: %v", err)
+	}
+	if len(filtered) != 2 {
+		t.Fatalf("filtered len = %d (%+v), want 2 (LAX Pro + TYO Pro)", len(filtered), filtered)
+	}
+}
+
+func TestCatalogExtraPIDs(t *testing.T) {
+	cartHTML := loadFixture(t, "cart.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "":
+			_, _ = w.Write(cartHTML)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add" && r.URL.Query().Get("pid") == "183":
+			_, _ = w.Write([]byte(`<html><head><title>Shopping Cart</title></head><body><h1>Out of Stock</h1><p>We are currently out of stock on this item.</p></body></html>`))
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add" && r.URL.Query().Get("pid") == "218":
+			_, _ = w.Write([]byte(`<html><head><title>Configure - DMIT</title></head><body><div class="product-info"><span class="product-title">LAX.EB.WEE</span></div><form id="frmConfigureProduct"><select name="billingcycle"><option value="annually">$39.90 USD Annually</option></select></form></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	raw, err := New(domain.Site{
+		Kind:    Kind,
+		BaseURL: srv.URL,
+		Config:  map[string]string{configRegions: "HKG", configNetworks: "Pro", configExtraPID: "183:LAX.Pro.WEE, 218"},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	env := newTestEnv(t, srv.URL, nil)
+	cat, err := raw.Catalog(context.Background(), env)
+	if err != nil {
+		t.Fatalf("Catalog: %v", err)
+	}
+	if len(cat.Products) != 3 {
+		t.Fatalf("got %d products, want 3 (1 HKG Pro + 2 extra)", len(cat.Products))
+	}
+	byID := map[string]domain.Product{}
+	for _, prod := range cat.Products {
+		byID[prod.ID] = prod
+	}
+	if byID["183"].Stock.Status != domain.StockOut || byID["183"].Name != "LAX.Pro.WEE" {
+		t.Fatalf("extra 183 = %+v", byID["183"])
+	}
+	if byID["218"].Stock.Status != domain.StockIn || byID["218"].Name != "LAX.EB.WEE" || len(byID["218"].Prices) != 1 || byID["218"].Prices[0].Amount.Cents != 3990 {
+		t.Fatalf("extra 218 = %+v", byID["218"])
+	}
+}
+
+func TestLoginAndCheckSession(t *testing.T) {
+	var mu sync.Mutex
+	loggedIn := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		isAuthed := loggedIn
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/clientarea.php":
+			if !isAuthed {
+				_, _ = w.Write([]byte(`<html><head><title>Client Area - DMIT</title></head><body><form method="post" action="/dologin.php" class="login-form"><input type="hidden" name="token" value="csrf123"><input name="username"><input type="password" name="password"></form></body></html>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<html><head><title>Client Area - DMIT</title></head><body><div class="user-textinfo"><span class="text-default">Gengu Lin</span><span class="text-muted">gengu@example.com</span></div><div class="balance-text">$12.50 USD</div><a href="/logout.php">Logout</a></body></html>`))
+		case "/dologin.php":
+			_ = r.ParseForm()
+			if r.FormValue("username") == "gengu@example.com" && r.FormValue("password") == "secret" && r.FormValue("token") == "csrf123" {
+				mu.Lock()
+				loggedIn = true
+				mu.Unlock()
+				http.Redirect(w, r, "/clientarea.php", http.StatusFound)
+				return
+			}
+			_, _ = w.Write([]byte(`<html><head><title>Login</title></head><body><div class="alert alert-danger">Login Details Incorrect.</div><form method="post" action="/dologin.php"><input name="username"><input type="password" name="password"></form></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+	p := raw.(*Provider)
+	env := newTestEnv(t, srv.URL, nil)
+
+	if _, err := p.CheckSession(context.Background(), env); !errors.Is(err, provider.ErrSessionExpired) {
+		t.Fatalf("CheckSession before login = %v, want ErrSessionExpired", err)
+	}
+	if _, err := p.Login(context.Background(), env, domain.Credentials{Username: "gengu@example.com", Password: "wrong"}); !errors.Is(err, provider.ErrLoginFailed) {
+		t.Fatalf("Login wrong password = %v, want ErrLoginFailed", err)
+	}
+	info, err := p.Login(context.Background(), env, domain.Credentials{Username: "gengu@example.com", Password: "secret"})
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if info.Identity != "gengu@example.com" || info.Balance == nil || info.Balance.Cents != 1250 {
+		t.Fatalf("Login info = %+v", info)
+	}
+	info2, err := p.CheckSession(context.Background(), env)
+	if err != nil || info2.Identity != "gengu@example.com" {
+		t.Fatalf("CheckSession after login = %+v, err=%v", info2, err)
+	}
+	if got := decodeCFEmail("3a5d5f545d4f7a5f425b574a565f14595557"); got != "gengu@example.com" {
+		t.Fatalf("decodeCFEmail = %q, want gengu@example.com", got)
+	}
+}
+
+type stubSolver struct {
+	mu    sync.Mutex
+	token string
+	seen  solver.Challenge
+}
+
+func (s *stubSolver) Name() string              { return "stub" }
+func (s *stubSolver) Supports(solver.Kind) bool { return true }
+func (s *stubSolver) Solve(_ context.Context, c solver.Challenge) (solver.Solution, error) {
+	s.mu.Lock()
+	s.seen = c
+	tok := s.token
+	s.mu.Unlock()
+	return solver.Solution{Token: tok, SolvedBy: "stub"}, nil
+}
+
+func TestPlaceOrderDryRunAndSubmit(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		gotSSHKey      string
+		gotTurnstile   string
+		gotGateway     string
+		submitCalls    int
+		rejectSSHOnAdd bool
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case r.URL.Path == "/cart.php" && q.Get("a") == "view":
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><input type="hidden" name="token" value="tok1"></body></html>`))
+		case r.URL.Path == "/cart.php" && q.Get("a") == "empty":
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/cart.php" && q.Get("a") == "add":
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><form id="frmConfigureProduct"><input type="hidden" name="token" value="tok2"><input type="hidden" name="i" value="0"><select name="billingcycle"><option value="monthly" selected>Monthly</option></select><input name="hostname" value=""><input name="rootpw" value="N/A"><textarea id="dmitSshKey" name="customfield[2278]"></textarea></form></body></html>`))
+		case r.URL.Path == "/cart.php" && r.Method == http.MethodPost && q.Get("a") == "":
+			_ = r.ParseForm()
+			mu.Lock()
+			gotSSHKey = r.FormValue("customfield[2278]")
+			reject := rejectSSHOnAdd
+			mu.Unlock()
+			if reject {
+				// Simulate FlareSolverr wrapping bare <li> error in <html><body>...</body></html>
+				_, _ = w.Write([]byte(`<html><head></head><body><li>Please enter an SSH public key, or generate one in your browser.</li></body></html>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<html><head></head><body></body></html>`))
+		case r.URL.Path == "/cart.php" && q.Get("a") == "checkout" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><div id="subtotal">$39.90 USD</div><div id="totalDueToday">$39.90 USD</div><form id="frmCheckout" method="post" action="/cart.php?a=checkout"><input type="hidden" name="token" value="tok3"><input type="radio" name="paymentmethod" value="stripe_next" checked><input type="radio" name="paymentmethod" value="antom_alipay_cn"><div class="cf-turnstile" data-sitekey="0x4AAAAAAGRTGgI3bhlA34sH"></div></form></body></html>`))
+		case r.URL.Path == "/cart.php" && q.Get("a") == "checkout" && r.Method == http.MethodPost:
+			_ = r.ParseForm()
+			mu.Lock()
+			submitCalls++
+			gotGateway = r.FormValue("paymentmethod")
+			gotTurnstile = r.FormValue("cf-turnstile-response")
+			mu.Unlock()
+			http.Redirect(w, r, "/cart.php?a=complete&id=99881", http.StatusFound)
+		case r.URL.Path == "/cart.php" && q.Get("a") == "complete":
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><p>Your Order Number is: <strong>99881</strong></p><a href="viewinvoice.php?id=77665">Pay Invoice</a></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+	p := raw.(*Provider)
+	stub := &stubSolver{token: "ts-token-ok"}
+	env := newTestEnv(t, srv.URL, stub)
+
+	// 1. DryRun fills ephemeral ssh-ed25519 key and stops before checkout submit.
+	dryRes, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "265", Gateway: "antom_alipay_cn", DryRun: true})
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if dryRes.Total.Cents != 3990 || !strings.Contains(dryRes.Message, "gateway=antom_alipay_cn") || !strings.Contains(dryRes.Message, "captcha=turnstile") {
+		t.Fatalf("DryRun result = %+v", dryRes)
+	}
+	mu.Lock()
+	ssh1, submits1 := gotSSHKey, submitCalls
+	mu.Unlock()
+	if !strings.HasPrefix(ssh1, "ssh-ed25519 ") {
+		t.Fatalf("expected auto-generated ssh-ed25519 pubkey, got %q", ssh1)
+	}
+	if submits1 != 0 {
+		t.Fatalf("DryRun should not submit checkout, got %d submits", submits1)
+	}
+
+	// 2. Full PlaceOrder uses provided SSHKey, solves Turnstile, and parses OrderID + InvoiceID.
+	res, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{
+		ProductID: "265",
+		Gateway:   "antom_alipay_cn",
+		SSHKey:    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@host",
+	})
+	if err != nil {
+		t.Fatalf("PlaceOrder: %v", err)
+	}
+	if res.OrderID != "99881" || res.InvoiceID != "77665" || res.PayURL != srv.URL+"/viewinvoice.php?id=77665" {
+		t.Fatalf("PlaceOrder result = %+v", res)
+	}
+	mu.Lock()
+	ssh2, gw2, ts2 := gotSSHKey, gotGateway, gotTurnstile
+	mu.Unlock()
+	if ssh2 != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@host" || gw2 != "antom_alipay_cn" || ts2 != "ts-token-ok" {
+		t.Fatalf("unexpected submitted values: ssh=%q gw=%q ts=%q", ssh2, gw2, ts2)
+	}
+
+	// 3. FlareSolverr-wrapped AJAX <li> error surfaces ErrOrderRejected.
+	mu.Lock()
+	rejectSSHOnAdd = true
+	mu.Unlock()
+	if _, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "265", DryRun: true}); !errors.Is(err, provider.ErrOrderRejected) {
+		t.Fatalf("expected ErrOrderRejected on wrapped ajax error, got %v", err)
+	}
+}
