@@ -51,6 +51,9 @@ func (e *Engine) shouldAutoOrder(watch domain.Watch, product domain.Product) boo
 	if !watch.LastTriggered.IsZero() && time.Since(watch.LastTriggered) < retryCooldown {
 		return false
 	}
+	if watch.OrderCooldownMin > 0 && !watch.LastPlaced.IsZero() && time.Since(watch.LastPlaced) < time.Duration(watch.OrderCooldownMin)*time.Minute {
+		return false
+	}
 	return withinPriceLimit(watch, product)
 }
 
@@ -81,7 +84,7 @@ func withAccountDefaults(spec domain.OrderSpec, account domain.Account) domain.O
 	return spec
 }
 
-// orderWatch 按关注规则锁单；同一关注不并发。手动下单（非 force）做 24 小时防重，自动锁单由 MaxOrders / 冷却约束。
+// orderWatch 按关注规则锁单；同一关注不并发。手动下单（非 force）做 24 小时防重，自动锁单由 MaxOrders / 失败冷却 / 成功冷却约束。
 func (e *Engine) orderWatch(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, dryRun, automatic, force bool) (domain.Order, error) {
 	order := domain.Order{WatchID: watch.ID, AccountID: watch.AccountID, ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
 	return e.executeOrder(ctx, site, watchLockKey(watch.ID), order, automatic, !automatic && !force)

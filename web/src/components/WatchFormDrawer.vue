@@ -38,11 +38,12 @@ interface RuleState {
   autoOrder: boolean
   maxPriceYuan: number | null
   maxOrders: number
+  cooldownMin: number
   notify: boolean
   enabled: boolean
 }
 
-const emptyRule = (): RuleState => ({ siteId: null, productId: null, autoOrder: false, maxPriceYuan: null, maxOrders: 1, notify: true, enabled: true })
+const emptyRule = (): RuleState => ({ siteId: null, productId: null, autoOrder: false, maxPriceYuan: null, maxOrders: 0, cooldownMin: 0, notify: true, enabled: true })
 
 const message = useMessage()
 const act = useAction()
@@ -76,6 +77,7 @@ function fromWatch(source: Watch): void {
     autoOrder: source.auto_order,
     maxPriceYuan: centsToYuan(source.max_price_cents),
     maxOrders: source.max_orders,
+    cooldownMin: source.order_cooldown_min ?? 0,
     notify: source.notify,
     enabled: source.enabled,
   }
@@ -150,7 +152,7 @@ function validate(): string | null {
 }
 
 function buildInput(): WatchInput {
-  const { siteId, productId, autoOrder, maxPriceYuan, maxOrders, notify, enabled } = rule.value
+  const { siteId, productId, autoOrder, maxPriceYuan, maxOrders, cooldownMin, notify, enabled } = rule.value
   const current = spec.value
   return {
     site_id: siteId ?? '',
@@ -166,6 +168,7 @@ function buildInput(): WatchInput {
     auto_order: autoOrder && Boolean(current.accountId),
     max_price_cents: yuanToCents(maxPriceYuan),
     max_orders: maxOrders >= 0 ? maxOrders : 0,
+    order_cooldown_min: cooldownMin > 0 ? cooldownMin : 0,
     notify,
     enabled,
   }
@@ -225,6 +228,9 @@ async function submit(): Promise<void> {
         </n-form-item>
         <n-form-item label="自动锁单次数上限（0 为不限）">
           <n-input-number v-model:value="rule.maxOrders" :min="0" :precision="0" style="width: 100%" />
+        </n-form-item>
+        <n-form-item label="锁单成功后冷却（分钟，0 为不冷却，有货就继续锁）">
+          <n-input-number v-model:value="rule.cooldownMin" :min="0" :precision="0" style="width: 100%" />
         </n-form-item>
         <n-space :size="24">
           <n-form-item label="通知">

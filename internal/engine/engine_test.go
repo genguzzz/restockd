@@ -77,6 +77,15 @@ func TestShouldAutoOrder(t *testing.T) {
 		{"unlimited orders", func(w *domain.Watch, _ *domain.Product) { w.MaxOrders = 0; w.OrdersPlaced = 5 }, true},
 		{"cooldown", func(w *domain.Watch, _ *domain.Product) { w.LastTriggered = time.Now() }, false},
 		{"cooldown passed", func(w *domain.Watch, _ *domain.Product) { w.LastTriggered = time.Now().Add(-time.Hour) }, true},
+		{"success cooldown", func(w *domain.Watch, _ *domain.Product) {
+			w.OrderCooldownMin = 30
+			w.LastPlaced = time.Now().Add(-10 * time.Minute)
+		}, false},
+		{"success cooldown passed", func(w *domain.Watch, _ *domain.Product) {
+			w.OrderCooldownMin = 30
+			w.LastPlaced = time.Now().Add(-31 * time.Minute)
+		}, true},
+		{"no success cooldown", func(w *domain.Watch, _ *domain.Product) { w.LastPlaced = time.Now().Add(-time.Minute) }, true},
 		{"price over limit with qty", func(w *domain.Watch, _ *domain.Product) { w.MaxPriceCents = 1500; w.Qty = 2 }, false},
 		{"price within limit", func(w *domain.Watch, _ *domain.Product) { w.MaxPriceCents = 1000 }, true},
 		{"price limit but cycle missing", func(w *domain.Watch, _ *domain.Product) { w.MaxPriceCents = 5000; w.Cycle = domain.CycleAnnually }, false},

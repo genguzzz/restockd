@@ -132,6 +132,7 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 	if watch.Cycle == "" {
 		watch.Cycle = domain.CycleMonthly
 	}
+	watch.MaxOrders, watch.OrderCooldownMin = max(watch.MaxOrders, 0), max(watch.OrderCooldownMin, 0)
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
 	if _, err := e.store.GetSite(ctx, watch.SiteID); err != nil {
@@ -153,7 +154,7 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 		watch.ID = newID()
 		watch.CreatedAt = time.Now().UTC()
 	} else if existing, err := e.store.GetWatch(ctx, watch.ID); err == nil {
-		watch.CreatedAt, watch.OrdersPlaced, watch.LastTriggered = existing.CreatedAt, existing.OrdersPlaced, existing.LastTriggered
+		watch.CreatedAt, watch.OrdersPlaced, watch.LastTriggered, watch.LastPlaced = existing.CreatedAt, existing.OrdersPlaced, existing.LastTriggered, existing.LastPlaced
 	}
 	if err := e.store.SaveWatch(ctx, watch); err != nil {
 		return domain.Watch{}, err
@@ -178,7 +179,7 @@ func (e *Engine) DeleteWatch(ctx context.Context, watchID string) error {
 	return nil
 }
 
-// touchWatch 更新触发时间；placed 时累加成功次数。
+// touchWatch 更新触发时间；placed 时累加成功次数并记成功时间。
 func (e *Engine) touchWatch(ctx context.Context, watchID string, placed bool) error {
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
@@ -189,6 +190,7 @@ func (e *Engine) touchWatch(ctx context.Context, watchID string, placed bool) er
 	watch.LastTriggered = time.Now().UTC()
 	if placed {
 		watch.OrdersPlaced++
+		watch.LastPlaced = watch.LastTriggered
 	}
 	return e.store.SaveWatch(ctx, watch)
 }

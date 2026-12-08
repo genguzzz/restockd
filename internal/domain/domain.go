@@ -259,10 +259,14 @@ type Watch struct {
 	MaxPriceCents int64             `json:"max_price_cents,omitempty"`
 	MaxOrders     int               `json:"max_orders"`
 	OrdersPlaced  int               `json:"orders_placed"`
-	Notify        bool              `json:"notify"`
-	Enabled       bool              `json:"enabled"`
-	CreatedAt     time.Time         `json:"created_at"`
-	LastTriggered time.Time         `json:"last_triggered,omitempty"`
+	// OrderCooldownMin 成功自动锁单后多少分钟内不再自动锁这条关注；0 为不冷却（有货就继续锁）。
+	OrderCooldownMin int       `json:"order_cooldown_min,omitempty"`
+	Notify           bool      `json:"notify"`
+	Enabled          bool      `json:"enabled"`
+	CreatedAt        time.Time `json:"created_at"`
+	LastTriggered    time.Time `json:"last_triggered,omitempty"`
+	// LastPlaced 最近一次自动锁单成功的时间（冷却从这里算）。
+	LastPlaced time.Time `json:"last_placed,omitempty"`
 }
 
 // OrderSpec 下单参数，由 Watch + 账号默认值合成。

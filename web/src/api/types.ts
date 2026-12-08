@@ -250,15 +250,19 @@ export interface Watch {
   auto_order: boolean
   max_price_cents?: number
   max_orders: number
+  /** 成功自动锁单后的冷却分钟数，0 / 缺省为不冷却 */
+  order_cooldown_min?: number
   orders_placed: number
   notify: boolean
   enabled: boolean
   created_at: string
   /** 零值表示从未触发（hasTime 判断） */
   last_triggered: string
+  /** 最近一次自动锁单成功时间，零值表示没有 */
+  last_placed?: string
 }
 
-export type WatchInput = Omit<Watch, 'id' | 'orders_placed' | 'created_at' | 'last_triggered' | 'product_name'>
+export type WatchInput = Omit<Watch, 'id' | 'orders_placed' | 'created_at' | 'last_triggered' | 'last_placed' | 'product_name'>
 
 export interface Quote {
   subtotal: Money
