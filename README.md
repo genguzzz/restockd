@@ -17,6 +17,8 @@ internal/domain         统一领域模型（Product / Price / Stock / Watch / O
 internal/provider       Provider 接口与注册表
   ├─ whmcs              通用 WHMCS（Lagom / standard_cart），按商品组监控，购物车流程锁单
   ├─ dmit               dmit.io（定制 WHMCS dmit_cart_2020），全量机房 / 线路库存监控与自动锁单
+  ├─ vmiss              app.vmiss.com（WHMCS Lagom2），自动发现全部商品组与新上架机型，监控与自动锁单
+  ├─ blossom            blossomhost.us（自研 JSON 商店），全量库存 / 预售监控与自动锁单
   ├─ usvps24            usvps24.com（Laravel + Inertia），公开 JSON 监控，/cart/checkout 锁单
   └─ htmlutil           表单序列化、金额 / 周期解析、验证码探测
 internal/fetch          HTTP 客户端（直连或经代理）、FlareSolverr 客户端、质询 / 限流错误分类、Cookie 解析

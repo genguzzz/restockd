@@ -50,9 +50,11 @@ var (
 		{regexp.MustCompile(`(?i)pinnacle`), "Pinnacle 专线"},
 		{regexp.MustCompile(`(?i)祖传鸡`), "祖传鸡"},
 		{regexp.MustCompile(`(?i)\b5g\b|starlink`), "5G / Starlink"},
+		{regexp.MustCompile(`(?i)dedicated\s*server|bare\s*metal|独服`), "独服 (Bare Metal)"},
 		{regexp.MustCompile(`(?i)9929`), "CUII 9929"},
 		{regexp.MustCompile(`(?i)cmin2`), "CMIN2"},
 		{regexp.MustCompile(`(?i)cn2\s*gia|cn2`), "CN2 GIA"},
+		{regexp.MustCompile(`(?i)\biij\b`), "IIJ"},
 		{regexp.MustCompile(`(?i)\bbgp\b`), "BGP 优化"},
 		{regexp.MustCompile(`(?i)\bidc\b`), "IDC 线路"},
 	}

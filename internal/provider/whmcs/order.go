@@ -147,20 +147,32 @@ func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider
 	}
 	doc := group.doc
 	area, areaErr := p.get(ctx, env, "/clientarea.php")
+	if areaErr == nil && strings.Contains(area.resp.URL, "email_verification") {
+		return provider.SessionInfo{}, fmt.Errorf("%w: account email is not verified", provider.ErrSessionExpired)
+	}
 	if doc.Find(`a[href*="logout"]`).Length() == 0 && !loggedInPage(area, areaErr) {
 		// 有的主题（如 SixtyNet 的 Lagom2）商品组页面不放退出链接：再看客户中心，带退出链接且不是登录表单才算已登录。
 		return provider.SessionInfo{}, provider.ErrSessionExpired
 	}
-	info := provider.SessionInfo{Identity: htmlutil.CleanText(doc.Find(".client-name, .user-name, .nhb-user-name, .dropdown-toggle .item-text, .panel-title-user").First().Text())}
+	info := provider.SessionInfo{Identity: firstText(doc, ".active-client .item-text", ".client-name", ".user-name", ".nhb-user-name", ".dropdown-toggle .item-text", ".panel-title-user")}
 	if areaErr == nil {
 		if info.Identity == "" {
-			info.Identity = htmlutil.CleanText(area.doc.Find(".client-name, .user-name, .nhb-user-name, .panel-title-user").First().Text())
+			info.Identity = firstText(area.doc, ".active-client .item-text", ".client-name", ".user-name", ".nhb-user-name", ".panel-title-user")
 		}
 		if money, ok := htmlutil.ParseMoney(area.doc.Find(".client-credit, .credit-balance, [data-credit-balance], a[href*='action=addfunds'] .nhb-stat-value").First().Text(), p.currency); ok {
 			info.Balance = &money
 		}
 	}
 	return info, nil
+}
+
+func firstText(doc *goquery.Document, selectors ...string) string {
+	for _, sel := range selectors {
+		if text := htmlutil.CleanText(doc.Find(sel).First().Text()); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // loggedInPage 客户中心页面是否处于登录态：带退出链接且没有登录表单。
@@ -337,6 +349,7 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, spec domain
 		values.Set("billingcycle", string(spec.Cycle))
 	}
 	applyServerFields(values, spec)
+	applyOSSelection(form, values, spec.OS)
 	for key, value := range spec.Options {
 		values.Set(key, value)
 	}
@@ -412,6 +425,33 @@ func applyServerFields(values url.Values, spec domain.OrderSpec) {
 	if _, ok := values["ns2prefix"]; ok && values.Get("ns2prefix") == "" {
 		values.Set("ns2prefix", "ns2")
 	}
+}
+
+// applyOSSelection 若下单参数指定了系统（值或名称子串，如 "Debian 13" / "171"），在配置表单的下拉项里匹配并填入。
+func applyOSSelection(form *goquery.Selection, values url.Values, wanted string) {
+	wanted = strings.TrimSpace(wanted)
+	if wanted == "" {
+		return
+	}
+	lower := strings.ToLower(wanted)
+	matched := false
+	form.Find(`select[name^="configoption"]`).EachWithBreak(func(_ int, sel *goquery.Selection) bool {
+		name := sel.AttrOr("name", "")
+		if name == "" {
+			return true
+		}
+		sel.Find("option").EachWithBreak(func(_ int, opt *goquery.Selection) bool {
+			val := strings.TrimSpace(opt.AttrOr("value", ""))
+			label := strings.ToLower(htmlutil.CleanText(opt.Text()))
+			if val == wanted || strings.Contains(label, lower) {
+				values.Set(name, val)
+				matched = true
+				return false
+			}
+			return true
+		})
+		return !matched
+	})
 }
 
 // promoResult 优惠码校验结果。
@@ -544,9 +584,16 @@ func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout 
 
 func pickGateway(form *goquery.Selection, preferred string) (string, error) {
 	var gateways []string
+	var invoiceGateways []string
 	form.Find(`input[name="paymentmethod"], select[name="paymentmethod"] option`).Each(func(_ int, node *goquery.Selection) {
-		if value := node.AttrOr("value", ""); value != "" {
-			gateways = append(gateways, value)
+		value := node.AttrOr("value", "")
+		if value == "" {
+			return
+		}
+		gateways = append(gateways, value)
+		payType := strings.ToLower(strings.TrimSpace(node.AttrOr("data-payment-type", "")))
+		if payType != "remotecreditcard" && payType != "creditcard" {
+			invoiceGateways = append(invoiceGateways, value)
 		}
 	})
 	if preferred != "" {
@@ -559,6 +606,9 @@ func pickGateway(form *goquery.Selection, preferred string) (string, error) {
 			return "", fmt.Errorf("gateway %q not offered, available: %s", preferred, strings.Join(gateways, ","))
 		}
 		return preferred, nil
+	}
+	if len(invoiceGateways) > 0 {
+		return invoiceGateways[0], nil
 	}
 	if len(gateways) == 0 {
 		return "", errors.New("no payment method on checkout page")

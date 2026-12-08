@@ -250,10 +250,18 @@ func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
 	if !ok {
 		return nil
 	}
-	cycleText := node.Find(".price-cycle, .billing-cycle, .product-pricing, .nhb-plan-price, [id$='-price']").First().Text()
+	cycleNode := node.Find(".price-cycle, .billing-cycle")
+	cycleText := cycleNode.First().Text()
+	if strings.TrimSpace(cycleText) == "" {
+		cycleText = node.Find(".product-pricing, .nhb-plan-price, [id$='-price']").First().Text()
+	}
 	cycle := htmlutil.ParseCycle(cycleText)
 	if cycle == "" {
-		cycle = domain.CycleMonthly
+		if cycleNode.Length() == 0 && node.Find(".price-starting-from").Length() == 0 && node.Find(".price-amount").Length() > 0 {
+			cycle = domain.CycleOneTime
+		} else {
+			cycle = domain.CycleMonthly
+		}
 	}
 	return []domain.Price{{Cycle: cycle, Amount: amount, Setup: domain.Money{Currency: amount.Currency}}}
 }
@@ -261,17 +269,18 @@ func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
 var (
 	// 中文关键词前不能用 \b（RE2 的 \b 只认 ASCII 单词字符，"2 GB 内存" 会匹配失败）。
 	ramPattern       = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b.*(?:\bRAM|\bMemory|内存)`)
+	ramBarePattern   = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)?)\s*(MB|GB)\s*$`)
 	diskPattern      = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b.*(?:Storage|Disk|SSD|NVMe|HDD|硬盘)`)
-	cpuPattern       = regexp.MustCompile(`(?i)(\d+)\s*x?\s*(?:vCPU|CPU|Cores?|核)`)
+	cpuPattern       = regexp.MustCompile(`(?i)(?:^|[^0-9])(\d{1,3})\s*x?\s*(?:vCPU|CPU|Cores?|核)`)
 	bandwidthPattern = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(Mbps|Gbps)`)
-	trafficPattern   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB)\b.*(?:Traffic|Transfer|流量)`)
+	trafficPattern   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB)\b.*(?:Traffic|Transfer|Bandwidth|流量)`)
 	ipv4Pattern      = regexp.MustCompile(`(?i)^(.*ipv4.*)$`)
 	unlimitedPattern = regexp.MustCompile(`(?i)^(.*(?:unlimited.*traffic|traffic.*unlimited).*)$`)
 	// 「标签：数值」或「标签 数值」写法（中文主题常见：内存：512MB、内存 1 GB、月流量 2T、线路 美国 AT&T 家宽）。
 	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|RAM|Memory)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
 	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
 	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:]\s*|\s+)(.+)$`)
-	ipLabelPattern       = regexp.MustCompile(`(?i)^IP\s*[：:]\s*(.+)$`)
+	ipLabelPattern       = regexp.MustCompile(`(?i)^(?:IPv4|IP)\s*[：:]\s*(.+)$`)
 )
 
 // specRule 一个规格字段的识别规则：字段未设置时依次试 patterns，第一个命中的交给 set 写入。
@@ -293,7 +302,7 @@ var specRules = []specRule{
 		set:      func(s *domain.Specs, m []string) { s.IPType = strings.TrimSpace(m[1]) },
 	},
 	{
-		patterns: []*regexp.Regexp{ramLabelPattern, ramPattern},
+		patterns: []*regexp.Regexp{ramLabelPattern, ramPattern, ramBarePattern},
 		unset:    func(s *domain.Specs) bool { return s.RAMMB == 0 },
 		set:      func(s *domain.Specs, m []string) { s.RAMMB = sizeMB(m[1], m[2]) },
 	},
@@ -335,27 +344,29 @@ func parseSpecs(node *goquery.Selection) domain.Specs {
 	specs := domain.Specs{Extra: map[string]string{}}
 	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs").First().Html()
 	extraIndex := 0
-	for _, line := range linePattern.Split(content, -1) {
-		text := htmlutil.CleanText(stripTags(line))
-		if text == "" {
-			continue
-		}
-		matched := false
-		for _, rule := range specRules {
-			if !rule.unset(&specs) {
+	for _, block := range linePattern.Split(content, -1) {
+		for _, line := range strings.Split(stripTags(block), "\n") {
+			text := htmlutil.CleanText(line)
+			if text == "" {
 				continue
 			}
-			for _, pattern := range rule.patterns {
-				if match := pattern.FindStringSubmatch(text); match != nil {
-					rule.set(&specs, match)
-					matched = true
-					break
+			matched := false
+			for _, rule := range specRules {
+				if !rule.unset(&specs) {
+					continue
+				}
+				for _, pattern := range rule.patterns {
+					if match := pattern.FindStringSubmatch(text); match != nil {
+						rule.set(&specs, match)
+						matched = true
+						break
+					}
 				}
 			}
-		}
-		if !matched {
-			extraIndex++
-			specs.Extra["note"+strconv.Itoa(extraIndex)] = text
+			if !matched {
+				extraIndex++
+				specs.Extra["note"+strconv.Itoa(extraIndex)] = text
+			}
 		}
 	}
 	if len(specs.Extra) == 0 {

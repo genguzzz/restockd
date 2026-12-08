@@ -44,6 +44,8 @@ func TestInferLine(t *testing.T) {
 		{[]string{"JP KDDI Static Residential"}, "KDDI 家宽"},
 		{[]string{"德国法兰克福大陆精品优化BGP(9929)"}, "CUII 9929"},
 		{[]string{"Pinnacle 邀请制会员专线"}, "Pinnacle 专线"},
+		{[]string{"JP - Osaka - IIJ"}, "IIJ"},
+		{[]string{"Dedicated Server - HK"}, "独服 (Bare Metal)"},
 	}
 	for _, tc := range cases {
 		if got := InferLine(tc.hints...); got != tc.want {
