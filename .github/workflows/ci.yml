@@ -29,7 +29,7 @@ jobs:
           go vet ./...
           go test -race ./...
       - name: build linux binary
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o restockd-linux-amd64 ./cmd/restockd
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/genguzzz/restockd/internal/updater.Version=dev-${GITHUB_SHA::7}" -o restockd-linux-amd64 ./cmd/restockd
       - uses: actions/upload-artifact@v4
         with:
           name: restockd-linux-amd64

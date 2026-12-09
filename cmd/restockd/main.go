@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -22,10 +25,23 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/vmiss"
 	_ "github.com/genguzzz/restockd/internal/provider/whmcs"
 	"github.com/genguzzz/restockd/internal/store"
+	"github.com/genguzzz/restockd/internal/updater"
 	"github.com/genguzzz/restockd/web"
 )
 
 func main() {
+	// 子命令：version、upgrade-helper（root，由 restockd-upgrade.service 调用）、install-upgrader（root，一次性安装）
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "version", "-version", "--version":
+			fmt.Println("restockd", updater.Version)
+			return
+		case "upgrade-helper":
+			os.Exit(runUpgradeHelper(os.Args[2:]))
+		case "install-upgrader":
+			os.Exit(runInstallUpgrader(os.Args[2:]))
+		}
+	}
 	listen := flag.String("listen", envOr("RESTOCKD_LISTEN", "127.0.0.1:8080"), "HTTP 监听地址")
 	dataDir := flag.String("data", envOr("RESTOCKD_DATA", "./data"), "数据目录（SQLite）")
 	publicURL := flag.String("public-url", os.Getenv("RESTOCKD_PUBLIC_URL"), "对外访问地址，用于通知中的链接")
@@ -84,16 +100,30 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	if err != nil {
 		return err
 	}
-	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static})
+	// RESTOCKD_UPDATE_API：替换 https://api.github.com（镜像 / 测试用）
+	checker := &updater.Checker{Source: updater.Source{API: os.Getenv("RESTOCKD_UPDATE_API")}, Current: updater.Version, Log: logger, OnChange: func(info updater.Info) { eng.Bus().Publish("update", info) }}
+	updates := &updater.Manager{Checker: checker, DataDir: dataDir, Mode: updater.DetectMode(updater.UnitDir)}
+	if os.Getenv("RESTOCKD_UPDATE_CHECK") != "0" {
+		go checker.Run(ctx)
+	}
+	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static, Updates: updates})
 	if err != nil {
 		return err
 	}
 	server := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	server.RegisterOnShutdown(handler.CloseStreams)
+	listener, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	// 端口已就绪：告诉升级 helper 新版本起来了
+	if err := updater.MarkHealthy(dataDir, updater.Version); err != nil {
+		logger.Warn("mark healthy", "err", err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", listen)
-		errCh <- server.ListenAndServe()
+		logger.Info("listening", "addr", listen, "version", updater.Version, "upgrade_mode", updates.Mode)
+		errCh <- server.Serve(listener)
 	}()
 	select {
 	case err := <-errCh:
@@ -121,4 +151,42 @@ func seedSites(ctx context.Context, st *store.Store) error {
 		}
 	}
 	return nil
+}
+
+func runUpgradeHelper(args []string) int {
+	flags := flag.NewFlagSet("upgrade-helper", flag.ExitOnError)
+	dataDir := flags.String("data", "/var/lib/restockd", "数据目录")
+	service := flags.String("service", "restockd", "systemd 服务名")
+	_ = flags.Parse(args)
+	if err := updater.Helper(context.Background(), *dataDir, *service, updater.HelperEnv{}); err != nil {
+		fmt.Fprintln(os.Stderr, "upgrade:", err)
+		return 1
+	}
+	return 0
+}
+
+func runInstallUpgrader(args []string) int {
+	flags := flag.NewFlagSet("install-upgrader", flag.ExitOnError)
+	dataDir := flags.String("data", "/var/lib/restockd", "数据目录")
+	service := flags.String("service", "restockd", "systemd 服务名")
+	_ = flags.Parse(args)
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err == nil {
+		err = updater.InstallUpgrader(exe, *dataDir, *service, updater.UnitDir, func(args ...string) error {
+			out, err := exec.Command("systemctl", args...).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("systemctl %v: %v: %s", args, err, out)
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "install-upgrader:", err)
+		return 1
+	}
+	fmt.Println("已安装 restockd-upgrade.path / restockd-upgrade.service，可在界面「设置 → 版本与更新」里在线升级。")
+	return 0
 }

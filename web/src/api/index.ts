@@ -19,6 +19,7 @@ import type {
   Site,
   SiteInput,
   Stats,
+  UpdateState,
   StockStatus,
   Watch,
   WatchInput,
@@ -141,4 +142,10 @@ export const settingsApi = {
 
 export const statsApi = {
   get: () => http.get<Stats>('/api/stats'),
+}
+
+export const updateApi = {
+  get: () => http.get<UpdateState>('/api/update'),
+  check: () => http.post<UpdateState>('/api/update/check'),
+  apply: (tag: string) => http.post<UpdateState>('/api/update/apply', { tag }),
 }

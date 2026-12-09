@@ -15,6 +15,7 @@ import OrdersCard from '@/components/settings/OrdersCard.vue'
 import PollingCard from '@/components/settings/PollingCard.vue'
 import SolverCard from '@/components/settings/SolverCard.vue'
 import TelegramCard from '@/components/settings/TelegramCard.vue'
+import UpdateCard from '@/components/settings/UpdateCard.vue'
 
 const notifyEventOrder: EventType[] = ['restock', 'order', 'challenge', 'account', 'price_change', 'new_product', 'sold_out', 'poll_error']
 const notifyOptions = notifyEventOrder.map((item) => ({ value: item, label: eventMeta[item].label }))
@@ -79,12 +80,13 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <PageHeader title="设置" subtitle="通知渠道、验证码求解、出口、轮询策略与通知事件">
+    <PageHeader title="设置" subtitle="版本更新、通知渠道、验证码求解、出口、轮询策略与通知事件">
       <n-tag v-if="dirty" type="warning" size="small" :bordered="false" style="align-self: center">未保存</n-tag>
       <n-button type="primary" :loading="isBusy('save')" :disabled="!dirty" @click="save">保存</n-button>
     </PageHeader>
     <n-spin :show="loading && !form">
       <div v-if="form" class="cards">
+        <UpdateCard />
         <TelegramCard v-model="form.telegram" />
         <EmailCard v-model="form.email" />
         <BarkCard v-model="form.bark" />

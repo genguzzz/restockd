@@ -41,6 +41,7 @@ const streamEventKeys: Record<keyof StreamEvents, true> = {
   challenge_done: true,
   order: true,
   account: true,
+  update: true,
 }
 export const streamEventNames = Object.keys(streamEventKeys) as (keyof StreamEvents)[]
 

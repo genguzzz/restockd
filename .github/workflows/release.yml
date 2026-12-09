@@ -1,0 +1,46 @@
+# 推 vX.Y.Z tag → 校验 CHANGELOG.md 有这一节 → 测试 → 构建 linux amd64 / arm64 二进制（内嵌前端，写入版本号）
+# → checksums.txt → GitHub Release（说明取 CHANGELOG.md 对应一节）。已部署的实例据此检查更新、在线升级。
+name: release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: changelog
+        run: make notes VERSION="$GITHUB_REF_NAME"
+      - name: test
+        run: |
+          cd web && npm ci && npm run test && npm run build && cd ..
+          go test -race ./...
+      - name: build
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            make gobuild GOARCH=$arch VERSION="$GITHUB_REF_NAME"
+            cp bin/restockd-linux-$arch dist/
+          done
+          ./dist/restockd-linux-amd64 version | grep -qx "restockd $GITHUB_REF_NAME"
+          cd dist && sha256sum restockd-linux-* > checksums.txt && cat checksums.txt
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/restockd-linux-* dist/checksums.txt \
+            --title "restockd $GITHUB_REF_NAME" --notes-file NOTES.md

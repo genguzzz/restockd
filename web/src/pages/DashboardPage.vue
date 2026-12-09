@@ -2,12 +2,13 @@
 // 概览页：统计卡片、最近事件（实时追加）、站点轮询状态与立即轮询
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { NBadge, NButton, NCard, NEllipsis, NGi, NGrid, NSpin, NStatistic, NTag, NText, useMessage, useThemeVars } from 'naive-ui'
+import { NAlert, NBadge, NButton, NCard, NEllipsis, NGi, NGrid, NSpin, NStatistic, NTag, NText, useMessage, useThemeVars } from 'naive-ui'
 import { eventsApi, sitesApi, statsApi } from '@/api'
 import type { AppEvent, Site, Stats } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
+import { useUpdate } from '@/composables/useUpdate'
 import { hasTime } from '@/utils/format'
 import { upsertById } from '@/utils/list'
 import EventFeed from '@/components/EventFeed.vue'
@@ -19,6 +20,7 @@ const STATS_DEBOUNCE_MS = 1000
 const MAX_EVENTS = 100
 
 const message = useMessage()
+const { state: updateState, latest: updateLatest, showBanner, dismiss: dismissUpdate, open: openUpdate } = useUpdate()
 const themeVars = useThemeVars()
 const act = useAction()
 const { isBusy, track } = useBusy()
@@ -100,6 +102,14 @@ onBeforeUnmount(() => {
   <div class="page">
     <page-header title="概览" subtitle="补货监控与自动锁单运行状态" />
 
+    <n-alert v-if="showBanner && updateLatest" type="success" :bordered="false" class="update-banner" :title="`restockd ${updateLatest.tag} 已发布`">
+      当前 {{ updateState?.current }}<template v-if="(updateState?.releases.length ?? 0) > 1">，落后 {{ updateState?.releases.length }} 个版本</template>。看看更新了什么，选择是否升级。
+      <div class="update-actions">
+        <n-button size="small" type="primary" @click="openUpdate">查看更新内容</n-button>
+        <n-button size="small" quaternary @click="dismissUpdate(updateLatest.tag)">忽略这个版本</n-button>
+      </div>
+    </n-alert>
+
     <n-grid responsive="screen" cols="2 s:4 l:7" :x-gap="12" :y-gap="12" class="stats">
       <n-gi v-for="card in statCards" :key="card.key">
         <component :is="card.to ? RouterLink : 'div'" :to="card.to" class="stat-link">
@@ -165,6 +175,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.update-banner {
+  margin-bottom: 14px;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 .stats {
   margin-bottom: 16px;
 }

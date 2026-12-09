@@ -18,6 +18,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/usvps24"
 	_ "github.com/genguzzz/restockd/internal/provider/whmcs"
 	"github.com/genguzzz/restockd/internal/store"
+	"github.com/genguzzz/restockd/internal/updater"
 )
 
 type testServer struct {
@@ -108,7 +109,7 @@ func TestAuthRequired(t *testing.T) {
 	}
 	server.cookie = nil
 	server.login()
-	if resp, body, _ := server.do(http.MethodGet, "/api/me", ""); resp.StatusCode != http.StatusOK || body["version"] != Version {
+	if resp, body, _ := server.do(http.MethodGet, "/api/me", ""); resp.StatusCode != http.StatusOK || body["version"] != updater.Version {
 		t.Fatalf("me failed: %d %v", resp.StatusCode, body)
 	}
 }
@@ -385,5 +386,17 @@ func TestQueryStockWindows(t *testing.T) {
 	}
 	if resp, _, _ := server.do(http.MethodGet, "/api/stock-windows?since=abc", ""); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("bad since: %d", resp.StatusCode)
+	}
+}
+
+func TestUpdateEndpoints(t *testing.T) {
+	server := newTestServer(t)
+	server.login()
+	_, body, _ := server.do(http.MethodGet, "/api/update", "")
+	if body["current"] != updater.Version || body["mode"] != updater.ModeDev || body["can_apply"] != false {
+		t.Fatalf("update state: %v", body)
+	}
+	if resp, _, _ := server.do(http.MethodPost, "/api/update/apply", `{"tag":"v9.9.9"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("apply without upgrader: %d", resp.StatusCode)
 	}
 }
