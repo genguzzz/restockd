@@ -27,8 +27,27 @@ var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|
 // twoFactorPattern 登录后要求二次验证（暂不支持自动完成）。
 var twoFactorPattern = regexp.MustCompile(`(?i)two[- ]factor|2fa|二次验证|二次驗證|双重验证|雙重驗證|两步验证|兩步驟驗證|兩步驗證`)
 
+// errCaptchaRejected 站点拒收了求解得到的验证码 token。
+var errCaptchaRejected = errors.New("login captcha not accepted")
+
+// captchaLoginAttempts 验证码被拒时整个登录流程（重新取页、重新求解）最多做几次：有的站点只接受约 1 秒内提交的 token，
+// 偶尔会落在窗口外（sixtynet 实测单次约 75% 通过）。
+const captchaLoginAttempts = 3
+
 // Login 实现 provider.Authenticator：提交 WHMCS 登录表单，验证码交给 Solver，成功后以 CheckSession 确认。
 func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
+	var lastErr error
+	for range captchaLoginAttempts {
+		info, err := p.loginOnce(ctx, env, creds)
+		if !errors.Is(err, errCaptchaRejected) {
+			return info, err
+		}
+		lastErr = err
+	}
+	return provider.SessionInfo{}, fmt.Errorf("%w (%d attempts)", lastErr, captchaLoginAttempts)
+}
+
+func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
 	form, loginPage, err := p.findLoginForm(ctx, env)
 	if err != nil {
 		return provider.SessionInfo{}, err
@@ -72,7 +91,7 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		}
 		if captchaMessagePattern.MatchString(message) {
 			// 验证码没通过不代表密码错：不能按 ErrLoginFailed 处理（那会标记凭据被拒、停掉自动登录）。
-			return provider.SessionInfo{}, fmt.Errorf("login captcha not accepted (solved by %s): %s", cmp.Or(solvedBy, "none"), message)
+			return provider.SessionInfo{}, fmt.Errorf("%w (solved by %s): %s", errCaptchaRejected, cmp.Or(solvedBy, "none"), message)
 		}
 		return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}

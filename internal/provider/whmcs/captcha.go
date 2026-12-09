@@ -33,9 +33,11 @@ type pageCaptcha struct {
 	siteKey   string
 	imageURL  string
 	invisible bool
-	action    string
-	field     string
-	extra     url.Values
+	// submit 页面自己的提交按钮（选择器），仅 WHMCS 自带的隐形 reCAPTCHA 有：登录时交给求解服务真实点击。
+	submit string
+	action string
+	field  string
+	extra  url.Values
 }
 
 // captchaAddonConfig JS 注入式验证码插件的配置（如 WHMCS 的 megabre_turnstile：window.novixCaptcha = {...}），
@@ -105,7 +107,11 @@ func nativeCaptcha(doc *goquery.Document, body []byte) (pageCaptcha, bool) {
 	if config.APIObject == "hcaptcha" {
 		kind = solver.KindHCaptcha
 	}
-	return pageCaptcha{kind: kind, siteKey: config.SiteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}, true
+	captcha := pageCaptcha{kind: kind, siteKey: config.SiteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}
+	if id := doc.Find(".btn-recaptcha").First().AttrOr("id", ""); captcha.invisible && id != "" {
+		captcha.submit = "#" + id
+	}
+	return captcha, true
 }
 
 // detectAddonCaptcha 只看 JS 注入的插件配置（全站页面都带，商品页也能读到）。configured 表示页面有插件配置；
@@ -175,7 +181,12 @@ func solveCaptcha(ctx context.Context, env provider.Env, page *page, values url.
 		values.Set(captcha.field, code)
 		return solution.SolvedBy, nil
 	}
-	solution, err := pre.Solve(ctx, env, captcha.challenge(pageURL, purpose))
+	challenge := captcha.challenge(pageURL, purpose)
+	if context == captchaLogin {
+		// 登录页是公开的，求解服务能打开同一页面真实点击；结算页依赖购物车会话，只能用拦截页求解。
+		challenge.Click = captcha.submit
+	}
+	solution, err := pre.Solve(ctx, env, challenge)
 	if err != nil {
 		return "", err
 	}

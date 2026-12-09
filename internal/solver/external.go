@@ -51,6 +51,9 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	if challenge.Invisible {
 		payload["invisible"] = true
 	}
+	if challenge.Click != "" {
+		payload["click"] = challenge.Click
+	}
 	if challenge.Proxy != "" {
 		payload["proxy"] = challenge.Proxy
 	}

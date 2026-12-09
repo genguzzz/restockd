@@ -190,3 +190,38 @@ func TestCheckSessionFallsBackToClientArea(t *testing.T) {
 		t.Fatalf("client area showing a login form means expired, got %v", err)
 	}
 }
+
+// SixtyNet 登录：求解服务要真实点击页面自己的 #login（只认这种 token）；token 被拒时整个登录重试，最多 captchaLoginAttempts 次。
+func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
+	page, err := os.ReadFile("../../../testdata/whmcs/sixtynet_login.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posts int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+			if r.FormValue("g-recaptcha-response") != "tok" {
+				t.Errorf("token not submitted: %v", r.Form)
+			}
+			body := strings.Replace(string(page), `<form class="login-form"`, `<div class="alert alert-danger">Captcha verification failed. Contact support for more information.</div><form class="login-form"`, 1)
+			fmt.Fprint(w, body)
+			return
+		}
+		w.Write(page)
+	}))
+	defer server.Close()
+	p, env := newLoginEnv(t, server)
+	record := &recordingSolver{token: "tok"}
+	env.Solver = record
+	_, err = p.Login(context.Background(), env, domain.Credentials{Username: "me@example.com", Password: "right"})
+	if !errors.Is(err, errCaptchaRejected) || errors.Is(err, provider.ErrLoginFailed) {
+		t.Fatalf("want captcha rejection, got %v", err)
+	}
+	if posts != captchaLoginAttempts || record.calls != captchaLoginAttempts {
+		t.Fatalf("want %d attempts, got %d posts / %d solves", captchaLoginAttempts, posts, record.calls)
+	}
+	if got := record.challenge; got.Click != "#login" || !got.Invisible {
+		t.Fatalf("login challenge must ask for a real click on #login: %+v", got)
+	}
+}
