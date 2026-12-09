@@ -264,7 +264,7 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
   "bark": {"enabled": true, "device_urls": "******", "group": "restockd", "sound": "", "icon": ""},
   "solver": {"flaresolverr_url": "http://127.0.0.1:8191", "external_url": "", "external_token": "******", "manual_timeout_sec": 300},
   "polling": {"idle_interval_sec": 3600, "viewer_interval_sec": 300},
-  "egress": {"proxies": [{"id": "dmit", "name": "dmit LA", "url": "socks5://127.0.0.1:10820", "enabled": true}], "default": ["dmit", "direct"]},
+  "egress": {"proxies": [{"id": "la", "name": "LA proxy", "url": "socks5://127.0.0.1:1080", "enabled": true}], "default": ["la", "direct"]},
   "notify_events": ["restock", "order", "challenge", "account"]
 }
 ```

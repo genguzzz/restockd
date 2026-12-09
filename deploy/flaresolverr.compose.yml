@@ -1,4 +1,4 @@
-# Cloudflare 保护站点（如 novixlink）需要：docker compose -f flaresolverr.compose.yml up -d
+# Cloudflare 整站质询需要：docker compose -f deploy/flaresolverr.compose.yml up -d
 services:
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:latest

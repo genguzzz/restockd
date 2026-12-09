@@ -6,7 +6,7 @@
 - 关注规则：指定周期 / 配置 / 系统 / 优惠码 / 支付方式 / 价格上限 / 锁单次数
 - 自动锁单：有货即用托管账号下单，生成**未支付**账单（不会自动付款），Telegram / 邮件 / Bark（iOS 推送）通知付款链接
 - 账号托管：账号密码自动登录（会话失效自动重登，验证码走 Solver 链），或粘贴 Cookie（请求头 / Cookie-Editor JSON / cookies.txt）；会话滚动刷新自动回写，失效提醒
-- 验证码：Turnstile / reCAPTCHA / hCaptcha 走 Solver 链（外部 HTTP 求解服务 → 人工收件箱，界面粘贴 token / Cookie）；Cloudflare 质询由出口层经同一出口的 FlareSolverr 处理
+- 验证码：Turnstile / reCAPTCHA / hCaptcha / 图片验证码走 Solver 链（外部 HTTP 求解服务 → 人工收件箱，界面粘贴 token / Cookie）；Cloudflare 质询由出口层经同一出口的 FlareSolverr 处理，见[验证码求解](#验证码求解)
 - 实时：SSE 推送事件、站点状态、订单、待处理验证
 
 ## 架构
@@ -69,15 +69,36 @@ install -D -m 755 restockd-linux-amd64 /opt/restockd/restockd
 install -D -m 600 restockd.env.example /etc/restockd/restockd.env   # 修改密码
 install -m 644 restockd.service /etc/systemd/system/restockd.service
 systemctl daemon-reload && systemctl enable --now restockd
-docker compose -f flaresolverr.compose.yml up -d                   # Cloudflare 站点需要
 ```
 
 默认只监听 `127.0.0.1:8080`，通过 SSH 隧道访问：`ssh -L 8080:127.0.0.1:8080 -p <port> <user>@<host>`。
 
+## 验证码求解
+
+restockd 本身不带打码实现，自动登录 / 锁单遇到的验证码按下面两类处理。都不配也能用：验证码会进人工收件箱并推送通知，在界面粘贴 token 或 Cookie。
+
+| 场景 | 服务 | 设置 → 验证码求解 |
+| --- | --- | --- |
+| Cloudflare 整站质询（5 秒盾，拿 `cf_clearance`） | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr)：`docker compose -f deploy/flaresolverr.compose.yml up -d` | `FlareSolverr URL` = `http://127.0.0.1:8191`（默认值） |
+| 页面里的 Turnstile / reCAPTCHA v2 / 图片验证码（登录、结算） | [turnstile-solver](https://github.com/genguzzz/turnstile-solver)：按它的 README 部署，监听 `127.0.0.1:8192` | `外部求解服务 URL` = `http://127.0.0.1:8192/solve`，`Token` = 它的 `SOLVER_TOKEN` |
+
+站点走代理出口时，两者都经同一代理访问，token / Cookie 与下单请求同 IP。
+
+外部求解服务也可以换成自己的实现（打码平台转换层等），协议：
+
+```
+POST <external_url>   Authorization: Bearer <token>
+{"kind":"turnstile"|"recaptcha_v2"|"image", "site_key":"...", "page_url":"...", "action":"...",
+ "invisible":true, "click":"#login", "proxy":"socks5://host:port", "image":"<base64>"}   // 按需出现
+→ {"token":"...", "user_agent":"...", "cookies":"a=1; b=2"}   失败 → {"error":"..."}
+```
+
+`image` 的 `token` 是识别出的字符；`click` 表示站点只认真实点击该按钮生成的 token（见 turnstile-solver 的点击模式）。
+
 ## 注意
 
 - `cf_clearance` 绑定 UA 与出口 IP：在本机浏览器复制的 Cookie 放到服务器上通常无效，Cloudflare 站点请用 FlareSolverr。
-- Turnstile / reCAPTCHA 的 token 只能在目标站点页面生成；未配置外部求解服务时会进入人工收件箱并推送通知，需在过期前处理。
+- Turnstile / reCAPTCHA 的 token 绑定目标站点域名且几分钟内过期；人工收件箱里的挑战需在过期前处理。
 - 自动下单可能违反部分商家条款，请自行评估；本程序只生成未支付账单，不会付款。
 
 ## License
