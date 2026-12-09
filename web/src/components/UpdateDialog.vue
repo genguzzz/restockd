@@ -134,7 +134,7 @@ const copy = async (text: string) => {
 
     <template #footer>
       <div v-if="state" class="footer">
-        <template v-if="state.mode === 'systemd'">
+        <template v-if="state.mode === 'systemd' || state.mode === 'supervisor'">
           <n-text depth="3" class="small">升级会重启服务，期间约十几秒无法访问；进行中的锁单可能被中断。</n-text>
           <n-popconfirm v-if="latest" :disabled="!state.can_apply || busy" @positive-click="doApply(latest.tag)">
             <template #trigger>

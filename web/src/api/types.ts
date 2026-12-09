@@ -484,8 +484,8 @@ export interface UpdateInfo {
   error?: string
 }
 
-/** systemd：可一键升级；no_helper：需先安装升级器；container：拉新镜像；dev：本地运行 */
-export type UpgradeMode = 'systemd' | 'no_helper' | 'container' | 'dev'
+/** systemd / supervisor（Docker 镜像）：可一键升级；no_helper：需先安装升级器；container：拉新镜像；dev：本地运行 */
+export type UpgradeMode = 'systemd' | 'supervisor' | 'no_helper' | 'container' | 'dev'
 
 export interface UpgradeRequest {
   tag: string

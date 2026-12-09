@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,6 +41,8 @@ func main() {
 			os.Exit(runUpgradeHelper(os.Args[2:]))
 		case "install-upgrader":
 			os.Exit(runInstallUpgrader(os.Args[2:]))
+		case "supervise":
+			os.Exit(runSupervise(os.Args[2:]))
 		}
 	}
 	listen := flag.String("listen", envOr("RESTOCKD_LISTEN", "127.0.0.1:8080"), "HTTP 监听地址")
@@ -165,6 +168,28 @@ func runUpgradeHelper(args []string) int {
 	return 0
 }
 
+// runSupervise 容器入口：托管服务进程并负责在线升级，args 原样传给服务。
+func runSupervise(args []string) int {
+	dataDir := envOr("RESTOCKD_DATA", "./data")
+	for i, arg := range args {
+		if (arg == "-data" || arg == "--data") && i+1 < len(args) {
+			dataDir = args[i+1]
+		} else if value, ok := strings.CutPrefix(strings.TrimLeft(arg, "-"), "data="); ok && strings.HasPrefix(arg, "-") {
+			dataDir = value
+		}
+	}
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "supervise:", err)
+		return 1
+	}
+	s := &updater.Supervisor{Self: self, DataDir: dataDir, Args: args, Current: updater.Version}
+	return s.Run(context.Background())
+}
+
 func runInstallUpgrader(args []string) int {
 	flags := flag.NewFlagSet("install-upgrader", flag.ExitOnError)
 	dataDir := flags.String("data", "/var/lib/restockd", "数据目录")
@@ -187,6 +212,6 @@ func runInstallUpgrader(args []string) int {
 		fmt.Fprintln(os.Stderr, "install-upgrader:", err)
 		return 1
 	}
-	fmt.Println("已安装 restockd-upgrade.path / restockd-upgrade.service（以服务用户运行，不用 root），可在界面「设置 → 版本与更新」里在线升级。")
+	fmt.Println("已安装 restockd-upgrade.path / restockd-upgrade.service（以服务用户运行，不用 root），有新版本时可在界面里一键升级。")
 	return 0
 }

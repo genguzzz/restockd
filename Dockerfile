@@ -22,9 +22,10 @@ RUN apk add --no-cache ca-certificates tzdata \
  && install -d -o restockd -g restockd -m 700 /data
 COPY --from=build /out/restockd /usr/local/bin/restockd
 USER restockd
-# RESTOCKD_CONTAINER：界面不提供在线升级，改为提示拉取新镜像
+# supervise 托管服务进程：界面里一键升级时下载新版本到 /data/upgrade/bin 并重启服务，失败自动回滚；
+# 拉了更新的镜像则用镜像自带的版本。不需要 docker.sock 或 root。
 ENV RESTOCKD_LISTEN=0.0.0.0:8080 RESTOCKD_DATA=/data RESTOCKD_CONTAINER=1
 VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO /dev/null http://127.0.0.1:8080/ || exit 1
-ENTRYPOINT ["restockd"]
+ENTRYPOINT ["restockd", "supervise"]

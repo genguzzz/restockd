@@ -5,6 +5,16 @@
 
 ## Unreleased
 
+## v0.2.2 - 2026-12-09
+
+### 新功能
+- Docker 部署也能在界面里一键升级：镜像入口改为 `restockd supervise`，新版本下载到数据卷并校验，
+  重启服务进程，新版本没起来自动换回。不需要挂 `docker.sock`，不需要 root。
+  之后 `docker compose pull` 拉到更新的镜像时，自动改用镜像自带的版本。
+
+### 修复
+- 以前由 root 升级留下的 `restockd.prev` 会让非 root 升级器备份失败；现在会直接替换，`install-upgrader` 也会改好属主。
+
 ## v0.2.1 - 2026-12-09
 
 ### 改进

@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -74,8 +75,8 @@ func InstallUpgrader(exe, dataDir, service, unitDir string, systemctl func(args 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	for _, path := range []string{dir, filepath.Dir(exe), exe} {
-		if err := os.Chown(path, uid, gid); err != nil {
+	for _, path := range []string{dir, filepath.Dir(exe), exe, exe + ".prev", exe + ".new"} {
+		if err := os.Chown(path, uid, gid); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

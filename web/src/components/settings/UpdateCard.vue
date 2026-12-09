@@ -9,6 +9,7 @@ const message = useMessage()
 const { state, latest, checking, busy, check, open } = useUpdate()
 const modeText: Record<string, string> = {
   systemd: '支持在线升级',
+  supervisor: '支持在线升级（Docker）',
   no_helper: '未安装升级器',
   container: 'Docker 部署',
   dev: '本地运行',
@@ -27,7 +28,7 @@ const doCheck = async () => {
 <template>
   <n-card title="版本与更新" size="small">
     <template #header-extra>
-      <n-tag v-if="state" size="small" :bordered="false" :type="state.mode === 'systemd' ? 'success' : 'default'">{{ modeText[state.mode] ?? state.mode }}</n-tag>
+      <n-tag v-if="state" size="small" :bordered="false" :type="state.mode === 'systemd' || state.mode === 'supervisor' ? 'success' : 'default'">{{ modeText[state.mode] ?? state.mode }}</n-tag>
     </template>
     <div class="row">
       <div>

@@ -75,7 +75,10 @@ docker compose up -d
   之后以界面「设置 → 验证码求解」里保存的值为准。
 - 数据在命名卷 `restockd_restockd-data`（SQLite），备份：`docker compose cp restockd:/data ./backup`。
 - 代理出口跑在宿主机上时，在设置里写 `socks5://host.docker.internal:<端口>`，并让代理监听 docker 网桥地址（不只 127.0.0.1）。
-- 升级：`docker compose pull && docker compose up -d`。固定版本把 `:latest` 换成 `:<版本>` 或 `:sha-<提交>`。
+- 升级：界面「设置 → 版本与更新」或概览页的更新提示里一键升级。容器入口是 `restockd supervise`，它托管服务进程，把新版本下载到数据卷
+  （`/data/upgrade/bin`，按 `checksums.txt` 校验），重启服务进程并等它就绪，失败自动换回；全程是容器里的普通用户，
+  不需要挂 `docker.sock`。也可以照旧 `docker compose pull && docker compose up -d`：镜像自带的版本更新时优先用镜像的。
+  固定版本把 `:latest` 换成 `:<版本>` 或 `:sha-<提交>`。
 
 ## 部署（systemd，单二进制）
 

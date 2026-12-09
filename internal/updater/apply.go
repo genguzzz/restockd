@@ -35,10 +35,11 @@ const (
 
 // Mode 当前部署能否在线升级。
 const (
-	ModeSystemd   = "systemd"   // 已安装 restockd-upgrade.path，可一键升级
-	ModeNoHelper  = "no_helper" // systemd 部署但没装升级器：提示安装命令
-	ModeContainer = "container" // Docker：拉新镜像重建容器
-	ModeDev       = "dev"       // 其它（本地开发等）：只提示有新版本
+	ModeSystemd    = "systemd"    // 已安装 restockd-upgrade.path，可一键升级
+	ModeNoHelper   = "no_helper"  // systemd 部署但没装升级器：提示安装命令
+	ModeSupervisor = "supervisor" // Docker 镜像（restockd supervise 托管）：可一键升级，新版本下载到数据卷
+	ModeContainer  = "container"  // 其它容器启动方式：拉新镜像重建容器
+	ModeDev        = "dev"        // 其它（本地开发等）：只提示有新版本
 )
 
 // Dir 数据目录下的升级目录。
@@ -97,6 +98,9 @@ const staleAfter = 15 * time.Minute
 
 // DetectMode 判断部署方式：容器（RESTOCKD_CONTAINER=1）、装了升级器的 systemd、没装的 systemd、其它。
 func DetectMode(unitDir string) string {
+	if os.Getenv(SupervisedEnv) == "1" {
+		return ModeSupervisor
+	}
 	if os.Getenv("RESTOCKD_CONTAINER") == "1" {
 		return ModeContainer
 	}
@@ -146,7 +150,7 @@ func RequestUpgrade(dataDir, tag, from string, now time.Time) error {
 	if !ValidTag(tag) {
 		return fmt.Errorf("invalid release tag %q", tag)
 	}
-	status := ReadStatus(dataDir, ModeSystemd, now)
+	status := ReadStatus(dataDir, ModeSystemd, now) // 只看 pending / running
 	if status.Pending != nil || status.Running != nil {
 		return ErrBusy
 	}
@@ -416,7 +420,11 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
+	// 先删再建：旧文件可能属于别的用户（例如以前 root 升级留下的），目录可写就能替换
+	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
 	if err != nil {
 		return err
 	}

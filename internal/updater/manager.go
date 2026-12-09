@@ -34,7 +34,7 @@ func (m *Manager) State() State {
 	info := m.Checker.Info()
 	mode := m.mode()
 	status := ReadStatus(m.DataDir, mode, time.Now())
-	return State{Info: info, Status: status, CanApply: mode == ModeSystemd && info.Available && status.Pending == nil && status.Running == nil}
+	return State{Info: info, Status: status, CanApply: CanUpgrade(mode) && info.Available && status.Pending == nil && status.Running == nil}
 }
 
 // Check 立即检查。
@@ -42,6 +42,9 @@ func (m *Manager) Check(ctx context.Context) State {
 	m.Checker.Check(ctx)
 	return m.State()
 }
+
+// CanUpgrade 这种部署方式能否在界面里一键升级。
+func CanUpgrade(mode string) bool { return mode == ModeSystemd || mode == ModeSupervisor }
 
 // ErrUnsupported 当前部署不能在线升级。
 type ErrUnsupported struct{ Hint string }
@@ -55,7 +58,7 @@ func (e ErrNotNewer) Error() string { return e.Tag + " is not a newer published 
 
 // Apply 请求升级到 tag（必须是检查到的、比当前新的正式版本）。
 func (m *Manager) Apply(tag string) (State, error) {
-	if mode := m.mode(); mode != ModeSystemd {
+	if mode := m.mode(); !CanUpgrade(mode) {
 		return m.State(), ErrUnsupported{Hint: ReadStatus(m.DataDir, mode, time.Now()).Hint}
 	}
 	known := false
