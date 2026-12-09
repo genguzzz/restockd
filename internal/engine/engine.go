@@ -67,9 +67,10 @@ type Engine struct {
 	// docMu 串行化库中文档的读改写（账号、站点、关注）。
 	docMu   sync.Mutex
 	viewers viewerTracker
-	// orderLocks 每个关注一把（同一关注不并发锁单）；loginLocks 每个账号一把（串行化登录）。
-	orderLocks keyedMutex
-	loginLocks keyedMutex
+	// orderLocks 每个关注一把（同一关注不并发锁单）；accountOrderLocks 每个账号一把（串行化购物车下单 / 算价，避免同账号多关注同时补货时互相清空购物车）；loginLocks 每个账号一把（串行化登录）。
+	orderLocks        keyedMutex
+	accountOrderLocks keyedMutex
+	loginLocks        keyedMutex
 
 	rootCtx context.Context
 	cancel  context.CancelFunc

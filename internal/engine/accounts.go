@@ -139,6 +139,7 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 func (e *Engine) forgetAccount(accountID string) {
 	e.ResetSession(accountID)
 	e.pauseLogin(accountID, time.Time{})
+	e.accountOrderLocks.Delete(accountID)
 	e.loginLocks.Delete(accountID)
 }
 

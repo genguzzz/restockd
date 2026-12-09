@@ -516,7 +516,8 @@ func (p *Provider) probeExtraPID(ctx context.Context, env provider.Env, extra ex
 		product.Stock = domain.Stock{Status: domain.StockIn}
 		return product, nil
 	}
-	if outOfStockText.Match(resp.Body) {
+	// 空号 PID 会重定向回 /cart.php 多商品货架页（含 .cart-products-box[pid]），不可把其它缺货卡片误判为本品缺货。
+	if doc.Find(".cart-products-box[pid]").Length() == 0 && outOfStockText.Match(resp.Body) {
 		zero := 0
 		product.Stock = domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "Out of Stock"}
 		return product, nil

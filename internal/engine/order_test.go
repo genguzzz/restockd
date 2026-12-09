@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -232,5 +233,87 @@ func TestDryRunNeverNotifies(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if titles := orderNotices(capture); len(titles) != 1 || !strings.Contains(titles[0], "锁单失败") {
 		t.Fatalf("only the real order may notify, got %v", titles)
+	}
+}
+
+type serialCartProvider struct {
+	active        atomic.Int32
+	maxConcurrent atomic.Int32
+	placed        atomic.Int32
+}
+
+var serialCartState = &serialCartProvider{}
+
+func init() {
+	provider.Register(provider.Meta{Kind: "serialcart", Name: "serialcart", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+		return serialCartState, nil
+	})
+}
+
+func (s *serialCartProvider) Meta() provider.Meta {
+	meta, _ := provider.Lookup("serialcart")
+	return meta
+}
+
+func (s *serialCartProvider) Catalog(context.Context, provider.Env) (domain.Catalog, error) {
+	return domain.Catalog{Products: []domain.Product{
+		product("183", domain.StockIn, 3690),
+		product("186", domain.StockIn, 4990),
+	}}, nil
+}
+
+func (s *serialCartProvider) Quote(context.Context, provider.Env, domain.OrderSpec) (domain.Quote, error) {
+	return domain.Quote{}, nil
+}
+
+func (s *serialCartProvider) PlaceOrder(_ context.Context, _ provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	cur := s.active.Add(1)
+	for {
+		prev := s.maxConcurrent.Load()
+		if cur <= prev || s.maxConcurrent.CompareAndSwap(prev, cur) {
+			break
+		}
+	}
+	time.Sleep(40 * time.Millisecond)
+	s.active.Add(-1)
+	s.placed.Add(1)
+	return domain.OrderResult{OrderID: spec.ProductID, InvoiceID: "inv-" + spec.ProductID, PayURL: "https://pay/" + spec.ProductID}, nil
+}
+
+func TestSameAccountWatchesSerializeOrders(t *testing.T) {
+	ctx := context.Background()
+	serialCartState.active.Store(0)
+	serialCartState.maxConcurrent.Store(0)
+	serialCartState.placed.Store(0)
+
+	engine, st, _ := newOrderEngine(t)
+	site, err := engine.SaveSite(ctx, domain.Site{ID: "sc1", Kind: "serialcart", Name: "SerialCart", BaseURL: "https://serial.test", Enabled: true, Config: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := engine.SaveAccount(ctx, AccountInput{SiteID: site.ID, Label: "main", Cookies: []*http.Cookie{{Name: "sid", Value: "s1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{"183", "186"} {
+		if _, err := engine.SaveWatch(ctx, domain.Watch{SiteID: site.ID, ProductID: pid, Cycle: domain.CycleMonthly, Qty: 1, AccountID: account.ID, AutoOrder: true, MaxOrders: 1, Notify: true, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := engine.PollNow(ctx, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both watches placed sequentially", func() bool { return serialCartState.placed.Load() == 2 })
+	if got := serialCartState.maxConcurrent.Load(); got != 1 {
+		t.Fatalf("same-account orders overlapped: maxConcurrent=%d, want 1", got)
+	}
+	orders, _ := st.ListOrders(ctx, 10)
+	if len(orders) != 2 {
+		t.Fatalf("want 2 orders, got %d", len(orders))
+	}
+	for _, ord := range orders {
+		if ord.Status != domain.OrderPlaced {
+			t.Fatalf("order %+v want placed", ord)
+		}
 	}
 }

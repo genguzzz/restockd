@@ -131,6 +131,15 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 			return domain.OrderResult{}, err
 		}
 	}
+	// 同一账号的购物车状态在服务端共享：串行化下单，防止多条关注同时补货时互相清空购物车。
+	if order.AccountID != "" {
+		acctLock := e.accountOrderLocks.Get(order.AccountID)
+		acctLock.Lock()
+		defer acctLock.Unlock()
+		if err := ctx.Err(); err != nil {
+			return domain.OrderResult{}, err
+		}
+	}
 	c, err := e.prepare(ctx, site, order.AccountID)
 	if err != nil {
 		return domain.OrderResult{}, fmt.Errorf("prepare: %w", err)
@@ -264,6 +273,12 @@ func (e *Engine) QuoteWatch(ctx context.Context, watchID string) (domain.Quote, 
 	}
 	if watch.AccountID == "" {
 		return domain.Quote{}, ErrNoAccount
+	}
+	acctLock := e.accountOrderLocks.Get(watch.AccountID)
+	acctLock.Lock()
+	defer acctLock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Quote{}, err
 	}
 	c, err := e.prepare(ctx, site, watch.AccountID)
 	if err != nil {
