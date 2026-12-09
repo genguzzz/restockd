@@ -25,7 +25,27 @@ import (
 const (
 	captchaCheckout = "checkoutCompletion"
 	captchaLogin    = "login"
+	// captchaAttempts 自动求解的验证码被站点拒收时（如 token 落出时效窗口、图片 OCR 认错）最多尝试几次。
+	captchaAttempts = 3
 )
+
+// captchaMessagePattern 登录或结算页的验证码报错（如 WHMCS「Complete the captcha and try again.」「驗證碼驗證失敗」）。
+var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|人机验证|人機驗證`)
+
+// captchaRejection 站点拒收了验证码：只有自动求解（外部服务）才值得重试；没识别出验证码或人工给的 token 重试也没用。
+type captchaRejection struct {
+	base     error
+	solvedBy string
+	message  string
+}
+
+func (e *captchaRejection) Error() string {
+	return fmt.Sprintf("%s (solved by %s): %s", e.base, cmp.Or(e.solvedBy, "none"), e.message)
+}
+
+func (e *captchaRejection) Unwrap() error { return e.base }
+
+func (e *captchaRejection) retryable() bool { return e.solvedBy != "" && e.solvedBy != "manual" }
 
 // pageCaptcha 页面要求的验证码：类型、sitekey、Turnstile action、是否隐形 reCAPTCHA，以及 token 与附加字段的表单名。
 type pageCaptcha struct {
@@ -33,11 +53,17 @@ type pageCaptcha struct {
 	siteKey   string
 	imageURL  string
 	invisible bool
-	// submit 页面自己的提交按钮（选择器），仅 WHMCS 自带的隐形 reCAPTCHA 有：登录时交给求解服务真实点击。
+	// submit 页面自己的提交按钮（选择器），仅隐形 reCAPTCHA 有：登录时交给求解服务真实点击。
 	submit string
 	action string
 	field  string
 	extra  url.Values
+}
+
+// prefetchable 提前求解是否有意义：图片验证码随页面刷新，隐形 reCAPTCHA token 有严格时效窗口（如 sixtynet 约 1 秒），
+// 在加购前十几秒预取只会拿到过期 token。
+func (c pageCaptcha) prefetchable() bool {
+	return c.kind != solver.KindImage && !c.invisible
 }
 
 // captchaAddonConfig JS 注入式验证码插件的配置（如 WHMCS 的 megabre_turnstile：window.novixCaptcha = {...}），
@@ -54,16 +80,43 @@ var windowObjectPattern = regexp.MustCompile(`window\.[A-Za-z_$][\w$]*\s*=\s*\{`
 
 // detectCaptcha 先找插件配置（仅当 context 在其保护范围内），再退回常规 data-sitekey 控件。
 func detectCaptcha(doc *goquery.Document, body []byte, context string) (pageCaptcha, bool) {
+	return detectFormCaptcha(nil, doc, body, context)
+}
+
+// detectFormCaptcha 与 detectCaptcha 相同，但优先在目标表单内定位隐形 reCAPTCHA 的提交按钮，避免命中页首/弹窗的其它按钮。
+func detectFormCaptcha(form *goquery.Selection, doc *goquery.Document, body []byte, context string) (pageCaptcha, bool) {
 	if captcha, configured, ok := detectAddonCaptcha(body, context); configured {
 		return captcha, ok
 	}
 	if kind, siteKey, found := htmlutil.DetectCaptcha(doc); found {
-		return pageCaptcha{kind: kind, siteKey: siteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}, true
+		captcha := pageCaptcha{kind: kind, siteKey: siteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}
+		if captcha.invisible {
+			captcha.submit = submitSelector(form, doc)
+		}
+		return captcha, true
 	}
-	if captcha, ok := nativeCaptcha(doc, body); ok {
+	if captcha, ok := nativeCaptcha(form, doc, body); ok {
 		return captcha, true
 	}
 	return imageCaptcha(doc)
+}
+
+// submitSelector 取目标表单（无则整页）中 WHMCS 隐形 reCAPTCHA 按钮的 CSS 选择器；优先 #id，无 id 且整页唯一时退回类选择器。
+func submitSelector(form *goquery.Selection, doc *goquery.Document) string {
+	var btn *goquery.Selection
+	if form != nil {
+		btn = form.Find(".btn-recaptcha").First()
+	}
+	if btn == nil || btn.Length() == 0 {
+		btn = doc.Find(".btn-recaptcha").First()
+	}
+	if id := btn.AttrOr("id", ""); id != "" {
+		return "#" + id
+	}
+	if doc.Find(".btn-recaptcha-invisible").Length() == 1 {
+		return ".btn-recaptcha-invisible"
+	}
+	return ""
 }
 
 // imageCaptcha WHMCS 内置图片验证码（#inputCaptchaImage / includes/verifyimage.php + input[name="code"]）。
@@ -88,7 +141,7 @@ var nativeRecaptchaPattern = regexp.MustCompile(`var\s+recaptcha\s*=\s*\{`)
 
 // nativeCaptcha WHMCS 自带的（隐形）reCAPTCHA / hCaptcha：页面上没有 data-sitekey 控件，sitekey 在全站配置里；
 // 只有当前页的提交按钮带 btn-recaptcha 时这个表单才要求验证码。
-func nativeCaptcha(doc *goquery.Document, body []byte) (pageCaptcha, bool) {
+func nativeCaptcha(form *goquery.Selection, doc *goquery.Document, body []byte) (pageCaptcha, bool) {
 	if doc.Find(".btn-recaptcha").Length() == 0 {
 		return pageCaptcha{}, false
 	}
@@ -108,8 +161,8 @@ func nativeCaptcha(doc *goquery.Document, body []byte) (pageCaptcha, bool) {
 		kind = solver.KindHCaptcha
 	}
 	captcha := pageCaptcha{kind: kind, siteKey: config.SiteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}
-	if id := doc.Find(".btn-recaptcha").First().AttrOr("id", ""); captcha.invisible && id != "" {
-		captcha.submit = "#" + id
+	if captcha.invisible {
+		captcha.submit = submitSelector(form, doc)
 	}
 	return captcha, true
 }
@@ -155,44 +208,48 @@ func (c pageCaptcha) challenge(pageURL, purpose string) solver.Challenge {
 }
 
 // solveCaptcha 页面带验证码时交给 Solver（有匹配的预取结果则直接用），把 token 与附加字段写入表单，
-// 返回求解者名称（供站点拒绝 token 时定位）；没有验证码直接返回空串。
-func solveCaptcha(ctx context.Context, env provider.Env, page *page, values url.Values, context, pageURL, purpose string, pre *provider.Prefetch) (string, error) {
-	captcha, found := detectCaptcha(page.doc, page.resp.Body, context)
+// 返回求解者名称（供站点拒绝 token 时定位）与是否仅带回 Cookie（如人工粘贴 Cookie 或浏览器直接完成登录）；没有验证码直接返回空串。
+func solveCaptcha(ctx context.Context, env provider.Env, page *page, form *goquery.Selection, values url.Values, context, pageURL, purpose string, pre *provider.Prefetch) (string, bool, error) {
+	captcha, found := detectFormCaptcha(form, page.doc, page.resp.Body, context)
 	if !found {
-		return "", nil
+		return "", false, nil
 	}
 	if captcha.kind == solver.KindImage {
 		imgURL := htmlutil.Resolve(pageURL, captcha.imageURL)
 		resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: imgURL, Header: http.Header{"Accept": {"image/*"}}})
 		if err != nil {
-			return "", fmt.Errorf("image captcha: %w", err)
+			return "", false, fmt.Errorf("image captcha: %w", err)
 		}
 		if resp.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("image captcha: %w", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL})
+			return "", false, fmt.Errorf("image captcha: %w", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL})
 		}
 		solution, err := env.Solve(ctx, solver.Challenge{Kind: solver.KindImage, Image: resp.Body, PageURL: pageURL, Purpose: purpose + " 图片验证码"})
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		code := strings.TrimSpace(solution.Token)
 		if code == "" {
-			return "", errors.New("image captcha: empty answer")
+			return "", false, errors.New("image captcha: empty answer")
 		}
 		values.Set(captcha.field, code)
-		return solution.SolvedBy, nil
+		return solution.SolvedBy, false, nil
 	}
 	challenge := captcha.challenge(pageURL, purpose)
 	if context == captchaLogin {
-		// 登录页是公开的，求解服务能打开同一页面真实点击；结算页依赖购物车会话，只能用拦截页求解。
+		// 登录页是公开的，求解服务能打开同一页面真实点击；结算页依赖购物车会话，待求解服务支持带 Cookie 后才能走点击模式。
 		challenge.Click = captcha.submit
 	}
 	solution, err := pre.Solve(ctx, env, challenge)
 	if err != nil {
-		return "", err
+		return "", false, err
+	}
+	if solution.Token == "" && len(solution.Cookies) > 0 {
+		// env.Solve 已将 Cookie / UA 写回会话，不再把空 token 填进表单。
+		return solution.SolvedBy, true, nil
 	}
 	values.Set(captcha.field, solution.Token)
 	for key := range captcha.extra {
 		values.Set(key, captcha.extra.Get(key))
 	}
-	return solution.SolvedBy, nil
+	return solution.SolvedBy, false, nil
 }

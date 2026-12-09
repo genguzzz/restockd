@@ -37,7 +37,7 @@ type Challenge struct {
 	Action  string `json:"action,omitempty"`
 	// Invisible 隐形 reCAPTCHA v2（无勾选框，提交时 grecaptcha.execute）：打码服务需按 invisible 求解，否则 token 会被站点拒绝。
 	Invisible bool `json:"invisible,omitempty"`
-	// Click 页面自己提交按钮的 CSS 选择器：求解服务打开真实页面、点这个按钮，从被拦下的表单提交里取 token。
+	// Click 页面自己提交按钮的 CSS 选择器：求解服务打开真实页面、点这个按钮，触发页面控件生成 token 后返回。
 	// 有的站点只认自家控件经真实点击生成、并在约 1 秒内提交的 token（sixtynet 登录），拿到后必须立即提交。
 	Click string `json:"click,omitempty"`
 	// Image KindImage 的图片原始字节（JSON 里是 base64，界面据此显示图片）。

@@ -50,6 +50,13 @@ func TestPrefetch(t *testing.T) {
 	if solution, _ := pre2.Solve(ctx, env, other); solution.Token != "login-k" {
 		t.Fatalf("a different action must be solved fresh, got %+v", solution)
 	}
+	invMismatch := want
+	invMismatch.Invisible = true
+	clickMismatch := want
+	clickMismatch.Click = "#login"
+	if pre2.Matches(invMismatch) || pre2.Matches(clickMismatch) {
+		t.Fatal("invisible or click difference must not match a prefetched challenge")
+	}
 
 	failing := &countingSolver{fail: true}
 	env = Env{Solver: failing}

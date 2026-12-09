@@ -160,6 +160,7 @@ type recordingSolver struct {
 	mu        sync.Mutex
 	challenge solver.Challenge
 	token     string
+	cookies   []*http.Cookie
 	solvedBy  string
 	calls     int
 }
@@ -171,7 +172,7 @@ func (s *recordingSolver) Solve(_ context.Context, challenge solver.Challenge) (
 	defer s.mu.Unlock()
 	s.challenge = challenge
 	s.calls++
-	return solver.Solution{Token: s.token, SolvedBy: s.solvedBy}, nil
+	return solver.Solution{Token: s.token, Cookies: s.cookies, SolvedBy: s.solvedBy}, nil
 }
 
 func newOrderEnv(t *testing.T, fake *fakeWHMCS, slv solver.Solver) (*Provider, provider.Env) {
@@ -607,5 +608,90 @@ func TestPlaceOrderResiUXTheme(t *testing.T) {
 	}
 	if imgFetched != 1 || slv.calls != 1 || gotCheckout.Get("code") != "LJEUDN" || gotCheckout.Get("paymentmethod") != "alipay" {
 		t.Fatalf("imgFetched=%d calls=%d checkout=%v", imgFetched, slv.calls, gotCheckout)
+	}
+}
+
+// 隐形 reCAPTCHA（如 SixtyNet 结算页）不得提前预取：加购耗时远超 token 时效窗口；
+// 自动求解的结算验证码被拒时原地重试（不重走加购），人工 token 被拒不重试。
+func TestPlaceOrderInvisibleNoPrefetchAndCaptchaRetry(t *testing.T) {
+	var emptyCalls, checkoutPosts, rejectLeft int
+	checkoutHTML := func(alert string) string {
+		return `<html><head><script>var recaptcha = {"siteKey":"6LINV","apiObject":"grecaptcha"};</script></head><body>
+<a href="/logout.php">Logout</a>` + alert + `
+<form id="frmCheckout" method="post" action="/cart.php?a=checkout">
+<input type="hidden" name="token" value="` + fakeToken + `"/>
+<input type="radio" name="paymentmethod" value="alipay" checked/>
+<input type="checkbox" name="accepttos"/>
+<span id="totalDueToday">$19.99 USD</span>
+<button id="btnCompleteOrder" type="submit" class="btn-recaptcha btn-recaptcha-invisible">Complete Order</button>
+</form></body></html>`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch {
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "view":
+			fmt.Fprint(w, `<html><body><input type="hidden" name="token" value="`+fakeToken+`"/></body></html>`)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "empty" && r.Method == http.MethodPost:
+			emptyCalls++
+			http.Redirect(w, r, "/cart.php?a=view", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add":
+			http.Redirect(w, r, "/cart.php?a=checkout", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "checkout" && r.Method == http.MethodGet:
+			fmt.Fprint(w, checkoutHTML(""))
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "checkout" && r.Method == http.MethodPost:
+			checkoutPosts++
+			if rejectLeft > 0 {
+				rejectLeft--
+				fmt.Fprint(w, checkoutHTML(`<div class="alert alert-danger">驗證碼驗證失敗</div>`))
+				return
+			}
+			http.Redirect(w, r, "/cart.php?a=complete&orderid=777", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "complete":
+			fmt.Fprint(w, `<html><body><p>您的訂單編號是：<span>777</span></p><a href="viewinvoice.php?id=888">Invoice</a></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	site := domain.Site{ID: "sixtynet", Name: "SixtyNet", Kind: Kind, BaseURL: server.URL, Config: map[string]string{"groups": "g", "currency": "USD"}}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := inst.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	slv := &recordingSolver{token: "INV-TOK", solvedBy: "external"}
+	env := provider.Env{Site: site, Client: client, Session: session, Solver: slv}
+
+	// 第一次被拒，第二次通过：原地重试不重走 emptyCart，且不记住隐形验证码作下次预取。
+	rejectLeft = 1
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "1", Cycle: domain.CycleMonthly})
+	if err != nil || result.OrderID != "777" {
+		t.Fatalf("second attempt must succeed: result=%+v err=%v", result, err)
+	}
+	if emptyCalls != 1 || checkoutPosts != 2 || slv.calls != 2 {
+		t.Fatalf("want 1 cart prep and 2 checkout attempts, got empty=%d posts=%d solves=%d", emptyCalls, checkoutPosts, slv.calls)
+	}
+	if _, ok := p.knownCheckoutCaptcha(); ok {
+		t.Fatal("invisible reCAPTCHA must not be remembered for prefetch")
+	}
+
+	// 全部被拒：重试 captchaAttempts 次后返回 ErrOrderRejected。
+	emptyCalls, checkoutPosts, slv.calls = 0, 0, 0
+	rejectLeft = 10
+	_, err = p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "1", Cycle: domain.CycleMonthly})
+	if !errors.Is(err, provider.ErrOrderRejected) || checkoutPosts != captchaAttempts || slv.calls != captchaAttempts {
+		t.Fatalf("want ErrOrderRejected after %d attempts, got posts=%d solves=%d err=%v", captchaAttempts, checkoutPosts, slv.calls, err)
+	}
+
+	// 人工 token 被拒：不重试。
+	checkoutPosts, slv.calls = 0, 0
+	slv.solvedBy = "manual"
+	rejectLeft = 10
+	_, err = p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "1", Cycle: domain.CycleMonthly})
+	if !errors.Is(err, provider.ErrOrderRejected) || checkoutPosts != 1 || slv.calls != 1 {
+		t.Fatalf("manual checkout rejection must not retry: posts=%d solves=%d err=%v", checkoutPosts, slv.calls, err)
 	}
 }

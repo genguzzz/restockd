@@ -17,7 +17,6 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
-	"github.com/genguzzz/restockd/internal/solver"
 )
 
 var (
@@ -192,7 +191,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	purpose := fmt.Sprintf("%s 锁单 pid=%s", env.Site.Name, spec.ProductID)
 	checkoutURL := p.baseURL + "/cart.php?a=checkout"
 	var pre *provider.Prefetch
-	if captcha, ok := p.knownCheckoutCaptcha(); ok && captcha.kind != solver.KindImage && !spec.DryRun {
+	if captcha, ok := p.knownCheckoutCaptcha(); ok && captcha.prefetchable() && !spec.DryRun {
 		// 加购到打开结算页要好几个往返，验证码同时在后台解。
 		pre = env.Prefetch(ctx, captcha.challenge(checkoutURL, purpose))
 		defer pre.Stop()
@@ -213,7 +212,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			return domain.OrderResult{Total: quote.Total}, err
 		}
 		captcha := "none"
-		if found, ok := detectCaptcha(checkout.doc, checkout.resp.Body, captchaCheckout); ok {
+		if found, ok := detectFormCaptcha(form, checkout.doc, checkout.resp.Body, captchaCheckout); ok {
 			captcha = string(found.kind)
 		}
 		message := fmt.Sprintf("dry run: stopped before checkout submit; gateway=%s, captcha=%s; %s", gateway, captcha, timings)
@@ -222,20 +221,48 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		}
 		return domain.OrderResult{Total: quote.Total, Message: message}, nil
 	}
-	form, err := p.checkoutForm(ctx, env, checkout, spec, pre, purpose)
-	if err != nil {
-		return domain.OrderResult{}, err
+	var result domain.OrderResult
+	var submitErr error
+	for attempt := 1; attempt <= captchaAttempts; attempt++ {
+		form, solvedBy, err := p.checkoutForm(ctx, env, checkout, spec, pre, purpose)
+		if err != nil {
+			return domain.OrderResult{}, err
+		}
+		timings.Lap("captcha_wait")
+		if pre != nil {
+			timings.Note("captcha_solve", pre.Elapsed())
+			pre = nil
+		}
+		done, err := p.post(ctx, env, "/cart.php?a=checkout", form)
+		if err != nil {
+			return domain.OrderResult{}, err
+		}
+		timings.Lap("submit")
+		result, submitErr = parseCompletion(done, p.baseURL, quote, solvedBy)
+		var rejected *captchaRejection
+		if !errors.As(submitErr, &rejected) || !rejected.retryable() || ctx.Err() != nil {
+			break
+		}
+		if attempt == captchaAttempts {
+			submitErr = fmt.Errorf("%w (%d attempts)", submitErr, captchaAttempts)
+			break
+		}
+		// 验证码被拒且商品仍在购物车：复用返回的结算页（或重新拉取）现解重试，不重走加购。
+		if checkoutFormNode(done.doc).Length() > 0 {
+			checkout = done
+			continue
+		}
+		reloaded, reloadErr := p.get(ctx, env, "/cart.php?a=checkout")
+		if reloadErr != nil {
+			return domain.OrderResult{}, fmt.Errorf("reload checkout: %w", reloadErr)
+		}
+		if checkoutFormNode(reloaded.doc).Length() == 0 {
+			break
+		}
+		checkout = reloaded
 	}
-	timings.Lap("captcha_wait")
-	timings.Note("captcha_solve", pre.Elapsed())
-	done, err := p.post(ctx, env, "/cart.php?a=checkout", form)
-	if err != nil {
-		return domain.OrderResult{}, err
-	}
-	timings.Lap("submit")
-	result, err := parseCompletion(done, p.baseURL, quote)
 	result.Message = timings.Append(result.Message)
-	return result, err
+	return result, submitErr
 }
 
 // prepareCheckout 清空购物车并把目标商品放入，应用优惠码，返回结算页、报价与优惠码结果（无优惠码为 promoUnknown）。
@@ -263,7 +290,7 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 	if checkout, err = p.acceptTerms(ctx, env, checkout); err != nil {
 		return nil, domain.Quote{}, promoUnknown, err
 	}
-	if captcha, ok := detectCaptcha(checkout.doc, checkout.resp.Body, captchaCheckout); ok && captcha.kind != solver.KindImage {
+	if captcha, ok := detectFormCaptcha(checkoutFormNode(checkout.doc), checkout.doc, checkout.resp.Body, captchaCheckout); ok && captcha.prefetchable() {
 		p.rememberCheckoutCaptcha(captcha)
 	}
 	if checkoutFormNode(checkout.doc).Length() == 0 {
@@ -561,8 +588,8 @@ func checkoutFormNode(doc *goquery.Document) *goquery.Selection {
 	return forms.First()
 }
 
-// checkoutForm 组装结算表单：已登录用户 custtype=existing，选择支付方式，同意条款，处理验证码。
-func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout *page, spec domain.OrderSpec, pre *provider.Prefetch, purpose string) (url.Values, error) {
+// checkoutForm 组装结算表单：已登录用户 custtype=existing，选择支付方式，同意条款，处理验证码，返回表单与求解者名称。
+func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout *page, spec domain.OrderSpec, pre *provider.Prefetch, purpose string) (url.Values, string, error) {
 	form := checkoutFormNode(checkout.doc)
 	values := htmlutil.FormValues(form)
 	values.Set("submit", "true")
@@ -573,13 +600,14 @@ func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout 
 	}
 	gateway, err := pickGateway(form, spec.Gateway)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	values.Set("paymentmethod", gateway)
-	if _, err := solveCaptcha(ctx, env, checkout, values, captchaCheckout, p.baseURL+"/cart.php?a=checkout", purpose, pre); err != nil {
-		return nil, err
+	solvedBy, _, err := solveCaptcha(ctx, env, checkout, form, values, captchaCheckout, p.baseURL+"/cart.php?a=checkout", purpose, pre)
+	if err != nil {
+		return nil, "", err
 	}
-	return values, nil
+	return values, solvedBy, nil
 }
 
 func pickGateway(form *goquery.Selection, preferred string) (string, error) {
@@ -623,7 +651,7 @@ var (
 	orderIDPattern     = regexp.MustCompile(`[?&]orderid=(\d+)|[?&]id=(\d+)`)
 )
 
-func parseCompletion(done *page, baseURL string, quote domain.Quote) (domain.OrderResult, error) {
+func parseCompletion(done *page, baseURL string, quote domain.Quote, solvedBy string) (domain.OrderResult, error) {
 	result := domain.OrderResult{Total: quote.Total}
 	body := string(done.resp.Body)
 	if match := invoicePattern.FindStringSubmatch(done.resp.URL + " " + body); match != nil {
@@ -641,6 +669,9 @@ func parseCompletion(done *page, baseURL string, quote domain.Quote) (domain.Ord
 		if message := errorMessage(done.doc); message != "" {
 			if outOfStockPattern.MatchString(message) {
 				return result, provider.ErrOutOfStock
+			}
+			if captchaMessagePattern.MatchString(message) {
+				return result, &captchaRejection{base: provider.ErrOrderRejected, solvedBy: solvedBy, message: message}
 			}
 			return result, fmt.Errorf("%w: checkout rejected: %s", provider.ErrOrderRejected, message)
 		}

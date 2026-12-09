@@ -32,13 +32,14 @@ func (e Env) Prefetch(ctx context.Context, challenge solver.Challenge) *Prefetch
 	return p
 }
 
-// Matches 预取的验证码能否用于 challenge：类型、sitekey、action 与页面主机（token 绑定 hostname）都相同。
+// Matches 预取的验证码能否用于 challenge：类型、sitekey、action、隐形 / 点击模式与页面主机（token 绑定 hostname）都相同。
 func (p *Prefetch) Matches(challenge solver.Challenge) bool {
 	if p == nil {
 		return false
 	}
 	return p.challenge.Kind == challenge.Kind && p.challenge.SiteKey == challenge.SiteKey &&
-		p.challenge.Action == challenge.Action && host(p.challenge.PageURL) == host(challenge.PageURL)
+		p.challenge.Action == challenge.Action && p.challenge.Invisible == challenge.Invisible &&
+		p.challenge.Click == challenge.Click && host(p.challenge.PageURL) == host(challenge.PageURL)
 }
 
 // Solve 优先使用匹配的预取结果；预取失败或不匹配时现解。

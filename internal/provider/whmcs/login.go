@@ -21,45 +21,24 @@ var _ provider.Authenticator = (*Provider)(nil)
 // loginPaths WHMCS 8（/login 与 rp 路由）与旧版（clientarea.php 内嵌表单）的登录入口，依次尝试。
 var loginPaths = []string{"/login", "/index.php?rp=/login", "/clientarea.php"}
 
-// captchaMessagePattern 登录页的验证码报错（如 WHMCS「Complete the captcha and try again.」）。
-var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|人机验证|人機驗證`)
-
 // twoFactorPattern 登录后要求二次验证（暂不支持自动完成）。
 var twoFactorPattern = regexp.MustCompile(`(?i)two[- ]factor|2fa|二次验证|二次驗證|双重验证|雙重驗證|两步验证|兩步驟驗證|兩步驗證`)
 
-// errCaptchaRejected 站点拒收了验证码 token。
+// errCaptchaRejected 站点拒收了登录验证码 token。
 var errCaptchaRejected = errors.New("login captcha not accepted")
-
-// captchaRejection 带上求解者：只有自动求解（外部服务）才值得整体重试；没识别出验证码或人工给的 token 重试也没用。
-type captchaRejection struct {
-	solvedBy string
-	message  string
-}
-
-func (e *captchaRejection) Error() string {
-	return fmt.Sprintf("%s (solved by %s): %s", errCaptchaRejected, cmp.Or(e.solvedBy, "none"), e.message)
-}
-
-func (e *captchaRejection) Unwrap() error { return errCaptchaRejected }
-
-func (e *captchaRejection) retryable() bool { return e.solvedBy != "" && e.solvedBy != "manual" }
-
-// captchaLoginAttempts 验证码被拒时整个登录流程（重新取页、重新求解）最多做几次：有的站点只接受约 1 秒内提交的 token，
-// 偶尔会落在窗口外（sixtynet 实测单次约 75% 通过）。
-const captchaLoginAttempts = 3
 
 // Login 实现 provider.Authenticator：提交 WHMCS 登录表单，验证码交给 Solver，成功后以 CheckSession 确认。
 func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
 	var lastErr error
-	for range captchaLoginAttempts {
+	for range captchaAttempts {
 		info, err := p.loginOnce(ctx, env, creds)
 		var rejected *captchaRejection
-		if !errors.As(err, &rejected) || !rejected.retryable() {
+		if !errors.As(err, &rejected) || !rejected.retryable() || ctx.Err() != nil {
 			return info, err
 		}
 		lastErr = err
 	}
-	return provider.SessionInfo{}, fmt.Errorf("%w (%d attempts)", lastErr, captchaLoginAttempts)
+	return provider.SessionInfo{}, fmt.Errorf("%w (%d attempts)", lastErr, captchaAttempts)
 }
 
 func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
@@ -89,9 +68,12 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	if captcha, _, ok := detectAddonCaptcha(loginPage.resp.Body, captchaCheckout); ok {
 		p.rememberCheckoutCaptcha(captcha)
 	}
-	solvedBy, err := solveCaptcha(ctx, env, loginPage, values, captchaLogin, formURL, env.Site.Name+" 登录", nil)
+	solvedBy, cookiesOnly, err := solveCaptcha(ctx, env, loginPage, form, values, captchaLogin, formURL, env.Site.Name+" 登录", nil)
 	if err != nil {
 		return provider.SessionInfo{}, err
+	}
+	if cookiesOnly {
+		return p.CheckSession(ctx, env)
 	}
 	action := htmlutil.Resolve(formURL, form.AttrOr("action", formURL))
 	submitted, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodPost, URL: action, Form: values})
@@ -106,7 +88,7 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 		}
 		if captchaMessagePattern.MatchString(message) {
 			// 验证码没通过不代表密码错：不能按 ErrLoginFailed 处理（那会标记凭据被拒、停掉自动登录）。
-			return provider.SessionInfo{}, &captchaRejection{solvedBy: solvedBy, message: message}
+			return provider.SessionInfo{}, &captchaRejection{base: errCaptchaRejected, solvedBy: solvedBy, message: message}
 		}
 		return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}
@@ -125,11 +107,39 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	return info, err
 }
 
+// loginCandidates 按已知站点路由习惯排登录入口：未开短网址或之前已命中过某入口时优先试它，避免每次重试先吃一次 404。
+func (p *Provider) loginCandidates() []string {
+	p.mu.Lock()
+	preferred, routeParam := p.loginPath, p.routeParam
+	p.mu.Unlock()
+	base := loginPaths
+	if routeParam {
+		base = []string{"/index.php?rp=/login", "/login", "/clientarea.php"}
+	}
+	if preferred == "" || preferred == base[0] {
+		return base
+	}
+	out := make([]string, 0, len(base)+1)
+	out = append(out, preferred)
+	for _, path := range base {
+		if path != preferred {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func (p *Provider) rememberLoginPath(path string) {
+	p.mu.Lock()
+	p.loginPath = path
+	p.mu.Unlock()
+}
+
 // findLoginForm 依次打开登录入口，返回第一个带密码框的表单及其所在页面；已登录（有退出链接）时 form 为 nil。
 func (p *Provider) findLoginForm(ctx context.Context, env provider.Env) (*goquery.Selection, *page, error) {
 	var last *page
 	var lastErr error
-	for _, path := range loginPaths {
+	for _, path := range p.loginCandidates() {
 		loaded, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodGet, URL: p.baseURL + path})
 		if err != nil {
 			lastErr = err
@@ -137,6 +147,7 @@ func (p *Provider) findLoginForm(ctx context.Context, env provider.Env) (*goquer
 		}
 		last, lastErr = loaded, nil
 		if form := passwordForm(loaded.doc); form != nil {
+			p.rememberLoginPath(path)
 			return form, loaded, nil
 		}
 		if loaded.doc.Find(`a[href*="logout"]`).Length() > 0 {

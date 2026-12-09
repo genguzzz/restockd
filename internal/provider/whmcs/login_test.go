@@ -191,14 +191,20 @@ func TestCheckSessionFallsBackToClientArea(t *testing.T) {
 	}
 }
 
-// SixtyNet 登录：求解服务要真实点击页面自己的 #login（只认这种 token）；token 被拒时整个登录重试，最多 captchaLoginAttempts 次。
+// SixtyNet 登录：求解服务要真实点击页面自己的 #login（只认这种 token）；token 被拒时整个登录重试，最多 captchaAttempts 次。
 func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
 	page, err := os.ReadFile("../../../testdata/whmcs/sixtynet_login.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var posts int
+	var short404s int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			short404s++
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method == http.MethodPost {
 			posts++
 			if r.FormValue("g-recaptcha-response") != "tok" {
@@ -218,8 +224,11 @@ func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
 	if !errors.Is(err, errCaptchaRejected) || errors.Is(err, provider.ErrLoginFailed) {
 		t.Fatalf("want captcha rejection, got %v", err)
 	}
-	if posts != captchaLoginAttempts || record.calls != captchaLoginAttempts {
-		t.Fatalf("want %d attempts, got %d posts / %d solves", captchaLoginAttempts, posts, record.calls)
+	if posts != captchaAttempts || record.calls != captchaAttempts {
+		t.Fatalf("want %d attempts, got %d posts / %d solves", captchaAttempts, posts, record.calls)
+	}
+	if short404s != 1 {
+		t.Fatalf("working login path must be remembered after first 404, got %d /login 404s", short404s)
 	}
 	if got := record.challenge; got.Click != "#login" || !got.Invisible {
 		t.Fatalf("login challenge must ask for a real click on #login: %+v", got)
@@ -229,5 +238,40 @@ func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
 	record.solvedBy = "manual"
 	if _, err = p.Login(context.Background(), env, domain.Credentials{Username: "me@example.com", Password: "right"}); !errors.Is(err, errCaptchaRejected) || posts != 1 {
 		t.Fatalf("manual token rejection must not retry: %d posts, %v", posts, err)
+	}
+	if short404s != 1 {
+		t.Fatalf("subsequent login must reuse remembered loginPath, got %d /login 404s", short404s)
+	}
+}
+
+// 求解服务或人工直接带回已登录 Cookie（无 token）时，跳过表单提交直接校会话。
+func TestLoginCookieOnlySolutionSkipsFormPost(t *testing.T) {
+	var posts int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+		}
+		switch {
+		case r.URL.Path == "/login":
+			fmt.Fprint(w, `<html><head><script>var recaptcha = {"siteKey":"6LKEY","apiObject":"grecaptcha"};</script></head><body><form method="post" action="/login"><input name="username"/><input type="password" name="password"/><button id="login" class="btn-recaptcha btn-recaptcha-invisible"></button></form></body></html>`)
+		case r.URL.Path == "/store/srv", r.URL.Path == "/clientarea.php":
+			if c, err := r.Cookie("WHMCSsession"); err == nil && c.Value == "from-solver" {
+				fmt.Fprint(w, `<html><body><a href="/logout.php">Logout</a><span class="client-name">SolverUser</span></body></html>`)
+				return
+			}
+			http.Redirect(w, r, "/login", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	p, env := newLoginEnv(t, server)
+	env.Solver = &recordingSolver{cookies: []*http.Cookie{{Name: "WHMCSsession", Value: "from-solver"}}, solvedBy: "external"}
+	info, err := p.Login(context.Background(), env, domain.Credentials{Username: "me@example.com", Password: "right"})
+	if err != nil {
+		t.Fatalf("cookie-only solution must succeed: %v", err)
+	}
+	if posts != 0 || info.Identity != "SolverUser" {
+		t.Fatalf("want 0 posts and SolverUser, got posts=%d info=%+v", posts, info)
 	}
 }

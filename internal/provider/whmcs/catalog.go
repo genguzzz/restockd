@@ -66,6 +66,8 @@ type Provider struct {
 	checkoutCaptcha *pageCaptcha
 	// routeParam 站点未开 WHMCS 短网址（/store/... 404），改用 index.php?rp=/store/...。
 	routeParam bool
+	// loginPath 最近一次找到登录表单的路径，避免未开短网址的站点每次登录与重试都先吃一次 /login 404。
+	loginPath string
 }
 
 // New 构造实例。

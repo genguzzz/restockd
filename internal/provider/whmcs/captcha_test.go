@@ -45,3 +45,23 @@ func TestDetectCaptchaImage(t *testing.T) {
 		t.Fatalf("image captcha not detected: %+v ok=%v", captcha, ok)
 	}
 }
+
+func TestDetectFormCaptchaScopesSubmitAndPrefetchable(t *testing.T) {
+	// 页首弹窗也有 .btn-recaptcha 时，目标表单必须取自己的提交按钮；且隐形 reCAPTCHA 不得预取。
+	body := `<html><head><script>var recaptcha = {"siteKey":"6LKEY","apiObject":"grecaptcha"};</script></head><body>
+<form id="modalLogin"><button id="modalSubmit" class="btn-recaptcha btn-recaptcha-invisible"></button></form>
+<form id="mainLogin"><button id="login" class="btn-recaptcha btn-recaptcha-invisible"></button></form>
+</body></html>`
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(body))
+	captcha, ok := detectFormCaptcha(doc.Find("#mainLogin"), doc, []byte(body), captchaLogin)
+	if !ok || captcha.submit != "#login" || !captcha.invisible || captcha.prefetchable() {
+		t.Fatalf("unexpected form captcha: %+v ok=%v", captcha, ok)
+	}
+	// 带 data-sitekey 的隐形按钮也要识别出 submit 选择器。
+	widget := `<form id="mainLogin"><button id="btnGo" class="g-recaptcha btn-recaptcha btn-recaptcha-invisible" data-sitekey="6LKEY" data-size="invisible"></button></form>`
+	wdoc, _ := goquery.NewDocumentFromReader(strings.NewReader(widget))
+	captcha, ok = detectFormCaptcha(wdoc.Find("#mainLogin"), wdoc, []byte(widget), captchaLogin)
+	if !ok || captcha.submit != "#btnGo" || !captcha.invisible || captcha.prefetchable() {
+		t.Fatalf("widget invisible captcha must keep submit selector: %+v ok=%v", captcha, ok)
+	}
+}
