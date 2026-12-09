@@ -226,3 +226,25 @@ export function hourRange(hour: number): string {
   if (hour < 0) return '-'
   return `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`
 }
+
+/** 关键词匹配：按空白拆成多个词，全部命中才算（不区分大小写），如「洛杉矶 att」 */
+export function matchesKeyword(haystack: string, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return true
+  const text = haystack.toLowerCase()
+  return words.every((word) => text.includes(word))
+}
+
+/** 每个商品在范围内的补货次数（不含初始在售）与全部记录数，用于筛选下拉 */
+export function productCounts(windows: StockWindow[], since: number, until: number): Map<string, { restocks: number; total: number }> {
+  const out = new Map<string, { restocks: number; total: number }>()
+  for (const window of windows) {
+    const key = windowKey(window)
+    const entry = out.get(key) ?? { restocks: 0, total: 0 }
+    entry.total++
+    const start = startMs(window)
+    if (!window.baseline && start >= since && start < until) entry.restocks++
+    out.set(key, entry)
+  }
+  return out
+}

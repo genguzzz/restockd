@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 补货统计：按站点 / 关键词 / 时间范围查看历史补货，KPI、补货时段（小时 + 星期×小时热力图）、趋势、
 // 在售时长分布、在售时间轴、商品排行与补货记录；点商品看单品详情。筛选条件同步到地址栏，便于分享与回退。
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
@@ -22,6 +22,7 @@ import {
   NText,
   NTooltip,
   useThemeVars,
+  type SelectOption,
 } from 'naive-ui'
 import { InformationCircleOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
 import { stockApi } from '@/api'
@@ -38,6 +39,8 @@ import {
   DAY,
   DURATION_BUCKETS,
   hourRange,
+  matchesKeyword,
+  productCounts,
   productKey,
   WEEKDAYS,
   windowKey,
@@ -66,20 +69,22 @@ const router = useRouter()
 const act = useAction()
 const vars = useThemeVars()
 const isMobile = useIsMobile()
-const { siteNames, siteOptions } = useSites()
+const { siteNames } = useSites()
 
 // ---- 筛选（与地址栏同步） ----
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? (route.query[key] as string) : '')
 const range = ref<RangeKey>((RANGES.find((item) => item.key === queryText('range'))?.key ?? '30d') as RangeKey)
 const siteIds = ref<string[]>(queryText('site').split(',').filter(Boolean))
+const productKeys = ref<string[]>(queryText('products').split(',').filter(Boolean))
 const keyword = ref(queryText('q'))
 const includeBaseline = ref(queryText('baseline') === '1')
 const selectedKey = ref(queryText('product'))
 
-watch([range, siteIds, keyword, includeBaseline, selectedKey], () => {
+watch([range, siteIds, productKeys, keyword, includeBaseline, selectedKey], () => {
   const query: Record<string, string> = {}
   if (range.value !== '30d') query.range = range.value
   if (siteIds.value.length) query.site = siteIds.value.join(',')
+  if (productKeys.value.length) query.products = productKeys.value.join(',')
   if (keyword.value.trim()) query.q = keyword.value.trim()
   if (includeBaseline.value) query.baseline = '1'
   if (selectedKey.value) query.product = selectedKey.value
@@ -101,7 +106,7 @@ async function load(): Promise<void> {
   const current = ++seq
   const now = Date.now()
   loading.value = true
-  const result = await act(() => stockApi.windows({ site_id: siteIds.value.join(','), since: now - rangeMs.value }))
+  const result = await act(() => stockApi.windows({ since: now - rangeMs.value }))
   if (current !== seq) return
   loading.value = false
   if (!result) return
@@ -111,13 +116,13 @@ async function load(): Promise<void> {
   truncated.value = result.truncated
   infos.value = new Map(result.products.map((product) => [productKey(product.site_id, product.id), product]))
 }
-watch([range, siteIds], () => void load(), { immediate: true })
+// 站点 / 商品 / 关键词都在前端筛选：一次拿全部站点，下拉里才能显示各自的补货次数
+watch(range, () => void load(), { immediate: true })
 
 // 有补货 / 售罄事件时静默刷新（合并 3 秒内的多条）
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 onLive('event', (event) => {
   if (event.type !== 'restock' && event.type !== 'sold_out') return
-  if (siteIds.value.length && !siteIds.value.includes(event.site_id)) return
   if (reloadTimer) clearTimeout(reloadTimer)
   reloadTimer = setTimeout(() => {
     reloadTimer = null
@@ -137,29 +142,106 @@ onBeforeUnmount(() => {
 const productName = (key: string) => infos.value.get(key)?.name || key.slice(key.indexOf('/') + 1)
 const siteName = (siteId: string) => siteNames.value[siteId] ?? siteId
 
-// 关键词匹配商品名 / ID / 地区 / 线路 / 分类 / 站点名
-const filteredWindows = computed(() => {
-  const word = keyword.value.trim().toLowerCase()
-  if (!word) return windows.value
-  const hit = new Map<string, boolean>()
-  return windows.value.filter((window) => {
-    const key = windowKey(window)
-    let matched = hit.get(key)
-    if (matched === undefined) {
-      const info = infos.value.get(key)
-      const haystack = [window.product_id, siteName(window.site_id), info?.name, info?.group, info?.region, info?.line, ...(info?.category ?? [])]
-        .join(' ')
-        .toLowerCase()
-      matched = haystack.includes(word)
-      hit.set(key, matched)
-    }
-    return matched
-  })
+// ---- 站点 / 商品 / 关键词筛选 ----
+const statsUntil = computed(() => Math.max(until.value, now.value))
+const counts = computed(() => productCounts(windows.value, since.value, statsUntil.value))
+const haystackOf = (key: string) => {
+  const info = infos.value.get(key)
+  const siteId = key.slice(0, key.indexOf('/'))
+  return [key.slice(key.indexOf('/') + 1), siteName(siteId), siteId, info?.name, info?.group, info?.region, info?.line, ...(info?.category ?? [])].join(' ')
+}
+const siteSet = computed(() => new Set(siteIds.value))
+const productSet = computed(() => new Set(productKeys.value))
+// 有记录的全部商品（不受关键词影响），按站点筛选
+const candidateKeys = computed(() => [...counts.value.keys()].filter((key) => siteSet.value.size === 0 || siteSet.value.has(key.slice(0, key.indexOf('/')))))
+const matchedKeys = computed(() => {
+  const keys = productSet.value.size ? candidateKeys.value.filter((key) => productSet.value.has(key)) : candidateKeys.value
+  return new Set(keys.filter((key) => matchesKeyword(haystackOf(key), keyword.value)))
 })
+const filteredWindows = computed(() => windows.value.filter((window) => matchedKeys.value.has(windowKey(window))))
+// 换站点时去掉不属于所选站点的商品，避免留下看不到效果的筛选
+watch(siteIds, (ids) => {
+  if (ids.length === 0) return
+  const allowed = new Set(ids)
+  const kept = productKeys.value.filter((key) => allowed.has(key.slice(0, key.indexOf('/'))))
+  if (kept.length !== productKeys.value.length) productKeys.value = kept
+})
+const filtering = computed(() => siteIds.value.length > 0 || productKeys.value.length > 0 || keyword.value.trim() !== '')
+const clearFilters = () => {
+  siteIds.value = []
+  productKeys.value = []
+  keyword.value = ''
+}
+
+// 站点下拉：带补货次数，有记录的在前
+const siteOptions = computed<SelectOption[]>(() => {
+  const totals = new Map<string, { restocks: number; total: number }>()
+  for (const [key, entry] of counts.value) {
+    const siteId = key.slice(0, key.indexOf('/'))
+    const sum = totals.get(siteId) ?? { restocks: 0, total: 0 }
+    sum.restocks += entry.restocks
+    sum.total += entry.total
+    totals.set(siteId, sum)
+  }
+  const ids = new Set([...Object.keys(siteNames.value), ...totals.keys()])
+  return [...ids]
+    .map((id) => ({ id, ...(totals.get(id) ?? { restocks: 0, total: 0 }) }))
+    .sort((a, b) => b.restocks - a.restocks || b.total - a.total || siteName(a.id).localeCompare(siteName(b.id)))
+    .map((item) => ({ value: item.id, label: siteName(item.id), restocks: item.restocks, total: item.total, disabled: item.total === 0 }))
+})
+// 商品下拉：按站点分组，组内按补货次数排序；搜索同样支持多个词
+const productOptions = computed<SelectOption[]>(() => {
+  const groups = new Map<string, SelectOption[]>()
+  for (const key of candidateKeys.value) {
+    const siteId = key.slice(0, key.indexOf('/'))
+    const entry = counts.value.get(key)!
+    const info = infos.value.get(key)
+    const list = groups.get(siteId) ?? []
+    list.push({ value: key, label: productName(key), restocks: entry.restocks, total: entry.total, sub: [info?.region, info?.line].filter(Boolean).join(' · ') })
+    groups.set(siteId, list)
+  }
+  return [...groups.entries()]
+    .sort((a, b) => siteName(a[0]).localeCompare(siteName(b[0])))
+    .map(([siteId, children]) => ({
+      type: 'group',
+      key: siteId,
+      label: siteName(siteId),
+      children: children.sort((a, b) => Number(b.restocks) - Number(a.restocks) || String(a.label).localeCompare(String(b.label))),
+    }))
+})
+const productFilter = (pattern: string, option: SelectOption) =>
+  option.type === 'group' ? false : matchesKeyword(haystackOf(String(option.value)), pattern)
+const countText = (option: SelectOption) => {
+  const restocks = Number(option.restocks ?? 0)
+  const total = Number(option.total ?? 0)
+  if (restocks > 0) return `${restocks} 次`
+  return total > 0 ? '仅初始在售' : '无记录'
+}
+const renderCountLabel = (option: SelectOption) =>
+  option.type === 'group'
+    ? String(option.label)
+    : h('div', { class: 'opt' }, [
+    h('div', { class: 'opt-main' }, [
+      h('span', { class: 'opt-name' }, String(option.label)),
+      option.sub ? h('span', { class: 'opt-sub' }, String(option.sub)) : null,
+    ]),
+    h('span', { class: ['opt-count', Number(option.restocks ?? 0) > 0 ? 'has' : ''] }, countText(option)),
+  ])
+const renderTag = ({ option, handleClose }: { option: SelectOption; handleClose: () => void }) =>
+  h(
+    NTag,
+    { size: 'small', closable: true, title: String(option.label), style: 'max-width: 170px', onClose: (event: MouseEvent) => { event.stopPropagation(); handleClose() } },
+    { default: () => h('span', { class: 'tag-text' }, String(option.label)) },
+  )
 
 const stats = computed<RestockStats>(() =>
-  computeRestockStats(filteredWindows.value, { since: since.value, until: Math.max(until.value, now.value), now: now.value, includeBaseline: includeBaseline.value, products: infos.value }),
+  computeRestockStats(filteredWindows.value, { since: since.value, until: statsUntil.value, now: now.value, includeBaseline: includeBaseline.value, products: infos.value }),
 )
+
+// 有匹配商品但范围内全是「开始监控时已在售」的记录：默认不计入，给出说明与一键切换
+const baselineOnly = computed(() => !includeBaseline.value && stats.value.total === 0 && filteredWindows.value.some((window) => window.baseline))
+const baselineCount = computed(() => filteredWindows.value.filter((window) => window.baseline).length)
+const noMatch = computed(() => windows.value.length > 0 && matchedKeys.value.size === 0)
 
 // ---- KPI ----
 interface Kpi {
@@ -313,8 +395,26 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
           max-tag-count="responsive"
           placeholder="全部站点"
           :options="siteOptions"
+          :render-label="renderCountLabel"
+          :render-tag="renderTag"
         />
-        <n-input v-model:value="keyword" class="keyword" size="small" clearable placeholder="商品名 / 地区 / 线路 / ID">
+        <n-select
+          v-model:value="productKeys"
+          class="product-select"
+          size="small"
+          multiple
+          clearable
+          filterable
+          max-tag-count="responsive"
+          placeholder="全部商品（可搜索多选）"
+          :options="productOptions"
+          :filter="productFilter"
+          :render-label="renderCountLabel"
+          :render-tag="renderTag"
+          :consistent-menu-width="false"
+          :menu-props="{ class: 'restock-product-menu' }"
+        />
+        <n-input v-model:value="keyword" class="keyword" size="small" clearable placeholder="关键词，空格分隔，如 洛杉矶 att">
           <template #prefix><n-icon :component="SearchOutline" /></template>
         </n-input>
         <label class="baseline">
@@ -325,9 +425,17 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
             开始监控时商品已经有货，真实补货时间未知；默认不计入补货次数
           </n-tooltip>
         </label>
+        <n-button v-if="filtering" text size="small" type="primary" @click="clearFilters">清除筛选</n-button>
       </div>
+      <n-text v-if="filtering && windows.length" depth="3" class="match-note">
+        匹配 {{ matchedKeys.size }} 个商品<template v-if="matchedKeys.size"> · 范围内补货 {{ stats.total }} 次</template>
+      </n-text>
     </n-card>
 
+    <n-alert v-if="baselineOnly" type="info" :bordered="false" class="block">
+      匹配的商品在这段时间里只有 {{ baselineCount }} 条「开始监控时就已在售」的记录，还没观测到从无货到有货的补货，默认不计入统计。
+      <n-button text type="primary" @click="includeBaseline = true">显示初始在售</n-button>
+    </n-alert>
     <n-alert v-if="truncated" type="warning" :bordered="false" class="block">记录过多，只统计了最新的 20000 段在售期，可缩小时间范围或按站点筛选。</n-alert>
 
     <n-spin :show="loading && windows.length === 0">
@@ -346,7 +454,15 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
       </div>
 
       <n-card v-if="!loading && stats.total === 0 && stats.overlapping.length === 0" class="block">
-        <n-empty description="这段时间没有补货记录">
+        <n-empty v-if="noMatch" :description="keyword.trim() ? `没有匹配「${keyword.trim()}」的补货记录` : '没有符合筛选条件的补货记录'">
+          <template #extra>
+            <div class="empty-extra">
+              <n-text depth="3">这里只统计出现过有货的商品；一直缺货的商品不会有记录。可以在「商品」下拉里看所选站点有哪些商品有记录。</n-text>
+              <n-button size="small" @click="clearFilters">清除筛选</n-button>
+            </div>
+          </template>
+        </n-empty>
+        <n-empty v-else description="这段时间没有补货记录">
           <template #extra>
             <n-text depth="3">换个时间范围或站点试试；新加的站点需要观测到「无货 → 有货」才会有记录。</n-text>
           </template>
@@ -575,8 +691,25 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
 .site-select {
   width: 240px;
 }
+.product-select {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
 .keyword {
-  width: 230px;
+  width: 260px;
+}
+.empty-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  text-align: center;
+}
+.match-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
 }
 .baseline {
   display: inline-flex;
@@ -856,6 +989,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
     padding: 0 4px;
   }
   .site-select,
+  .product-select,
   .keyword {
     width: 100%;
   }
@@ -942,5 +1076,57 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
     justify-self: end;
     font-size: 12px;
   }
+}
+</style>
+
+<style>
+/* 下拉选项（渲染在 body 下，不能用 scoped） */
+.opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+}
+.opt-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.opt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opt-sub,
+.opt-count {
+  font-size: 12px;
+  opacity: 0.55;
+}
+.opt-count {
+  flex: none;
+}
+.opt-count.has {
+  opacity: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+.tag-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.restock-product-menu {
+  max-width: min(460px, calc(100vw - 24px));
+}
+.restock-product-menu .n-base-select-option {
+  height: auto !important;
+  min-height: 34px;
+}
+.restock-product-menu .n-base-select-option__content {
+  flex: 1;
+  min-width: 0;
 }
 </style>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StockWindow } from '@/api/types'
-import { computeRestockStats, DAY, durationBucket, HOUR, median, trendBuckets, weekdayIndex } from './restockStats'
+import { computeRestockStats, DAY, durationBucket, HOUR, matchesKeyword, median, productCounts, trendBuckets, weekdayIndex } from './restockStats'
 
 let nextId = 1
 // 本地时间构造，避免测试依赖时区
@@ -88,5 +88,17 @@ describe('computeRestockStats', () => {
     expect(stats.products).toEqual([])
     expect(stats.trend.buckets.length).toBeGreaterThan(6)
     expect(HOUR).toBe(3600_000)
+  })
+})
+
+describe('matchesKeyword / productCounts', () => {
+  it('matches every whitespace separated word', () => {
+    expect(matchesKeyword('ISP-L · AT&T · Los Angeles 美国 洛杉矶', '洛杉矶 at&t')).toBe(true)
+    expect(matchesKeyword('ISP-L · AT&T · Los Angeles 美国 洛杉矶', '洛杉矶 verizon')).toBe(false)
+    expect(matchesKeyword('anything', '  ')).toBe(true)
+  })
+  it('counts restocks in range separately from baseline windows', () => {
+    const counts = productCounts([win('a', at(10, 1), at(10, 2)), win('a', at(11, 1), at(11, 2), true), win('a', at(1, 1), at(1, 2))], at(5, 0), at(20, 0))
+    expect(counts.get('s/a')).toEqual({ restocks: 1, total: 3 })
   })
 })

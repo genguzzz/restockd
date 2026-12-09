@@ -57,6 +57,13 @@ func (s *stubSolver) Solve(_ context.Context, challenge solver.Challenge) (solve
 	return solver.Solution{Token: fmt.Sprintf("TS-%d", s.calls)}, nil
 }
 
+// snapshot 加锁读取：前一次下单取消的预取可能还在后台调用 Solve。
+func (s *stubSolver) snapshot() (calls int, action string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls, s.action
+}
+
 func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Blossom") != "1" {
 		http.Error(w, `{"error":"missing header"}`, http.StatusBadRequest)
@@ -250,13 +257,14 @@ func TestPlaceOrder(t *testing.T) {
 		t.Fatalf("payload: %+v", got)
 	}
 	slv := env.Solver.(*stubSolver)
-	before := slv.calls
+	before, _ := slv.snapshot()
 	result, err = p.PlaceOrder(ctx, env, spec)
 	if err != nil || result.OrderID != "501" || result.PayURL != "https://pay.example/501" {
 		t.Fatalf("order: %v %+v", err, result)
 	}
-	if slv.calls != before+1 || slv.action != "checkout" || len(fake.tokens) != 1 {
-		t.Fatalf("turnstile: calls=%d action=%q tokens=%v", slv.calls, slv.action, fake.tokens)
+	// 至少求解一次（之前被取消的预取也可能在此期间计数，所以不要求恰好 +1）。
+	if calls, action := slv.snapshot(); calls < before+1 || action != "checkout" || len(fake.tokens) != 1 {
+		t.Fatalf("turnstile: calls=%d action=%q tokens=%v", calls, action, fake.tokens)
 	}
 	// 预取的 token 被拒（428）：现解一个再试一次。
 	fake.rejectTokens, fake.tokens = 1, nil
