@@ -114,45 +114,86 @@ func TestParseCartFixture(t *testing.T) {
 
 func TestCatalogExtraPIDs(t *testing.T) {
 	cartHTML := loadFixture(t, "cart.html")
+	oosHTML := []byte(`<html><head><title>Shopping Cart</title></head><body><h1>Out of Stock</h1><p>We are currently out of stock on this item.</p></body></html>`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "":
 			_, _ = w.Write(cartHTML)
-		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add" && r.URL.Query().Get("pid") == "183":
-			_, _ = w.Write([]byte(`<html><head><title>Shopping Cart</title></head><body><h1>Out of Stock</h1><p>We are currently out of stock on this item.</p></body></html>`))
-		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add" && r.URL.Query().Get("pid") == "218":
-			_, _ = w.Write([]byte(`<html><head><title>Configure - DMIT</title></head><body><div class="product-info"><span class="product-title">LAX.EB.WEE</span></div><form id="frmConfigureProduct"><select name="billingcycle"><option value="annually">$39.90 USD Annually</option></select></form></body></html>`))
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add":
+			switch r.URL.Query().Get("pid") {
+			case "183", "186", "188":
+				_, _ = w.Write(oosHTML)
+			case "218":
+				_, _ = w.Write([]byte(`<html><head><title>Configure - DMIT</title></head><body><div class="product-info"><span class="product-title">LAX.EB.CORONA</span></div><form id="frmConfigureProduct"><select name="billingcycle"><option value="annually">$49.90 USD Annually</option></select></form></body></html>`))
+			case "999":
+				_, _ = w.Write([]byte(`<html><head><title>Configure - DMIT</title></head><body><div class="product-info"><span class="product-title">LAX.Custom</span></div><form id="frmConfigureProduct"><select name="billingcycle"><option value="annually">$39.90 USD Annually</option></select></form></body></html>`))
+			default:
+				http.NotFound(w, r)
+			}
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
 
-	raw, err := New(domain.Site{
+	// 留空 extra_pids 时默认也会探测 4 个内置特价 PID。
+	rawDefault, err := New(domain.Site{
 		Kind:    Kind,
 		BaseURL: srv.URL,
-		Config:  map[string]string{configRegions: "HKG", configNetworks: "Pro", configExtraPID: "183:LAX.Pro.WEE, 218"},
+		Config:  map[string]string{configRegions: "HKG", configNetworks: "Pro"},
 	})
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("New default: %v", err)
 	}
 	env := newTestEnv(t, srv.URL, nil)
-	cat, err := raw.Catalog(context.Background(), env)
+	catDefault, err := rawDefault.Catalog(context.Background(), env)
 	if err != nil {
-		t.Fatalf("Catalog: %v", err)
+		t.Fatalf("Catalog default: %v", err)
 	}
-	if len(cat.Products) != 3 {
-		t.Fatalf("got %d products, want 3 (1 HKG Pro + 2 extra)", len(cat.Products))
+	if len(catDefault.Products) != 5 {
+		t.Fatalf("got %d products, want 5 (1 HKG Pro + 4 builtin extra)", len(catDefault.Products))
 	}
 	byID := map[string]domain.Product{}
-	for _, prod := range cat.Products {
+	for _, prod := range catDefault.Products {
 		byID[prod.ID] = prod
 	}
-	if byID["183"].Stock.Status != domain.StockOut || byID["183"].Name != "LAX.Pro.WEE" {
-		t.Fatalf("extra 183 = %+v", byID["183"])
+	for id, wantName := range map[string]string{"183": "LAX.Pro.WEE", "186": "LAX.Pro.MALIBU", "188": "LAX.EB.WEE"} {
+		if byID[id].Stock.Status != domain.StockOut || byID[id].Name != wantName {
+			t.Fatalf("builtin %s = %+v, want OOS %q", id, byID[id], wantName)
+		}
 	}
-	if byID["218"].Stock.Status != domain.StockIn || byID["218"].Name != "LAX.EB.WEE" || len(byID["218"].Prices) != 1 || byID["218"].Prices[0].Amount.Cents != 3990 {
-		t.Fatalf("extra 218 = %+v", byID["218"])
+	if byID["218"].Stock.Status != domain.StockIn || byID["218"].Name != "LAX.EB.CORONA" || len(byID["218"].Prices) != 1 || byID["218"].Prices[0].Amount.Cents != 4990 {
+		t.Fatalf("builtin 218 = %+v", byID["218"])
+	}
+
+	// 追加 extra_pids 与内置合并去重，并支持覆盖内置名称。
+	rawMerged, err := New(domain.Site{
+		Kind:    Kind,
+		BaseURL: srv.URL,
+		Config:  map[string]string{configRegions: "HKG", configNetworks: "Pro", configExtraPID: "183, 218:CustomCorona, 999"},
+	})
+	if err != nil {
+		t.Fatalf("New merged: %v", err)
+	}
+	catMerged, err := rawMerged.Catalog(context.Background(), env)
+	if err != nil {
+		t.Fatalf("Catalog merged: %v", err)
+	}
+	if len(catMerged.Products) != 6 {
+		t.Fatalf("got %d products, want 6 (1 HKG Pro + 4 builtin + 1 custom)", len(catMerged.Products))
+	}
+	byID = map[string]domain.Product{}
+	for _, prod := range catMerged.Products {
+		byID[prod.ID] = prod
+	}
+	if byID["183"].Name != "LAX.Pro.WEE" {
+		t.Fatalf("pid 183 without name should keep builtin name, got %q", byID["183"].Name)
+	}
+	if byID["218"].Name != "CustomCorona" {
+		t.Fatalf("pid 218 name override failed, got %q", byID["218"].Name)
+	}
+	if byID["999"].Stock.Status != domain.StockIn || byID["999"].Name != "LAX.Custom" {
+		t.Fatalf("custom 999 = %+v", byID["999"])
 	}
 }
 
