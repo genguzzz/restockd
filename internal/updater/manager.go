@@ -9,7 +9,16 @@ import (
 type Manager struct {
 	Checker *Checker
 	DataDir string
+	// Mode 固定的部署方式；为空时每次按 UnitDir 重新判断（装好升级器后不用重启服务就能生效）。
 	Mode    string
+	UnitDir string
+}
+
+func (m *Manager) mode() string {
+	if m.Mode != "" {
+		return m.Mode
+	}
+	return DetectMode(m.UnitDir)
 }
 
 // State GET /api/update 的响应。
@@ -23,8 +32,9 @@ type State struct {
 // State 当前检查结果与升级状态。
 func (m *Manager) State() State {
 	info := m.Checker.Info()
-	status := ReadStatus(m.DataDir, m.Mode, time.Now())
-	return State{Info: info, Status: status, CanApply: m.Mode == ModeSystemd && info.Available && status.Pending == nil && status.Running == nil}
+	mode := m.mode()
+	status := ReadStatus(m.DataDir, mode, time.Now())
+	return State{Info: info, Status: status, CanApply: mode == ModeSystemd && info.Available && status.Pending == nil && status.Running == nil}
 }
 
 // Check 立即检查。
@@ -45,8 +55,8 @@ func (e ErrNotNewer) Error() string { return e.Tag + " is not a newer published 
 
 // Apply 请求升级到 tag（必须是检查到的、比当前新的正式版本）。
 func (m *Manager) Apply(tag string) (State, error) {
-	if m.Mode != ModeSystemd {
-		return m.State(), ErrUnsupported{Hint: ReadStatus(m.DataDir, m.Mode, time.Now()).Hint}
+	if mode := m.mode(); mode != ModeSystemd {
+		return m.State(), ErrUnsupported{Hint: ReadStatus(m.DataDir, mode, time.Now()).Hint}
 	}
 	known := false
 	for _, release := range m.Checker.Info().Releases {

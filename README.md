@@ -102,15 +102,17 @@ systemctl daemon-reload && systemctl enable --now restockd
 ### 在线升级
 
 服务每 6 小时检查一次 GitHub 上的新版本，有新版本时概览页和顶栏会提示，「设置 → 版本与更新」里看更新日志、一键升级。
-systemd 部署先用 root 装一次升级器：
+systemd 部署先装一次升级器（sudo 只用来写 systemd 单元，升级本身不以 root 运行）：
 
 ```bash
 /opt/restockd/restockd install-upgrader          # 默认 -data /var/lib/restockd -service restockd
 ```
 
-它装上 `restockd-upgrade.path` 与 `restockd-upgrade.service`。服务本身在沙箱里、以 restockd 用户运行，点「升级」只是在
-数据目录写一个请求文件；root 侧的升级器自己从 GitHub 下载该版本，按 `checksums.txt` 校验并运行一次 `version`，
-把旧二进制留作 `restockd.prev` 后替换、重启服务，等新进程报告就绪；新版本没起来就换回旧的再重启。
+它装上 `restockd-upgrade.path`、`restockd-upgrade.service`，给 `restockd.service` 加一个 `Restart=always` 的 drop-in，
+并把 `/opt/restockd` 交给 restockd 用户。点「升级」只是在数据目录写一个请求文件；升级器同样以 restockd 用户运行
+（`NoNewPrivileges`、`ProtectSystem=strict`，只能写 `/opt/restockd` 和数据目录），自己从 GitHub 下载该版本，按
+`checksums.txt` 校验并运行一次 `version`，把旧二进制留作 `restockd.prev` 后替换，给服务发 SIGTERM 由 systemd 拉起，
+等新进程报告就绪；新版本没起来就换回旧的。主服务仍然写不了 `/opt/restockd`。
 日志：`journalctl -u restockd-upgrade`。设 `RESTOCKD_UPDATE_CHECK=0` 可关闭自动检查。
 
 ### 发布新版本

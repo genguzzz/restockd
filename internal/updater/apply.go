@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -177,8 +179,10 @@ type HelperEnv struct {
 	// Target 要替换的二进制；默认当前可执行文件。
 	Target string
 	Arch   string
-	// Systemctl 执行 systemctl 子命令；默认真实命令。
+	// Systemctl 执行 systemctl 子命令（只用到无需特权的 is-active）；默认真实命令。
 	Systemctl func(args ...string) error
+	// Restart 重启服务；默认给服务主进程发 SIGTERM，由 Restart=always 拉起（helper 与服务同一用户，不需要 root）。
+	Restart func(service string) error
 	// Version 运行 `<bin> version` 取版本号。
 	Version func(bin string) (string, error)
 	// HealthTimeout 等新进程健康的上限；StableFor 健康后还要保持运行多久。
@@ -210,6 +214,9 @@ func (e *HelperEnv) defaults() error {
 			return nil
 		}
 	}
+	if e.Restart == nil {
+		e.Restart = restartBySignal
+	}
 	if e.Version == nil {
 		e.Version = BinaryVersion
 	}
@@ -231,6 +238,25 @@ func (e *HelperEnv) defaults() error {
 	return nil
 }
 
+// restartBySignal 查服务主进程并发 SIGTERM；systemd 按 Restart=always 重新拉起。
+func restartBySignal(service string) error {
+	out, err := exec.Command("systemctl", "show", "-p", "MainPID", "--value", service).Output()
+	if err != nil {
+		return fmt.Errorf("systemctl show %s: %w", service, err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return fmt.Errorf("%s MainPID %q: %w", service, strings.TrimSpace(string(out)), err)
+	}
+	if pid == 0 {
+		return nil // 正在被 systemd 重新拉起，会直接用上新的二进制
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		return fmt.Errorf("signal %s (pid %d): %w", service, pid, err)
+	}
+	return nil
+}
+
 // BinaryVersion 运行 `<bin> version`（输出「restockd vX.Y.Z」），返回版本号。
 func BinaryVersion(bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -246,7 +272,7 @@ func BinaryVersion(bin string) (string, error) {
 	return fields[1], nil
 }
 
-// Helper 执行一次升级请求（root，restockd-upgrade.service 调用）。没有请求时直接返回。
+// Helper 执行一次升级请求（以服务同一用户运行，restockd-upgrade.service 调用）。没有请求时直接返回。
 func Helper(ctx context.Context, dataDir, service string, env HelperEnv) error {
 	if err := env.defaults(); err != nil {
 		return err
@@ -313,7 +339,7 @@ func upgrade(ctx context.Context, dir, service, tag string, env *HelperEnv) (str
 	}
 	healthPath := filepath.Join(dir, healthyFile)
 	os.Remove(healthPath)
-	if err := env.Systemctl("restart", service); err == nil {
+	if err := env.Restart(service); err == nil {
 		if err = waitHealthy(ctx, healthPath, service, tag, env); err == nil {
 			return StateSuccess, nil
 		}
@@ -332,7 +358,7 @@ func rollback(dir, service, previous string, env *HelperEnv, cause error) (strin
 		return StateFailed, fmt.Errorf("%v; rollback install failed: %w", cause, err)
 	}
 	os.Remove(filepath.Join(dir, healthyFile))
-	if err := env.Systemctl("restart", service); err != nil {
+	if err := env.Restart(service); err != nil {
 		return StateFailed, fmt.Errorf("%v; restart after rollback failed: %w", cause, err)
 	}
 	return StateRolledBack, fmt.Errorf("new version did not come up, restored the previous binary: %w", cause)

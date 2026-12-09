@@ -102,7 +102,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	}
 	// RESTOCKD_UPDATE_API：替换 https://api.github.com（镜像 / 测试用）
 	checker := &updater.Checker{Source: updater.Source{API: os.Getenv("RESTOCKD_UPDATE_API")}, Current: updater.Version, Log: logger, OnChange: func(info updater.Info) { eng.Bus().Publish("update", info) }}
-	updates := &updater.Manager{Checker: checker, DataDir: dataDir, Mode: updater.DetectMode(updater.UnitDir)}
+	updates := &updater.Manager{Checker: checker, DataDir: dataDir, UnitDir: updater.UnitDir}
 	if os.Getenv("RESTOCKD_UPDATE_CHECK") != "0" {
 		go checker.Run(ctx)
 	}
@@ -122,7 +122,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", listen, "version", updater.Version, "upgrade_mode", updates.Mode)
+		logger.Info("listening", "addr", listen, "version", updater.Version, "upgrade_mode", updater.DetectMode(updater.UnitDir))
 		errCh <- server.Serve(listener)
 	}()
 	select {
@@ -187,6 +187,6 @@ func runInstallUpgrader(args []string) int {
 		fmt.Fprintln(os.Stderr, "install-upgrader:", err)
 		return 1
 	}
-	fmt.Println("已安装 restockd-upgrade.path / restockd-upgrade.service，可在界面「设置 → 版本与更新」里在线升级。")
+	fmt.Println("已安装 restockd-upgrade.path / restockd-upgrade.service（以服务用户运行，不用 root），可在界面「设置 → 版本与更新」里在线升级。")
 	return 0
 }

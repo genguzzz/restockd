@@ -5,6 +5,14 @@
 
 ## Unreleased
 
+## v0.2.1 - 2026-12-09
+
+### 改进
+- 升级器不再以 root 运行：改为和服务同一个用户（restockd），沙箱里只能写 `/opt/restockd` 和数据目录，
+  通过 SIGTERM + `Restart=always` 重启服务。`install-upgrader` 仍需 sudo 执行一次（写 systemd 单元），
+  已装过的重新执行一次即可换成新的单元。
+- 装好升级器后不用重启服务，界面立即显示可以一键升级。
+
 ## v0.2.0 - 2026-12-09
 
 ### 新功能

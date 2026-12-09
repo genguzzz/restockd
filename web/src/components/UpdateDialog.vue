@@ -149,7 +149,7 @@ const copy = async (text: string) => {
               {{
                 state.mode === 'container'
                   ? 'Docker 部署：在 compose 目录执行下面的命令拉取新镜像并重建容器。'
-                  : '这台机器还没装升级器。用 root 执行一次下面的命令，之后就能在这里一键升级：'
+                  : '还没装升级器。在服务器上执行一次下面的命令：sudo 只用来写入 systemd 单元；之后升级都以 restockd 用户运行，不用 root。'
               }}
             </n-text>
             <div class="cmd">

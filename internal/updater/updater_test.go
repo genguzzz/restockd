@@ -134,10 +134,12 @@ func newHelperFixture(t *testing.T, binary []byte, onRestart func(f *helperFixtu
 		Arch:   "amd64",
 		Systemctl: func(args ...string) error {
 			f.calls = append(f.calls, strings.Join(args, " "))
-			if args[0] == "restart" {
-				f.restarts++
-				onRestart(f)
-			}
+			return nil
+		},
+		Restart: func(service string) error {
+			f.calls = append(f.calls, "restart "+service)
+			f.restarts++
+			onRestart(f)
 			return nil
 		},
 		Version: func(bin string) (string, error) {
@@ -241,9 +243,13 @@ func TestHelperRejectsWrongVersionWithoutTouchingTarget(t *testing.T) {
 }
 
 func TestInstallUpgrader(t *testing.T) {
-	data, units := t.TempDir(), t.TempDir()
+	data, units, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	exe := filepath.Join(bin, "restockd")
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	var calls []string
-	err := InstallUpgrader("/opt/restockd/restockd", data, "restockd", units, func(args ...string) error {
+	err := InstallUpgrader(exe, data, "restockd", units, func(args ...string) error {
 		calls = append(calls, strings.Join(args, " "))
 		return nil
 	})
@@ -253,13 +259,34 @@ func TestInstallUpgrader(t *testing.T) {
 	path, _ := os.ReadFile(filepath.Join(units, "restockd-upgrade.path"))
 	service, _ := os.ReadFile(filepath.Join(units, "restockd-upgrade.service"))
 	if !strings.Contains(string(path), "PathExists="+filepath.Join(data, "upgrade", "request.json")) ||
-		!strings.Contains(string(service), "ExecStart=/opt/restockd/restockd upgrade-helper -data "+data+" -service restockd") {
+		!strings.Contains(string(service), "ExecStart="+exe+" upgrade-helper -data "+data+" -service restockd") ||
+		!strings.Contains(string(service), "ReadWritePaths="+bin+" "+data) ||
+		strings.Contains(string(service), "User=root") || !strings.Contains(string(service), "User=") {
 		t.Fatalf("units:\n%s\n%s", path, service)
+	}
+	if dropIn, _ := os.ReadFile(filepath.Join(units, "restockd.service.d", "restockd-upgrade.conf")); !strings.Contains(string(dropIn), "Restart=always") {
+		t.Fatalf("drop-in: %s", dropIn)
 	}
 	if strings.Join(calls, ";") != "daemon-reload;enable --now restockd-upgrade.path" {
 		t.Fatalf("systemctl calls: %v", calls)
 	}
 	if DetectMode(units) != ModeSystemd {
 		t.Fatal("mode after install")
+	}
+}
+
+func TestManagerDetectsUpgraderInstalledAfterStart(t *testing.T) {
+	t.Setenv("RESTOCKD_CONTAINER", "")
+	t.Setenv("INVOCATION_ID", "x")
+	unitDir := t.TempDir()
+	m := &Manager{Checker: &Checker{Current: "v0.1.0"}, DataDir: t.TempDir(), UnitDir: unitDir}
+	if got := m.State().Mode; got != ModeNoHelper {
+		t.Fatalf("before install: %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(unitDir, pathUnitName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.State().Mode; got != ModeSystemd {
+		t.Fatalf("after install: %s", got)
 	}
 }
