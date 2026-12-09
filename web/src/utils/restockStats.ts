@@ -1,0 +1,228 @@
+// 补货统计（纯函数）：按时间范围把在售期聚合成 KPI、时段分布、趋势、时长分布与商品排行。
+// 时段 / 星期 / 日期都按浏览器本地时区计算。
+import type { StockProductInfo, StockWindow } from '@/api/types'
+
+export const HOUR = 3600_000
+export const DAY = 24 * HOUR
+
+/** 星期标签，周一在前（与 weekdayIndex 对应） */
+export const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+/** 本地星期序号：周一 0 … 周日 6 */
+export function weekdayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7
+}
+
+export function productKey(siteId: string, productId: string): string {
+  return `${siteId}/${productId}`
+}
+
+export function windowKey(window: StockWindow): string {
+  return productKey(window.site_id, window.product_id)
+}
+
+export function median(values: number[]): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+export function average(values: number[]): number {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+}
+
+const startMs = (window: StockWindow) => new Date(window.started_at).getTime()
+const endMs = (window: StockWindow, now: number) => (window.ended_at ? new Date(window.ended_at).getTime() : now)
+
+/** 在售时长分档（看补货后多快被抢光） */
+export const DURATION_BUCKETS: { label: string; max: number }[] = [
+  { label: '< 1 分钟', max: 60_000 },
+  { label: '1–5 分钟', max: 5 * 60_000 },
+  { label: '5–30 分钟', max: 30 * 60_000 },
+  { label: '30 分钟–2 小时', max: 2 * HOUR },
+  { label: '2–24 小时', max: DAY },
+  { label: '> 1 天', max: Infinity },
+]
+
+export function durationBucket(ms: number): number {
+  return DURATION_BUCKETS.findIndex((bucket) => ms < bucket.max)
+}
+
+export interface TrendBucket {
+  start: number
+  end: number
+  count: number
+  label: string
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** 趋势分桶：≤ 2 天按小时、≤ 120 天按天、更长按周（周一起），桶边界对齐本地时间 */
+export function trendBuckets(since: number, until: number): { step: 'hour' | 'day' | 'week'; buckets: TrendBucket[] } {
+  const span = until - since
+  const step = span <= 2 * DAY ? 'hour' : span <= 120 * DAY ? 'day' : 'week'
+  const first = new Date(since)
+  if (step === 'hour') first.setMinutes(0, 0, 0)
+  else {
+    first.setHours(0, 0, 0, 0)
+    if (step === 'week') first.setDate(first.getDate() - weekdayIndex(first))
+  }
+  const buckets: TrendBucket[] = []
+  const cursor = new Date(first)
+  while (cursor.getTime() < until && buckets.length < 2000) {
+    const start = cursor.getTime()
+    if (step === 'hour') cursor.setHours(cursor.getHours() + 1)
+    else cursor.setDate(cursor.getDate() + (step === 'week' ? 7 : 1))
+    const date = new Date(start)
+    const label =
+      step === 'hour' ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:00` : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    buckets.push({ start, end: cursor.getTime(), count: 0, label: step === 'week' ? `${label} 起一周` : label })
+  }
+  return { step, buckets }
+}
+
+export interface ProductStats {
+  key: string
+  siteId: string
+  productId: string
+  name: string
+  info?: StockProductInfo
+  /** 范围内观测到的补货次数（按选项决定是否含初始在售） */
+  count: number
+  /** 平均 / 中位在售时长（毫秒，在售中的按现在算） */
+  avgDurationMs: number
+  medianDurationMs: number
+  /** 相邻两次补货的中位间隔；少于两次为 0 */
+  medianIntervalMs: number
+  lastRestockAt: number
+  /** 现在是否在售 */
+  inStock: boolean
+  /** 按小时分布（24） */
+  hours: number[]
+  /** 补货最多的小时；无数据为 -1 */
+  peakHour: number
+}
+
+export interface RestockStats {
+  /** 范围内的补货（按开始时间倒序） */
+  restocks: StockWindow[]
+  /** 与范围重叠的全部在售期（时间轴用，含开始于范围之前的） */
+  overlapping: StockWindow[]
+  total: number
+  productCount: number
+  inStockNow: number
+  avgDurationMs: number
+  medianDurationMs: number
+  medianIntervalMs: number
+  hours: number[]
+  /** [星期][小时] */
+  heatmap: number[][]
+  weekdays: number[]
+  peakHour: number
+  peakWeekday: number
+  trend: { step: 'hour' | 'day' | 'week'; buckets: TrendBucket[] }
+  durations: number[]
+  products: ProductStats[]
+}
+
+export interface StatsOptions {
+  since: number
+  until: number
+  now?: number
+  /** 是否把「开始记录时已在售」的段也算作补货 */
+  includeBaseline?: boolean
+  products?: Map<string, StockProductInfo>
+}
+
+const argmax = (values: number[]) => values.reduce((best, value, index) => (value > (values[best] ?? -1) ? index : best), -1)
+
+export function computeRestockStats(windows: StockWindow[], options: StatsOptions): RestockStats {
+  const { since, until, includeBaseline = false } = options
+  const now = options.now ?? Date.now()
+  const infos = options.products ?? new Map<string, StockProductInfo>()
+  const overlapping = windows.filter((window) => startMs(window) < until && endMs(window, now) >= since)
+  const restocks = overlapping
+    .filter((window) => {
+      const start = startMs(window)
+      return start >= since && start < until && (includeBaseline || !window.baseline)
+    })
+    .sort((a, b) => startMs(b) - startMs(a))
+
+  const hours = Array<number>(24).fill(0)
+  const heatmap = WEEKDAYS.map(() => Array<number>(24).fill(0))
+  const durations = Array<number>(DURATION_BUCKETS.length).fill(0)
+  const trend = trendBuckets(since, until)
+  const durationValues: number[] = []
+  const byProduct = new Map<string, StockWindow[]>()
+  for (const window of restocks) {
+    const start = new Date(startMs(window))
+    hours[start.getHours()]++
+    heatmap[weekdayIndex(start)][start.getHours()]++
+    const ms = endMs(window, now) - start.getTime()
+    durationValues.push(ms)
+    // 初始在售的段真实时长未知，不计入时长分布
+    if (!window.baseline) durations[durationBucket(ms)]++
+    const bucket = trend.buckets.find((item) => start.getTime() >= item.start && start.getTime() < item.end)
+    if (bucket) bucket.count++
+    const key = windowKey(window)
+    const list = byProduct.get(key)
+    if (list) list.push(window)
+    else byProduct.set(key, [window])
+  }
+
+  const allIntervals: number[] = []
+  const products: ProductStats[] = []
+  const openKeys = new Set(windows.filter((window) => !window.ended_at).map(windowKey))
+  for (const [key, list] of byProduct) {
+    const starts = list.map(startMs).sort((a, b) => a - b)
+    const intervals = starts.slice(1).map((start, index) => start - starts[index])
+    allIntervals.push(...intervals)
+    const productHours = Array<number>(24).fill(0)
+    for (const start of starts) productHours[new Date(start).getHours()]++
+    const lengths = list.map((window) => endMs(window, now) - startMs(window))
+    const info = infos.get(key)
+    products.push({
+      key,
+      siteId: list[0].site_id,
+      productId: list[0].product_id,
+      name: info?.name || list[0].product_id,
+      info,
+      count: list.length,
+      avgDurationMs: average(lengths),
+      medianDurationMs: median(lengths),
+      medianIntervalMs: median(intervals),
+      lastRestockAt: starts[starts.length - 1],
+      inStock: openKeys.has(key),
+      hours: productHours,
+      peakHour: argmax(productHours),
+    })
+  }
+  products.sort((a, b) => b.count - a.count || b.lastRestockAt - a.lastRestockAt)
+
+  const weekdays = heatmap.map((row) => row.reduce((sum, value) => sum + value, 0))
+  return {
+    restocks,
+    overlapping,
+    total: restocks.length,
+    productCount: byProduct.size,
+    inStockNow: openKeys.size,
+    avgDurationMs: average(durationValues),
+    medianDurationMs: median(durationValues),
+    medianIntervalMs: median(allIntervals),
+    hours,
+    heatmap,
+    weekdays,
+    peakHour: restocks.length ? argmax(hours) : -1,
+    peakWeekday: restocks.length ? argmax(weekdays) : -1,
+    trend,
+    durations,
+    products,
+  }
+}
+
+/** 「14:00–15:00」 */
+export function hourRange(hour: number): string {
+  if (hour < 0) return '-'
+  return `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`
+}

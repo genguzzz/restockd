@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -350,5 +351,39 @@ func TestShutdownClosesStreams(t *testing.T) {
 	started := time.Now()
 	if err := s.http.Config.Shutdown(ctx); err != nil {
 		t.Fatalf("shutdown blocked by the open stream: %v after %s", err, time.Since(started))
+	}
+}
+
+func TestQueryStockWindows(t *testing.T) {
+	server := newTestServer(t)
+	server.login()
+	ctx := context.Background()
+	product := domain.Product{ID: "p1", SiteID: "s1", Name: "Tokyo Pro", Region: "日本 东京", Stock: domain.Stock{Status: domain.StockIn}}
+	if err := server.store.UpsertProduct(ctx, "s1", product); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now().Add(-2 * time.Hour)
+	if _, err := server.store.TrackStock(ctx, "s1", []domain.Product{product}, map[string]bool{"p1": true}, t0); err != nil {
+		t.Fatal(err)
+	}
+	// 已下架商品（products 表里没有）也要返回在售期。
+	gone := domain.Product{ID: "gone", Stock: domain.Stock{Status: domain.StockIn}}
+	if _, err := server.store.TrackStock(ctx, "s2", []domain.Product{gone}, map[string]bool{"gone": true}, t0); err != nil {
+		t.Fatal(err)
+	}
+	resp, body, _ := server.do(http.MethodGet, "/api/stock-windows?since="+strconv.FormatInt(t0.Add(-time.Hour).UnixMilli(), 10), "")
+	if resp.StatusCode != http.StatusOK || len(body["windows"].([]any)) != 2 || body["truncated"] != false {
+		t.Fatalf("query: %d %v", resp.StatusCode, body)
+	}
+	products := body["products"].([]any)
+	if len(products) != 1 || products[0].(map[string]any)["name"] != "Tokyo Pro" || products[0].(map[string]any)["region"] != "日本 东京" {
+		t.Fatalf("products: %v", products)
+	}
+	_, body, _ = server.do(http.MethodGet, "/api/stock-windows?site_id=s2", "")
+	if windows := body["windows"].([]any); len(windows) != 1 || windows[0].(map[string]any)["product_id"] != "gone" {
+		t.Fatalf("by site: %v", body)
+	}
+	if resp, _, _ := server.do(http.MethodGet, "/api/stock-windows?since=abc", ""); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad since: %d", resp.StatusCode)
 	}
 }

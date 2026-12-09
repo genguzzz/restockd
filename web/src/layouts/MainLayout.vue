@@ -16,6 +16,7 @@ import {
   ReceiptOutline,
   ServerOutline,
   SettingsOutline,
+  StatsChartOutline,
 } from '@vicons/ionicons5'
 import { authApi } from '@/api'
 import { liveConnected, pendingChallengeIds, startLive, stopLive } from '@/composables/useLive'
@@ -34,6 +35,7 @@ const link = (name: string, label: string) => () => h(RouterLink, { to: { name }
 const menuOptions = computed<MenuOption[]>(() => [
   { key: 'dashboard', label: link('dashboard', '概览'), icon: icon(GridOutline) },
   { key: 'products', label: link('products', '商品'), icon: icon(CartOutline) },
+  { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
   { key: 'watches', label: link('watches', '关注与锁单'), icon: icon(ListOutline) },
   { key: 'orders', label: link('orders', '订单'), icon: icon(ReceiptOutline) },
   { key: 'accounts', label: link('accounts', '账号'), icon: icon(PeopleOutline) },

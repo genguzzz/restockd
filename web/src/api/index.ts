@@ -11,6 +11,8 @@ import type {
   ProductOrderInput,
   ProductPollResult,
   StockWindow,
+  StockWindowQuery,
+  StockWindowsResult,
   ProviderMeta,
   Quote,
   Settings,
@@ -67,6 +69,11 @@ export const productsApi = {
     http.get<StockWindow[]>(`${productPath(siteId, productId)}/stock-history`, { limit }),
   order: (siteId: string, productId: string, input: ProductOrderInput) =>
     http.post<Order>(`${productPath(siteId, productId)}/order`, input),
+}
+
+export const stockApi = {
+  /** 跨站点 / 商品的在售期（补货统计） */
+  windows: (query: StockWindowQuery = {}) => http.get<StockWindowsResult>('/api/stock-windows', { ...query }),
 }
 
 export const accountsApi = {

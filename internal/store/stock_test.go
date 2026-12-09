@@ -138,3 +138,44 @@ func TestUpsertAndTrackProductStockIsolated(t *testing.T) {
 		t.Fatalf("expected 2 products retained after upsert, got %v %d", err, len(all))
 	}
 }
+
+func TestQueryStockWindows(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	track := func(site string, at time.Time, restocked map[string]bool, products ...domain.Product) {
+		t.Helper()
+		if _, err := st.TrackStock(ctx, site, products, restocked, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// s1/a：两段（t0~t0+1h、t0+48h~在售中）；s2/b：一段 t0+24h~t0+25h。
+	track("s1", t0, map[string]bool{"a": true}, stocked("a", domain.StockIn))
+	track("s1", t0.Add(time.Hour), nil, stocked("a", domain.StockOut))
+	track("s1", t0.Add(48*time.Hour), map[string]bool{"a": true}, stocked("a", domain.StockIn))
+	track("s2", t0.Add(24*time.Hour), map[string]bool{"b": true}, stocked("b", domain.StockIn))
+	track("s2", t0.Add(25*time.Hour), nil, stocked("b", domain.StockOut))
+
+	all, truncated, err := st.QueryStockWindows(ctx, StockWindowFilter{})
+	if err != nil || truncated || len(all) != 3 || all[0].ProductID != "a" || all[0].EndedAt != nil {
+		t.Fatalf("all: %v %v %+v", err, truncated, all)
+	}
+	bySite, _, _ := st.QueryStockWindows(ctx, StockWindowFilter{SiteIDs: []string{"s2"}})
+	if len(bySite) != 1 || bySite[0].ProductID != "b" {
+		t.Fatalf("by site: %+v", bySite)
+	}
+	// 与 [t0+2h, t0+30h) 重叠：只有 b；在售中的 a 从 t0+48h 开始不算。
+	ranged, _, _ := st.QueryStockWindows(ctx, StockWindowFilter{Since: t0.Add(2 * time.Hour), Until: t0.Add(30 * time.Hour)})
+	if len(ranged) != 1 || ranged[0].ProductID != "b" {
+		t.Fatalf("ranged: %+v", ranged)
+	}
+	// 在售中的段对任何之后的 since 都算重叠。
+	open, _, _ := st.QueryStockWindows(ctx, StockWindowFilter{ProductIDs: []string{"a"}, Since: t0.Add(100 * time.Hour)})
+	if len(open) != 1 || open[0].EndedAt != nil {
+		t.Fatalf("open: %+v", open)
+	}
+	limited, truncated, _ := st.QueryStockWindows(ctx, StockWindowFilter{Limit: 2})
+	if len(limited) != 2 || !truncated {
+		t.Fatalf("limit: %v %+v", truncated, limited)
+	}
+}

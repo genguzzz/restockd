@@ -120,6 +120,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/sites/{id}/products/{product_id}/hide", s.auth(s.handleHideProduct(true)))
 	s.mux.HandleFunc("POST /api/sites/{id}/products/{product_id}/unhide", s.auth(s.handleHideProduct(false)))
 	s.mux.HandleFunc("GET /api/products", s.auth(s.handleListProducts))
+	s.mux.HandleFunc("GET /api/stock-windows", s.auth(s.handleQueryStockWindows))
 	s.mux.HandleFunc("GET /api/accounts", s.auth(s.handleListAccounts))
 	s.mux.HandleFunc("POST /api/accounts", s.auth(s.handleSaveAccount))
 	s.mux.HandleFunc("PUT /api/accounts/{id}", s.auth(s.handleSaveAccount))

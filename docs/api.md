@@ -126,6 +126,12 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 
 `last_order`：该商品最近一笔订单（任意状态，含试下单与失败，来自关注或直接下单）；`last_placed_at`：最近一次成功锁单时间。没有时两字段都省略。
 
+**补货统计**：`GET /api/stock-windows?site_id=a,b&product_id=x,y&since=<unix ms>&until=<unix ms>&limit=` →
+`{"windows": StockWindow[], "products": [...], "truncated": false}`。返回与 `[since, until)` 有重叠的在售期（补货 → 售罄，在售中的视为持续到现在），
+最新在前，最多 20000 条（超出时 `truncated: true`）；各条件均可省略。`products` 是涉及商品的展示信息
+（`site_id`、`id`、`name`、`group`、`category`、`region`、`line`、`url`、`status`、`price`），已下架的商品不在其中。
+单个商品的在售期也可用 `GET /api/sites/{site_id}/products/{product_id}/stock-history?limit=`（默认 100）。
+
 ## Account（托管账号）
 
 `GET /api/accounts?site_id=` → `Account[]`；`POST /api/accounts`；`PUT /api/accounts/{id}`；`DELETE /api/accounts/{id}`。

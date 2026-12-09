@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 商品补货记录：每段在售期的补货时间、在售时长与当时价格（最新在前），顶部是近 30 天统计
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { NEmpty, NSpin, NTag, NText } from 'naive-ui'
 import { productsApi } from '@/api'
 import type { Product, StockWindow } from '@/api/types'
@@ -59,7 +60,10 @@ const stats = computed(() => {
         <n-text depth="3" class="price">{{ window.price }}<template v-if="window.qty != null"> · {{ window.qty }} 台</template></n-text>
       </div>
     </n-spin>
-    <n-text v-if="windows.length > 0" depth="3" class="note">按轮询观测，补货与售罄时间误差约一个轮询间隔；「至少」表示开始记录时已在售。</n-text>
+    <n-text v-if="windows.length > 0" depth="3" class="note">
+      按轮询观测，补货与售罄时间误差约一个轮询间隔；「至少」表示开始记录时已在售。
+      <router-link :to="{ name: 'restocks', query: { range: '90d', product: `${product.site_id}/${product.id}` } }">查看补货时段分布 →</router-link>
+    </n-text>
   </div>
 </template>
 

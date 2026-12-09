@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -178,6 +179,62 @@ func (s *Store) trackStock(ctx context.Context, siteID, onlyProductID string, pr
 // StockWindows 商品的在售期，最新在前。
 func (s *Store) StockWindows(ctx context.Context, siteID, productID string, limit int) ([]domain.StockWindow, error) {
 	return queryStockWindows(ctx, s.db, `SELECT `+stockWindowColumns+` FROM stock_windows WHERE site_id=? AND product_id=? ORDER BY started_at DESC, id DESC LIMIT ?`, siteID, productID, clampLimit(limit))
+}
+
+// StockWindowFilter 跨商品查询在售期的条件；零值字段不过滤。
+type StockWindowFilter struct {
+	SiteIDs    []string
+	ProductIDs []string // 与 SiteIDs 搭配时按站点内商品 ID 过滤
+	// Since / Until 与 [since, until) 有重叠的在售期（在售中视为持续到现在）。
+	Since, Until time.Time
+	Limit        int
+}
+
+// maxStockWindowQuery 统计页单次最多返回的在售期条数。
+const maxStockWindowQuery = 20000
+
+// QueryStockWindows 按条件查询在售期（最新在前），用于补货统计；truncated 表示命中超过 Limit 被截断。
+func (s *Store) QueryStockWindows(ctx context.Context, filter StockWindowFilter) (windows []domain.StockWindow, truncated bool, err error) {
+	limit := filter.Limit
+	if limit <= 0 || limit > maxStockWindowQuery {
+		limit = maxStockWindowQuery
+	}
+	var where []string
+	var args []any
+	in := func(column string, values []string) {
+		if len(values) == 0 {
+			return
+		}
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
+		where = append(where, column+" IN ("+marks+")")
+		for _, value := range values {
+			args = append(args, value)
+		}
+	}
+	in("site_id", filter.SiteIDs)
+	in("product_id", filter.ProductIDs)
+	if !filter.Since.IsZero() {
+		where = append(where, "(ended_at IS NULL OR ended_at>=?)")
+		args = append(args, filter.Since.UnixMilli())
+	}
+	if !filter.Until.IsZero() {
+		where = append(where, "started_at<?")
+		args = append(args, filter.Until.UnixMilli())
+	}
+	query := `SELECT ` + stockWindowColumns + ` FROM stock_windows`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY started_at DESC, id DESC LIMIT ?"
+	args = append(args, limit+1)
+	windows, err = queryStockWindows(ctx, s.db, query, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(windows) > limit {
+		return windows[:limit], true, nil
+	}
+	return windows, false, nil
 }
 
 // StockHistories 一次查询得到各商品的补货概况；siteID 为空时覆盖全部站点。

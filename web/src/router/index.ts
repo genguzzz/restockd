@@ -10,6 +10,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '概览' } },
       { path: 'products', name: 'products', component: () => import('@/pages/ProductsPage.vue'), meta: { title: '商品' } },
+      { path: 'restocks', name: 'restocks', component: () => import('@/pages/RestocksPage.vue'), meta: { title: '补货统计' } },
       { path: 'watches', name: 'watches', component: () => import('@/pages/WatchesPage.vue'), meta: { title: '关注与锁单' } },
       { path: 'accounts', name: 'accounts', component: () => import('@/pages/AccountsPage.vue'), meta: { title: '账号' } },
       { path: 'orders', name: 'orders', component: () => import('@/pages/OrdersPage.vue'), meta: { title: '订单' } },

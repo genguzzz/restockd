@@ -313,6 +313,85 @@ func (s *Server) handleStockHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, windows)
 }
 
+// stockProductDTO 补货统计里商品的展示信息（商品可能已下架，此时只有 ID）。
+type stockProductDTO struct {
+	SiteID   string             `json:"site_id"`
+	ID       string             `json:"id"`
+	Name     string             `json:"name"`
+	Group    string             `json:"group,omitempty"`
+	Category []string           `json:"category,omitempty"`
+	Region   string             `json:"region,omitempty"`
+	Line     string             `json:"line,omitempty"`
+	URL      string             `json:"url,omitempty"`
+	Status   domain.StockStatus `json:"status"`
+	Price    string             `json:"price,omitempty"`
+}
+
+// handleQueryStockWindows 补货统计：跨站点 / 商品查询在售期，附带涉及商品的展示信息。
+// ?site_id=a,b&product_id=x,y&since=<unix ms>&until=<unix ms>&limit=
+func (s *Server) handleQueryStockWindows(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	splitList := func(key string) []string {
+		var out []string
+		for _, value := range query[key] {
+			for _, part := range strings.Split(value, ",") {
+				if part = strings.TrimSpace(part); part != "" {
+					out = append(out, part)
+				}
+			}
+		}
+		return out
+	}
+	unixMilli := func(key string) (time.Time, bool) {
+		text := query.Get(key)
+		if text == "" {
+			return time.Time{}, true
+		}
+		value, err := strconv.ParseInt(text, 10, 64)
+		if err != nil || value < 0 {
+			return time.Time{}, false
+		}
+		return time.UnixMilli(value), true
+	}
+	since, ok1 := unixMilli("since")
+	until, ok2 := unixMilli("until")
+	if !ok1 || !ok2 {
+		writeError(w, http.StatusBadRequest, "since / until must be unix milliseconds")
+		return
+	}
+	filter := store.StockWindowFilter{SiteIDs: splitList("site_id"), ProductIDs: splitList("product_id"), Since: since, Until: until, Limit: queryInt(r, "limit", 0)}
+	windows, truncated, err := s.store.QueryStockWindows(r.Context(), filter)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if windows == nil {
+		windows = []domain.StockWindow{}
+	}
+	siteID := ""
+	if len(filter.SiteIDs) == 1 {
+		siteID = filter.SiteIDs[0]
+	}
+	products, err := s.store.ListProducts(r.Context(), siteID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	needed := map[store.ProductKey]bool{}
+	for _, window := range windows {
+		needed[store.ProductKey{SiteID: window.SiteID, ProductID: window.ProductID}] = true
+	}
+	productsOut := []stockProductDTO{}
+	for _, product := range products {
+		if !needed[store.ProductKey{SiteID: product.SiteID, ProductID: product.ID}] {
+			continue
+		}
+		productsOut = append(productsOut, stockProductDTO{SiteID: product.SiteID, ID: product.ID, Name: product.Name, Group: product.Group, Category: product.Category,
+			Region: product.Region, Line: product.Line, URL: product.URL, Status: product.Stock.Status, Price: product.PriceSummary()})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"windows": windows, "products": productsOut, "truncated": truncated})
+}
+
 // ---- accounts ----
 
 // accountDTO 账号的对外视图：Cookie 与凭据只回名称 / 用户名 / 是否有密码。

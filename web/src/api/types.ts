@@ -176,6 +176,36 @@ export interface StockWindow {
   price?: string
 }
 
+/** 补货统计里商品的展示信息（已下架的商品不出现，只能看到 ID） */
+export interface StockProductInfo {
+  site_id: string
+  id: string
+  name: string
+  group?: string
+  category?: string[]
+  region?: string
+  line?: string
+  url?: string
+  status: StockStatus
+  price?: string
+}
+
+export interface StockWindowsResult {
+  windows: StockWindow[]
+  products: StockProductInfo[]
+  /** 命中过多被截断（只返回最新的一部分） */
+  truncated: boolean
+}
+
+export interface StockWindowQuery {
+  site_id?: string
+  product_id?: string
+  /** unix 毫秒 */
+  since?: number
+  until?: number
+  limit?: number
+}
+
 export interface StockHistory {
   current?: StockWindow
   last?: StockWindow
