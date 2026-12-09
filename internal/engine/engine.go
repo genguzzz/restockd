@@ -36,6 +36,9 @@ type Options struct {
 	Log   *slog.Logger
 	// PublicURL 本服务对外地址，用于通知里的跳转链接（如人工验证收件箱）。
 	PublicURL string
+	// SolverDefaults 首次启动（库里还没保存过设置）时的求解服务地址，非空字段覆盖内置默认；
+	// Docker 部署经环境变量传入，之后以界面保存的设置为准。
+	SolverDefaults SolverSettings
 }
 
 // Engine 见包说明。
@@ -54,6 +57,7 @@ type Engine struct {
 	// 锁顺序：docMu → mu，反之不允许。
 	mu       sync.RWMutex
 	settings Settings
+	defaults SolverSettings
 	flare    *fetch.FlareSolverrClient
 	solver   solver.Solver
 	sites    map[string]*siteRunner
@@ -84,6 +88,7 @@ func New(options Options) (*Engine, error) {
 	}
 	health := egress.NewHealth()
 	engine := &Engine{
+		defaults:     options.SolverDefaults,
 		store:        options.Store,
 		log:          logger,
 		bus:          NewBus(),
@@ -114,6 +119,7 @@ func (e *Engine) Hub() *notify.Hub { return e.hub }
 func (e *Engine) Start(ctx context.Context) error {
 	e.rootCtx, e.cancel = context.WithCancel(ctx)
 	settings := DefaultSettings()
+	settings.Solver = settings.Solver.overlay(e.defaults)
 	if err := e.store.GetSetting(ctx, SettingsKey, &settings); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("load settings: %w", err)
 	}

@@ -1,0 +1,54 @@
+# Full stack: restockd + FlareSolverr (Cloudflare challenges) + turnstile-solver (Turnstile / reCAPTCHA / image codes).
+#   cp .env.example .env   # set RESTOCKD_PASSWORD and SOLVER_TOKEN
+#   docker compose up -d
+# The UI listens on 127.0.0.1:8080 only; reach it over an SSH tunnel or put a reverse proxy in front.
+name: restockd
+
+services:
+  restockd:
+    image: ghcr.io/genguzzz/restockd:latest
+    container_name: restockd
+    env_file: .env
+    environment:
+      # Used on first start only (before settings are saved in the UI).
+      - RESTOCKD_FLARESOLVERR_URL=http://flaresolverr:8191
+      - RESTOCKD_SOLVER_URL=http://turnstile-solver:8192/solve
+      - RESTOCKD_SOLVER_TOKEN=${SOLVER_TOKEN}
+    ports:
+      - "127.0.0.1:${RESTOCKD_PORT:-8080}:8080"
+    volumes:
+      - restockd-data:/data
+    extra_hosts:
+      - host.docker.internal:host-gateway   # egress proxy on the host: socks5://host.docker.internal:<port>
+    depends_on: [flaresolverr, turnstile-solver]
+    restart: unless-stopped
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-UTC}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    restart: unless-stopped
+
+  turnstile-solver:
+    image: ghcr.io/genguzzz/turnstile-solver:latest
+    container_name: turnstile-solver
+    init: true                          # xvfb-run must not be PID 1
+    environment:
+      - SOLVER_LISTEN=0.0.0.0:8192      # reachable on the compose network only (no published port)
+      - SOLVER_TOKEN=${SOLVER_TOKEN}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - solver-samples:/samples       # image-code samples, newest 300
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    shm_size: 256m
+    mem_limit: 900m
+    restart: unless-stopped
+
+volumes:
+  restockd-data:
+  solver-samples:

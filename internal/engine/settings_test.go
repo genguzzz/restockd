@@ -120,3 +120,14 @@ func TestSaveSettingsPrunesRemovedProxyFromSites(t *testing.T) {
 		t.Fatalf("removed proxy not pruned: a=%v b=%v", a.Egress, b.Egress)
 	}
 }
+
+func TestSolverOverlayKeepsDefaultsForEmptyFields(t *testing.T) {
+	base := DefaultSettings().Solver
+	got := base.overlay(SolverSettings{ExternalURL: "http://turnstile-solver:8192/solve", ExternalToken: "t"})
+	if got.FlareSolverrURL != base.FlareSolverrURL || got.ManualTimeoutSec != base.ManualTimeoutSec {
+		t.Fatalf("empty fields must keep defaults: %+v", got)
+	}
+	if got.ExternalURL != "http://turnstile-solver:8192/solve" || got.ExternalToken != "t" {
+		t.Fatalf("non-empty fields must override: %+v", got)
+	}
+}

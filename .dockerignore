@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+.devdata
+bin
+data
+web/node_modules
+web/dist
+**/*_test.go
+testdata

@@ -45,6 +45,23 @@ type SolverSettings struct {
 	ManualTimeoutSec int    `json:"manual_timeout_sec"`
 }
 
+// overlay 用 o 的非空字段覆盖 s。
+func (s SolverSettings) overlay(o SolverSettings) SolverSettings {
+	if o.FlareSolverrURL != "" {
+		s.FlareSolverrURL = o.FlareSolverrURL
+	}
+	if o.ExternalURL != "" {
+		s.ExternalURL = o.ExternalURL
+	}
+	if o.ExternalToken != "" {
+		s.ExternalToken = o.ExternalToken
+	}
+	if o.ManualTimeoutSec > 0 {
+		s.ManualTimeoutSec = o.ManualTimeoutSec
+	}
+	return s
+}
+
 func (s SolverSettings) manualTimeout() time.Duration {
 	if s.ManualTimeoutSec > 0 {
 		return time.Duration(s.ManualTimeoutSec) * time.Second

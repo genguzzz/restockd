@@ -62,7 +62,12 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 		return err
 	}
 	defer st.Close()
-	eng, err := engine.New(engine.Options{Store: st, Log: logger, PublicURL: publicURL})
+	solverDefaults := engine.SolverSettings{
+		FlareSolverrURL: os.Getenv("RESTOCKD_FLARESOLVERR_URL"),
+		ExternalURL:     os.Getenv("RESTOCKD_SOLVER_URL"),
+		ExternalToken:   os.Getenv("RESTOCKD_SOLVER_TOKEN"),
+	}
+	eng, err := engine.New(engine.Options{Store: st, Log: logger, PublicURL: publicURL, SolverDefaults: solverDefaults})
 	if err != nil {
 		return err
 	}

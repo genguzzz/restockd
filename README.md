@@ -54,7 +54,30 @@ cd web && npm install && npm run dev   # 前端 http://localhost:5173，/api 代
 RESTOCKD_PASSWORD=dev go run ./cmd/restockd -debug
 ```
 
-## 部署（systemd）
+## 部署（Docker Compose，推荐）
+
+一套 compose 带齐三个服务：restockd、[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr)（Cloudflare 整站质询）、
+[turnstile-solver](https://github.com/genguzzz/turnstile-solver)（Turnstile / reCAPTCHA v2 / 图片验证码）。
+镜像发布在 GHCR，支持 amd64 / arm64。
+
+```bash
+mkdir restockd && cd restockd
+curl -fsSLO https://raw.githubusercontent.com/genguzzz/restockd/main/compose.yml
+curl -fsSL https://raw.githubusercontent.com/genguzzz/restockd/main/.env.example -o .env
+sed -i "s/^SOLVER_TOKEN=.*/SOLVER_TOKEN=$(openssl rand -hex 24)/" .env
+vi .env                         # 设置 RESTOCKD_PASSWORD，可选 RESTOCKD_PUBLIC_URL / TZ
+docker compose up -d
+```
+
+- 界面只绑 `127.0.0.1:8080`（`.env` 里 `RESTOCKD_PORT` 可改），SSH 隧道访问：`ssh -L 8080:127.0.0.1:8080 <user>@<host>`，
+  或在前面放 nginx / Caddy 反向代理（SSE 需要关闭缓冲）。
+- 三个服务在同一 compose 网络里，求解服务不对外暴露端口。首次启动时 restockd 自动填好两个求解服务地址和 token；
+  之后以界面「设置 → 验证码求解」里保存的值为准。
+- 数据在命名卷 `restockd_restockd-data`（SQLite），备份：`docker compose cp restockd:/data ./backup`。
+- 代理出口跑在宿主机上时，在设置里写 `socks5://host.docker.internal:<端口>`，并让代理监听 docker 网桥地址（不只 127.0.0.1）。
+- 升级：`docker compose pull && docker compose up -d`。固定版本把 `:latest` 换成 `:<版本>` 或 `:sha-<提交>`。
+
+## 部署（systemd，单二进制）
 
 ```bash
 make build                      # 生成 bin/restockd-linux-amd64
@@ -75,12 +98,12 @@ systemctl daemon-reload && systemctl enable --now restockd
 
 ## 验证码求解
 
-restockd 本身不带打码实现，自动登录 / 锁单遇到的验证码按下面两类处理。都不配也能用：验证码会进人工收件箱并推送通知，在界面粘贴 token 或 Cookie。
+restockd 本身不带打码实现，自动登录 / 锁单遇到的验证码按下面两类处理（Docker Compose 部署已全部配好）。都不配也能用：验证码会进人工收件箱并推送通知，在界面粘贴 token 或 Cookie。
 
 | 场景 | 服务 | 设置 → 验证码求解 |
 | --- | --- | --- |
-| Cloudflare 整站质询（5 秒盾，拿 `cf_clearance`） | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr)：`docker compose -f deploy/flaresolverr.compose.yml up -d` | `FlareSolverr URL` = `http://127.0.0.1:8191`（默认值） |
-| 页面里的 Turnstile / reCAPTCHA v2 / 图片验证码（登录、结算） | [turnstile-solver](https://github.com/genguzzz/turnstile-solver)：按它的 README 部署，监听 `127.0.0.1:8192` | `外部求解服务 URL` = `http://127.0.0.1:8192/solve`，`Token` = 它的 `SOLVER_TOKEN` |
+| Cloudflare 整站质询（5 秒盾，拿 `cf_clearance`） | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | `FlareSolverr URL`：compose 部署为 `http://flaresolverr:8191`，systemd 部署为 `http://127.0.0.1:8191`（`docker compose -f deploy/flaresolverr.compose.yml up -d`） |
+| 页面里的 Turnstile / reCAPTCHA v2 / 图片验证码（登录、结算） | [turnstile-solver](https://github.com/genguzzz/turnstile-solver) | `外部求解服务 URL`：compose 部署为 `http://turnstile-solver:8192/solve`，单独部署按它的 README 为 `http://127.0.0.1:8192/solve`；`Token` = `SOLVER_TOKEN` |
 
 站点走代理出口时，两者都经同一代理访问，token / Cookie 与下单请求同 IP。
 
