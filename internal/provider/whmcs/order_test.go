@@ -160,6 +160,7 @@ type recordingSolver struct {
 	mu        sync.Mutex
 	challenge solver.Challenge
 	token     string
+	solvedBy  string
 	calls     int
 }
 
@@ -170,7 +171,7 @@ func (s *recordingSolver) Solve(_ context.Context, challenge solver.Challenge) (
 	defer s.mu.Unlock()
 	s.challenge = challenge
 	s.calls++
-	return solver.Solution{Token: s.token}, nil
+	return solver.Solution{Token: s.token, SolvedBy: s.solvedBy}, nil
 }
 
 func newOrderEnv(t *testing.T, fake *fakeWHMCS, slv solver.Solver) (*Provider, provider.Env) {

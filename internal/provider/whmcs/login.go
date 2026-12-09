@@ -27,8 +27,22 @@ var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|
 // twoFactorPattern 登录后要求二次验证（暂不支持自动完成）。
 var twoFactorPattern = regexp.MustCompile(`(?i)two[- ]factor|2fa|二次验证|二次驗證|双重验证|雙重驗證|两步验证|兩步驟驗證|兩步驗證`)
 
-// errCaptchaRejected 站点拒收了求解得到的验证码 token。
+// errCaptchaRejected 站点拒收了验证码 token。
 var errCaptchaRejected = errors.New("login captcha not accepted")
+
+// captchaRejection 带上求解者：只有自动求解（外部服务）才值得整体重试；没识别出验证码或人工给的 token 重试也没用。
+type captchaRejection struct {
+	solvedBy string
+	message  string
+}
+
+func (e *captchaRejection) Error() string {
+	return fmt.Sprintf("%s (solved by %s): %s", errCaptchaRejected, cmp.Or(e.solvedBy, "none"), e.message)
+}
+
+func (e *captchaRejection) Unwrap() error { return errCaptchaRejected }
+
+func (e *captchaRejection) retryable() bool { return e.solvedBy != "" && e.solvedBy != "manual" }
 
 // captchaLoginAttempts 验证码被拒时整个登录流程（重新取页、重新求解）最多做几次：有的站点只接受约 1 秒内提交的 token，
 // 偶尔会落在窗口外（sixtynet 实测单次约 75% 通过）。
@@ -39,7 +53,8 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	var lastErr error
 	for range captchaLoginAttempts {
 		info, err := p.loginOnce(ctx, env, creds)
-		if !errors.Is(err, errCaptchaRejected) {
+		var rejected *captchaRejection
+		if !errors.As(err, &rejected) || !rejected.retryable() {
 			return info, err
 		}
 		lastErr = err
@@ -91,7 +106,7 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 		}
 		if captchaMessagePattern.MatchString(message) {
 			// 验证码没通过不代表密码错：不能按 ErrLoginFailed 处理（那会标记凭据被拒、停掉自动登录）。
-			return provider.SessionInfo{}, fmt.Errorf("%w (solved by %s): %s", errCaptchaRejected, cmp.Or(solvedBy, "none"), message)
+			return provider.SessionInfo{}, &captchaRejection{solvedBy: solvedBy, message: message}
 		}
 		return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}

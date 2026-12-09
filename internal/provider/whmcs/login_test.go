@@ -212,7 +212,7 @@ func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
 	}))
 	defer server.Close()
 	p, env := newLoginEnv(t, server)
-	record := &recordingSolver{token: "tok"}
+	record := &recordingSolver{token: "tok", solvedBy: "external"}
 	env.Solver = record
 	_, err = p.Login(context.Background(), env, domain.Credentials{Username: "me@example.com", Password: "right"})
 	if !errors.Is(err, errCaptchaRejected) || errors.Is(err, provider.ErrLoginFailed) {
@@ -223,5 +223,11 @@ func TestLoginNativeRecaptchaClickAndRetry(t *testing.T) {
 	}
 	if got := record.challenge; got.Click != "#login" || !got.Invisible {
 		t.Fatalf("login challenge must ask for a real click on #login: %+v", got)
+	}
+	// 人工给的 token 被拒：不重试（否则界面上反复弹出人工验证）。
+	posts, record.calls = 0, 0
+	record.solvedBy = "manual"
+	if _, err = p.Login(context.Background(), env, domain.Credentials{Username: "me@example.com", Password: "right"}); !errors.Is(err, errCaptchaRejected) || posts != 1 {
+		t.Fatalf("manual token rejection must not retry: %d posts, %v", posts, err)
 	}
 }
