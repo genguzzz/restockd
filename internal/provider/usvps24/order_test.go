@@ -459,3 +459,36 @@ func TestPlaceOrderEmailUnverified(t *testing.T) {
 		t.Fatalf("want email-unverified rejection without submitting, got %v (checkout=%d vcode=%d)", err, fake.checkoutHits, fake.vcodeHits)
 	}
 }
+
+// 站点存在生效中的全站促销且商品未标记 no_discount：未显式填优惠码时自动尝试并带入下单。
+func TestAutoAppliesActiveSitePromo(t *testing.T) {
+	fake := newFakeSite(t, true)
+	now := time.Now().UTC()
+	fake.page["props"].(map[string]any)["promo"] = map[string]any{
+		"code":      "bf2026",
+		"percent":   20,
+		"starts_at": now.Add(-time.Hour).UnixMilli(),
+		"ends_at":   now.Add(time.Hour).UnixMilli(),
+	}
+	p, env := newEnv(t, fake, nil)
+
+	quote, err := p.Quote(context.Background(), env, domain.OrderSpec{ProductID: "21", Cycle: domain.CycleMonthly, Qty: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !quote.CouponValid || quote.Discount.Cents != 3760 {
+		t.Fatalf("want active site promo auto-applied, got %+v", quote)
+	}
+
+	// no_discount=true 的特价商品必须跳过自动促销。
+	for _, raw := range fake.page["props"].(map[string]any)["products"].([]any) {
+		raw.(map[string]any)["no_discount"] = true
+	}
+	quote, err = p.Quote(context.Background(), env, domain.OrderSpec{ProductID: "21", Cycle: domain.CycleMonthly, Qty: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quote.CouponValid || quote.Discount.Cents != 0 {
+		t.Fatalf("no_discount product must skip auto promo, got %+v", quote)
+	}
+}

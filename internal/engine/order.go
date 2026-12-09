@@ -145,10 +145,28 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 		return domain.OrderResult{}, fmt.Errorf("prepare: %w", err)
 	}
 	order.Spec = withAccountDefaults(order.Spec, *c.account)
+	autoPromo := e.applyActivePromo(ctx, site, order.ProductID, &order.Spec)
 	orderer, ok := c.inst.(provider.Orderer)
 	if !ok {
 		return domain.OrderResult{}, ErrNoOrderer
 	}
+	e.log.Info("order start",
+		"order", order.ID,
+		"site", site.ID,
+		"watch", order.WatchID,
+		"account", order.AccountID,
+		"product", order.ProductID,
+		"name", order.ProductName,
+		"cycle", order.Spec.Cycle,
+		"qty", order.Spec.Qty,
+		"coupon", order.Spec.Coupon,
+		"auto_promo", autoPromo,
+		"gateway", order.Spec.Gateway,
+		"os", order.Spec.OS,
+		"options", order.Spec.Options,
+		"auto", automatic,
+		"dry_run", order.Spec.DryRun,
+	)
 	var result domain.OrderResult
 	for attempt := 1; ; attempt++ {
 		err = e.run(ctx, c, true, func() error {
@@ -156,16 +174,42 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 			result, placeErr = orderer.PlaceOrder(ctx, c.env, order.Spec)
 			return placeErr
 		})
+		if err != nil && autoPromo != "" && errors.Is(err, provider.ErrCouponInvalid) {
+			// 自动应用的站点公开促销码不适用于该商品：回退原价下单，避免错过补货；用户手填的优惠码仍严格中止。
+			e.log.Warn("auto site promo rejected for product, retrying without coupon",
+				"order", order.ID,
+				"site", site.ID,
+				"product", order.ProductID,
+				"coupon", autoPromo,
+				"err", err,
+			)
+			autoPromo = ""
+			order.Spec.Coupon = ""
+			attempt = 0
+			continue
+		}
 		if err == nil || !retryable(err) || attempt == maxAttempts {
 			return result, err
 		}
-		e.log.Info("order attempt failed, retrying", "order", order.ID, "attempt", attempt, "err", err)
+		e.log.Info("order attempt failed, retrying", "order", order.ID, "site", site.ID, "product", order.ProductID, "attempt", attempt, "err", err)
 		select {
 		case <-ctx.Done():
 			return result, err
 		case <-time.After(attemptDelay):
 		}
 	}
+}
+
+// applyActivePromo 当下单未指定优惠码（关注与账号默认都为空）、站点当前有生效的公开促销且商品支持优惠时，自动填入促销码并返回该码。
+func (e *Engine) applyActivePromo(ctx context.Context, site domain.Site, productID string, spec *domain.OrderSpec) string {
+	if spec.Coupon != "" || !site.ActivePromo.Active(time.Now()) {
+		return ""
+	}
+	if product, err := e.store.GetProduct(ctx, site.ID, productID); err == nil && product.NoDiscount {
+		return ""
+	}
+	spec.Coupon = site.ActivePromo.Code
+	return site.ActivePromo.Code
 }
 
 // finishOrder 唯一的收尾路径：定状态、保存、广播、记事件与通知。
@@ -194,6 +238,25 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 	if saveErr := e.store.SaveOrder(ctx, *order); saveErr != nil {
 		e.log.Warn("save order", "err", saveErr)
 	}
+	e.log.Info("order finished",
+		"order", order.ID,
+		"site", site.ID,
+		"watch", order.WatchID,
+		"account", order.AccountID,
+		"product", order.ProductID,
+		"name", order.ProductName,
+		"status", order.Status,
+		"cycle", order.Spec.Cycle,
+		"coupon", order.Spec.Coupon,
+		"gateway", order.Spec.Gateway,
+		"total", order.Result.Total.String(),
+		"order_id", order.Result.OrderID,
+		"invoice_id", order.Result.InvoiceID,
+		"pay_url", order.Result.PayURL,
+		"duration_ms", order.DurationMs,
+		"message", order.Result.Message,
+		"err", order.Error,
+	)
 	e.bus.Publish("order", *order)
 	event, message := orderNotice(site, *order)
 	e.recordEvent(ctx, event, message)
@@ -288,12 +351,28 @@ func (e *Engine) QuoteWatch(ctx context.Context, watchID string) (domain.Quote, 
 	if !ok {
 		return domain.Quote{}, ErrNoOrderer
 	}
+	spec := withAccountDefaults(watchSpec(watch, true), *c.account)
+	autoPromo := e.applyActivePromo(ctx, site, watch.ProductID, &spec)
 	var quote domain.Quote
 	err = e.run(ctx, c, true, func() error {
 		var quoteErr error
-		quote, quoteErr = orderer.Quote(ctx, c.env, withAccountDefaults(watchSpec(watch, true), *c.account))
+		quote, quoteErr = orderer.Quote(ctx, c.env, spec)
 		return quoteErr
 	})
+	e.log.Info("quote watch",
+		"site", site.ID,
+		"watch", watch.ID,
+		"product", watch.ProductID,
+		"cycle", spec.Cycle,
+		"coupon", spec.Coupon,
+		"auto_promo", autoPromo,
+		"subtotal", quote.Subtotal.String(),
+		"discount", quote.Discount.String(),
+		"total", quote.Total.String(),
+		"coupon_valid", quote.CouponValid,
+		"message", quote.Message,
+		"err", err,
+	)
 	return quote, err
 }
 

@@ -317,3 +317,105 @@ func TestSameAccountWatchesSerializeOrders(t *testing.T) {
 		}
 	}
 }
+
+type promoTestProvider struct {
+	promo        *domain.Promo
+	rejectCoupon bool
+	seenCoupons  []string
+}
+
+var promoTestState = &promoTestProvider{}
+
+func init() {
+	provider.Register(provider.Meta{Kind: "promotest", Name: "PromoTest", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+		return promoTestState, nil
+	})
+}
+
+func (p *promoTestProvider) Meta() provider.Meta {
+	meta, _ := provider.Lookup("promotest")
+	return meta
+}
+
+func (p *promoTestProvider) Catalog(context.Context, provider.Env) (domain.Catalog, error) {
+	regular := product("p1", domain.StockIn, 1000)
+	noDisc := product("p2", domain.StockIn, 1000)
+	noDisc.NoDiscount = true
+	return domain.Catalog{Promo: p.promo, Products: []domain.Product{regular, noDisc}}, nil
+}
+
+func (p *promoTestProvider) Quote(_ context.Context, _ provider.Env, spec domain.OrderSpec) (domain.Quote, error) {
+	return domain.Quote{Total: domain.Money{Cents: 1000, Currency: "USD"}, CouponValid: spec.Coupon != ""}, nil
+}
+
+func (p *promoTestProvider) PlaceOrder(_ context.Context, _ provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	p.seenCoupons = append(p.seenCoupons, spec.Coupon)
+	if p.rejectCoupon && spec.Coupon != "" {
+		return domain.OrderResult{}, provider.ErrCouponInvalid
+	}
+	return domain.OrderResult{OrderID: "ord-" + spec.ProductID, InvoiceID: "inv-" + spec.ProductID, Total: domain.Money{Cents: 850, Currency: "USD"}}, nil
+}
+
+func TestActiveSitePromoAutoApplyAndFallback(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	promoTestState.promo = &domain.Promo{Code: "FALL15", Percent: 15, StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour)}
+	promoTestState.rejectCoupon = false
+	promoTestState.seenCoupons = nil
+
+	engine, st, _ := newOrderEngine(t)
+	site, err := engine.SaveSite(ctx, domain.Site{ID: "pt1", Kind: "promotest", Name: "PromoTest", BaseURL: "https://promo.test", Enabled: true, Config: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.PollNow(ctx, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	savedSite, err := st.GetSite(ctx, site.ID)
+	if err != nil || savedSite.ActivePromo == nil || savedSite.ActivePromo.Code != "FALL15" {
+		t.Fatalf("site ActivePromo not persisted: %+v err=%v", savedSite.ActivePromo, err)
+	}
+	account, err := engine.SaveAccount(ctx, AccountInput{SiteID: site.ID, Label: "main", Cookies: []*http.Cookie{{Name: "sid", Value: "s1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 普通商品未填优惠码：自动套用站点促销 FALL15。
+	ord, err := engine.OrderProduct(ctx, site.ID, "p1", ProductOrderInput{AccountID: account.ID, OrderSpec: domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1}})
+	if err != nil || ord.Status != domain.OrderPlaced {
+		t.Fatalf("order p1 failed: %+v err=%v", ord, err)
+	}
+	if len(promoTestState.seenCoupons) != 1 || promoTestState.seenCoupons[0] != "FALL15" {
+		t.Fatalf("want auto coupon FALL15, saw %v", promoTestState.seenCoupons)
+	}
+
+	// 2. no_discount 商品跳过自动促销。
+	promoTestState.seenCoupons = nil
+	if _, err := engine.OrderProduct(ctx, site.ID, "p2", ProductOrderInput{AccountID: account.ID, OrderSpec: domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1}}); err != nil {
+		t.Fatalf("order p2 failed: %v", err)
+	}
+	if len(promoTestState.seenCoupons) != 1 || promoTestState.seenCoupons[0] != "" {
+		t.Fatalf("no_discount product must not receive auto coupon, saw %v", promoTestState.seenCoupons)
+	}
+
+	// 3. 自动套用的站点促销被拒：自动去掉优惠码重试并成功。
+	promoTestState.rejectCoupon = true
+	promoTestState.seenCoupons = nil
+	ord, err = engine.OrderProduct(ctx, site.ID, "p1", ProductOrderInput{AccountID: account.ID, Force: true, OrderSpec: domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1}})
+	if err != nil || ord.Status != domain.OrderPlaced {
+		t.Fatalf("auto promo rejection must fall back cleanly: %+v err=%v", ord, err)
+	}
+	if len(promoTestState.seenCoupons) != 2 || promoTestState.seenCoupons[0] != "FALL15" || promoTestState.seenCoupons[1] != "" {
+		t.Fatalf("want [FALL15, \"\"], saw %v", promoTestState.seenCoupons)
+	}
+
+	// 4. 用户手动填的优惠码被拒：严格失败，不原价下单。
+	promoTestState.seenCoupons = nil
+	ord, err = engine.OrderProduct(ctx, site.ID, "p1", ProductOrderInput{AccountID: account.ID, Force: true, OrderSpec: domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1, Coupon: "USERBAD"}})
+	if !errors.Is(err, provider.ErrCouponInvalid) || ord.Status != domain.OrderFailed {
+		t.Fatalf("explicit coupon rejection must fail: %+v err=%v", ord, err)
+	}
+	if len(promoTestState.seenCoupons) != 1 || promoTestState.seenCoupons[0] != "USERBAD" {
+		t.Fatalf("explicit coupon must not retry without coupon, saw %v", promoTestState.seenCoupons)
+	}
+}

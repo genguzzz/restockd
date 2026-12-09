@@ -96,7 +96,8 @@ func (p *Provider) Meta() provider.Meta { return meta() }
 // ---- catalog ----
 
 type rawCatalog struct {
-	Plans          []rawPlan `json:"plans"`
+	Plans          []rawPlan          `json:"plans"`
+	TermDiscounts  map[string]float64 `json:"term_discounts"`
 	PaymentMethods []struct {
 		Key    string `json:"key"`
 		Status string `json:"status"`
@@ -427,6 +428,22 @@ func (p *Provider) quote(ctx context.Context, env provider.Env, payload orderPay
 	if payload.Coupon != nil && q.CouponCode == nil {
 		quote.Message = "coupon does not apply to this selection"
 	}
+	coupon := ""
+	if payload.Coupon != nil {
+		coupon = *payload.Coupon
+	}
+	env.Logger().Info("blossom quote",
+		"plan", payload.Plan,
+		"months", payload.TermMonths,
+		"os", payload.OS,
+		"addons", payload.Addons,
+		"gateway", payload.Provider,
+		"coupon", coupon,
+		"coupon_valid", quote.CouponValid,
+		"subtotal", quote.Subtotal.String(),
+		"discount", quote.Discount.String(),
+		"total", quote.Total.String(),
+	)
 	return quote, nil
 }
 
@@ -490,6 +507,16 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		err = p.call(ctx, env, http.MethodPost, "/api/checkout", payload, &resp)
 	}
 	timings.Lap("checkout")
+	env.Logger().Info("blossom checkout",
+		"plan", payload.Plan,
+		"months", payload.TermMonths,
+		"gateway", cmp.Or(resp.Provider, payload.Provider),
+		"total", quote.Total.String(),
+		"order_id", resp.OrderID.String(),
+		"status", resp.Status,
+		"mode", resp.Mode,
+		"err", err,
+	)
 	if err != nil {
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("checkout: %w; %s", rejected(err), timings)
 	}

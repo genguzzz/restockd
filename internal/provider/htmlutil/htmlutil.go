@@ -210,3 +210,105 @@ func Title(body []byte) string {
 	}
 	return CleanText(doc.Find("title").First().Text())
 }
+
+// SummarizeConfigureForm 提取 WHMCS 类商品配置表单里可供回溯的周期（含折扣/立省标签）与 configoption 选项，
+// 跳过密码 / 令牌等敏感字段。
+func SummarizeConfigureForm(form *goquery.Selection, selected url.Values) (cycles []string, options []string) {
+	seenCycle := map[string]bool{}
+	form.Find(`select[name="billingcycle"] option`).Each(func(_ int, opt *goquery.Selection) {
+		val := strings.TrimSpace(opt.AttrOr("value", ""))
+		if val == "" || seenCycle[val] {
+			return
+		}
+		seenCycle[val] = true
+		if label := CleanText(opt.Text()); label != "" {
+			cycles = append(cycles, val+"="+label)
+		} else {
+			cycles = append(cycles, val)
+		}
+	})
+	form.Find(`input[name="billingcycle"]`).Each(func(_ int, inp *goquery.Selection) {
+		val := strings.TrimSpace(inp.AttrOr("value", ""))
+		if val == "" || seenCycle[val] {
+			return
+		}
+		seenCycle[val] = true
+		if label := CleanText(inp.Closest("label, .panel, .radio").Text()); label != "" {
+			cycles = append(cycles, val+"="+label)
+		} else {
+			cycles = append(cycles, val)
+		}
+	})
+	seenOpt := map[string]bool{}
+	form.Find(`select[name^="configoption"], input[name^="configoption"]`).Each(func(_ int, node *goquery.Selection) {
+		name := strings.TrimSpace(node.AttrOr("name", ""))
+		if name == "" || seenOpt[name] {
+			return
+		}
+		selVal := selected.Get(name)
+		label := ""
+		if goquery.NodeName(node) == "select" {
+			seenOpt[name] = true
+			node.Find("option").EachWithBreak(func(_ int, opt *goquery.Selection) bool {
+				if strings.TrimSpace(opt.AttrOr("value", "")) == selVal {
+					label = CleanText(opt.Text())
+					return false
+				}
+				return true
+			})
+		} else {
+			if node.AttrOr("value", "") != selVal && selVal != "" {
+				return
+			}
+			seenOpt[name] = true
+			label = CleanText(node.Closest("label").Text())
+		}
+		entry := name + "=" + selVal
+		if label != "" {
+			entry += "(" + label + ")"
+		}
+		options = append(options, entry)
+	})
+	return cycles, options
+}
+
+// DetectPagePromos 从购物车 / 结算页结构化控件里提取站点预填或可供选择的促销码（不从正文乱猜，避免误判）。
+func DetectPagePromos(doc *goquery.Document) []string {
+	var codes []string
+	seen := map[string]bool{}
+	add := func(raw string) {
+		code := strings.TrimSpace(raw)
+		if code == "" || len(code) > 40 || strings.ContainsAny(code, " \t\r\n") || seen[strings.ToLower(code)] {
+			return
+		}
+		seen[strings.ToLower(code)] = true
+		codes = append(codes, code)
+	}
+	doc.Find(`input[name="promocode"]`).Each(func(_ int, inp *goquery.Selection) {
+		if t := strings.ToLower(inp.AttrOr("type", "text")); t == "radio" || t == "checkbox" || t == "text" || t == "hidden" {
+			add(inp.AttrOr("value", ""))
+		}
+	})
+	doc.Find(`select[name="promocode"] option`).Each(func(_ int, opt *goquery.Selection) {
+		add(opt.AttrOr("value", ""))
+	})
+	doc.Find(`[data-promo], [data-promocode], [data-coupon]`).Each(func(_ int, node *goquery.Selection) {
+		for _, attr := range []string{"data-promo", "data-promocode", "data-coupon"} {
+			add(node.AttrOr(attr, ""))
+		}
+	})
+	return codes
+}
+
+// ListGateways 列出结算表单里所有可选的支付方式代码（去重保序）。
+func ListGateways(form *goquery.Selection) []string {
+	var gateways []string
+	seen := map[string]bool{}
+	form.Find(`input[name="paymentmethod"], select[name="paymentmethod"] option`).Each(func(_ int, node *goquery.Selection) {
+		if value := strings.TrimSpace(node.AttrOr("value", "")); value != "" && !seen[value] {
+			seen[value] = true
+			gateways = append(gateways, value)
+		}
+	})
+	return gateways
+}

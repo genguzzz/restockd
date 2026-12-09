@@ -320,16 +320,26 @@ func planStock(plan stockPlan) domain.Stock {
 	}
 }
 
+func parsePromo(raw *rawPromo) *domain.Promo {
+	if raw == nil || strings.TrimSpace(raw.Code) == "" {
+		return nil
+	}
+	promo := &domain.Promo{Code: strings.TrimSpace(raw.Code), Percent: raw.Percent}
+	if raw.StartsAt > 0 {
+		promo.StartsAt = time.UnixMilli(raw.StartsAt).UTC()
+	}
+	if raw.EndsAt > 0 {
+		promo.EndsAt = time.UnixMilli(raw.EndsAt).UTC()
+	}
+	return promo
+}
+
 // catalogExtras 下单页里与单个商品无关的目录信息：支付方式与全站促销。
 func catalogExtras(props *checkoutProps) domain.Catalog {
 	if props == nil {
 		return domain.Catalog{}
 	}
-	catalog := domain.Catalog{Gateways: props.Gateways}
-	if props.Promo != nil && props.Promo.Code != "" {
-		catalog.Promo = &domain.Promo{Code: props.Promo.Code, Percent: props.Promo.Percent, StartsAt: time.UnixMilli(props.Promo.StartsAt).UTC(), EndsAt: time.UnixMilli(props.Promo.EndsAt).UTC()}
-	}
-	return catalog
+	return domain.Catalog{Gateways: props.Gateways, Promo: parsePromo(props.Promo)}
 }
 
 var optionLabels = map[string]string{"bandwidth_mbps": "带宽 (Mbps)", "ip_count": "IP 数量"}
@@ -579,7 +589,7 @@ type couponPreview struct {
 	Errors        map[string]any `json:"errors"`
 }
 
-// Quote 校验优惠码并计算应付金额。
+// Quote 校验优惠码并计算应付金额；未显式指定优惠码且站点有生效促销（商品未标记 no_discount）时自动尝试应用。
 func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.Quote, error) {
 	props, _, err := p.ensureSession(ctx, env)
 	if err != nil {
@@ -589,7 +599,59 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	return p.quote(ctx, env, product, spec)
+	quote, _, err := p.quoteWithAutoPromo(ctx, env, props, product, spec)
+	return quote, err
+}
+
+func (p *Provider) quoteWithAutoPromo(ctx context.Context, env provider.Env, props *checkoutProps, product rawProduct, spec domain.OrderSpec) (domain.Quote, string, error) {
+	effectiveCoupon := spec.Coupon
+	var sitePromoCode string
+	if sitePromo := parsePromo(props.Promo); sitePromo != nil {
+		sitePromoCode = sitePromo.Code
+		if effectiveCoupon == "" && !product.NoDiscount && sitePromo.Active(time.Now().UTC()) {
+			autoSpec := spec
+			autoSpec.Coupon = sitePromo.Code
+			autoQuote, err := p.quote(ctx, env, product, autoSpec)
+			if err != nil {
+				return domain.Quote{}, "", err
+			}
+			if autoQuote.CouponValid {
+				autoQuote.Message = fmt.Sprintf("auto promo %s applied", sitePromo.Code)
+				logOf(env).Info("usvps24 auto promo applied",
+					"product", spec.ProductID,
+					"cycle", spec.Cycle,
+					"code", sitePromo.Code,
+					"subtotal", autoQuote.Subtotal.String(),
+					"discount", autoQuote.Discount.String(),
+					"total", autoQuote.Total.String(),
+				)
+				return autoQuote, sitePromo.Code, nil
+			}
+			logOf(env).Info("usvps24 auto promo skipped",
+				"product", spec.ProductID,
+				"cycle", spec.Cycle,
+				"code", sitePromo.Code,
+				"reason", autoQuote.Message,
+			)
+		}
+	}
+	quote, err := p.quote(ctx, env, product, spec)
+	if err != nil {
+		return domain.Quote{}, effectiveCoupon, err
+	}
+	logOf(env).Info("usvps24 quote",
+		"product", spec.ProductID,
+		"cycle", spec.Cycle,
+		"qty", spec.Qty,
+		"coupon", effectiveCoupon,
+		"coupon_valid", quote.CouponValid,
+		"site_promo", sitePromoCode,
+		"no_discount", product.NoDiscount,
+		"subtotal", quote.Subtotal.String(),
+		"discount", quote.Discount.String(),
+		"total", quote.Total.String(),
+	)
+	return quote, effectiveCoupon, nil
 }
 
 func (p *Provider) quote(ctx context.Context, env provider.Env, product rawProduct, spec domain.OrderSpec) (domain.Quote, error) {
@@ -684,13 +746,14 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if props.EmailVerified != nil && !*props.EmailVerified {
 		return domain.OrderResult{}, errEmailUnverified
 	}
-	quote, err := p.quote(ctx, env, product, spec)
+	quote, effectiveCoupon, err := p.quoteWithAutoPromo(ctx, env, props, product, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
 	}
 	if spec.Coupon != "" && !quote.CouponValid {
 		return domain.OrderResult{}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
 	}
+	spec.Coupon = effectiveCoupon
 	gateway := spec.Gateway
 	if gateway == "" && len(props.Gateways) > 0 {
 		gateway = props.Gateways[0]
@@ -749,8 +812,20 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		}
 		timings.Lap("submit")
 		result, err = parseCheckoutResult(resp, p.baseURL, quote)
-		logOf(env).Info("usvps24 checkout", "product", spec.ProductID, "attempt", attempt, "img_captcha", payload["img_captcha"],
-			"http", resp.StatusCode, "invoice", result.InvoiceID, "err", err)
+		logOf(env).Info("usvps24 checkout",
+			"product", spec.ProductID,
+			"cycle", spec.Cycle,
+			"coupon", spec.Coupon,
+			"gateway", gateway,
+			"subtotal", quote.Subtotal.String(),
+			"discount", quote.Discount.String(),
+			"total", quote.Total.String(),
+			"attempt", attempt,
+			"img_captcha", payload["img_captcha"],
+			"http", resp.StatusCode,
+			"invoice", result.InvoiceID,
+			"err", err,
+		)
 		retry := attempt < maxCheckoutAttempts
 		switch {
 		case retry && errors.Is(err, errImageCode):

@@ -146,6 +146,14 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	timings.Lap("submit")
 	result, err := parseCompletion(done, p.baseURL, quote)
+	env.Logger().Info("dmit checkout submit",
+		"product", spec.ProductID,
+		"gateway", gateway,
+		"total", result.Total.String(),
+		"order_id", result.OrderID,
+		"invoice_id", result.InvoiceID,
+		"err", err,
+	)
 	result.Message = timings.Append(result.Message)
 	return result, err
 }
@@ -157,6 +165,17 @@ const (
 	promoAccepted
 	promoRejected
 )
+
+func (r promoResult) String() string {
+	switch r {
+	case promoAccepted:
+		return "accepted"
+	case promoRejected:
+		return "rejected"
+	default:
+		return "unknown"
+	}
+}
 
 func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec domain.OrderSpec) (*page, domain.Quote, promoResult, error) {
 	if err := p.emptyCart(ctx, env); err != nil {
@@ -186,6 +205,35 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 		return nil, domain.Quote{}, promoUnknown, fmt.Errorf("checkout form not found (cart empty or product unavailable)")
 	}
 	fillTotals(checkout.doc, &quote)
+	pagePromos := htmlutil.DetectPagePromos(checkout.doc)
+	if spec.Coupon == "" && quote.Discount.Cents == 0 && len(pagePromos) > 0 {
+		code := pagePromos[0]
+		autoStatus, autoMsg, autoErr := p.applyPromo(ctx, env, code)
+		if autoErr == nil && autoStatus != promoRejected {
+			if refreshed, refErr := p.getAuth(ctx, env, "/cart.php?a=checkout&language=english"); refErr == nil && checkoutFormNode(refreshed.doc).Length() > 0 {
+				var refreshedQuote domain.Quote
+				fillTotals(refreshed.doc, &refreshedQuote)
+				if autoStatus == promoAccepted || refreshedQuote.Discount.Cents > 0 || (quote.Total.Cents > 0 && refreshedQuote.Total.Cents < quote.Total.Cents) || promoApplied(refreshed.doc, code) {
+					checkout = refreshed
+					quote = refreshedQuote
+					quote.CouponValid = true
+					quote.Message = fmt.Sprintf("auto promo %s applied", code)
+					promo = promoAccepted
+					env.Logger().Info("dmit auto promo applied",
+						"product", spec.ProductID,
+						"code", code,
+						"subtotal", quote.Subtotal.String(),
+						"discount", quote.Discount.String(),
+						"total", quote.Total.String(),
+					)
+				} else {
+					env.Logger().Info("dmit auto promo skipped", "product", spec.ProductID, "code", code, "reason", "no discount shown")
+				}
+			}
+		} else {
+			env.Logger().Info("dmit auto promo skipped", "product", spec.ProductID, "code", code, "reason", autoMsg, "err", autoErr)
+		}
+	}
 	if spec.Coupon != "" && promo == promoUnknown {
 		switch {
 		case promoApplied(checkout.doc, spec.Coupon):
@@ -195,6 +243,17 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 		}
 		quote.CouponValid = promo == promoAccepted
 	}
+	env.Logger().Info("dmit checkout prepared",
+		"product", spec.ProductID,
+		"cycle", spec.Cycle,
+		"coupon", spec.Coupon,
+		"promo_status", promo.String(),
+		"page_promos", pagePromos,
+		"subtotal", quote.Subtotal.String(),
+		"discount", quote.Discount.String(),
+		"total", quote.Total.String(),
+		"gateways", htmlutil.ListGateways(checkoutFormNode(checkout.doc)),
+	)
 	return checkout, quote, promo, nil
 }
 
@@ -264,6 +323,13 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, spec domain
 	for key, value := range spec.Options {
 		values.Set(key, value)
 	}
+	cycles, options := htmlutil.SummarizeConfigureForm(form, values)
+	env.Logger().Info("dmit configure",
+		"product", spec.ProductID,
+		"cycle", values.Get("billingcycle"),
+		"cycles_offered", cycles,
+		"config_options", options,
+	)
 	if values.Get("token") == "" {
 		values.Set("token", htmlutil.CSRFToken(conf.doc, conf.resp.Body))
 	}

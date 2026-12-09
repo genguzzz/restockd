@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -159,7 +161,16 @@ func (e *Engine) PollProduct(ctx context.Context, siteID, productID string) (Pro
 	if err := e.store.UpsertProduct(ctx, site.ID, refreshed); err != nil {
 		return ProductPollResult{}, err
 	}
-	e.log.Debug("polled product", "site", site.ID, "product", refreshed.ID, "status", refreshed.Stock.Status, "elapsed", time.Since(started))
+	e.log.Info("polled product",
+		"site", site.ID,
+		"product", refreshed.ID,
+		"name", refreshed.Name,
+		"status", refreshed.Stock.Status,
+		"qty", stockQtyText(refreshed.Stock),
+		"prices", pricesText(refreshed.Prices),
+		"no_discount", refreshed.NoDiscount,
+		"elapsed", time.Since(started),
+	)
 	changes := Diff(site.ID, []domain.Product{current}, []domain.Product{refreshed})
 	history := e.trackProductStock(ctx, site.ID, refreshed, changes)
 	watches, err := e.store.ListWatches(ctx, site.ID)
@@ -173,6 +184,7 @@ func (e *Engine) PollProduct(ctx context.Context, siteID, productID string) (Pro
 			continue
 		}
 		change.Detail = withStockHistory(change, history, time.Now())
+		e.logProductChange(site.ID, change, byID[change.ProductID])
 		event, message := stockNotice(site, change, watched, byID)
 		e.recordEvent(ctx, event, message)
 	}
@@ -290,7 +302,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 		})
 	}
 	if err != nil {
-		e.markPollResult(ctx, site.ID, err)
+		e.markPollResult(ctx, site.ID, err, nil)
 		e.reportPollError(ctx, site, err)
 		return 0, err
 	}
@@ -307,12 +319,13 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 	if err := e.store.ReplaceProducts(ctx, site.ID, catalog.Products); err != nil {
 		return 0, err
 	}
-	e.markPollResult(ctx, site.ID, nil)
+	site.ActivePromo = catalog.Promo
+	e.markPollResult(ctx, site.ID, nil, catalog.Promo)
 	if site.LastError != "" {
 		event, message := pollRecoveredNotice(site)
 		e.recordEvent(ctx, event, message)
 	}
-	e.log.Debug("polled", "site", site.ID, "products", len(catalog.Products), "elapsed", time.Since(started))
+	e.log.Debug("polled", "site", site.ID, "products", len(catalog.Products), "promo", promoCode(catalog.Promo), "elapsed", time.Since(started))
 	watches, err := e.store.ListWatches(ctx, site.ID)
 	if err != nil {
 		return len(catalog.Products), err
@@ -332,6 +345,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 			continue
 		}
 		change.Detail = withStockHistory(change, history, time.Now())
+		e.logProductChange(site.ID, change, byID[change.ProductID])
 		event, message := stockNotice(site, change, watched, byID)
 		e.recordEvent(ctx, event, message)
 	}
@@ -399,7 +413,7 @@ func (e *Engine) reportPollError(ctx context.Context, site domain.Site, err erro
 	e.recordEvent(ctx, event, message)
 }
 
-func (e *Engine) markPollResult(ctx context.Context, siteID string, pollErr error) {
+func (e *Engine) markPollResult(ctx context.Context, siteID string, pollErr error, promo *domain.Promo) {
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
 	site, err := e.store.GetSite(ctx, siteID)
@@ -410,10 +424,59 @@ func (e *Engine) markPollResult(ctx context.Context, siteID string, pollErr erro
 	site.LastError = ""
 	if pollErr != nil {
 		site.LastError = pollErr.Error()
+	} else {
+		if !site.ActivePromo.Equal(promo) {
+			if promo != nil && promo.Code != "" {
+				e.log.Info("site promo detected", "site", site.ID, "code", promo.Code, "percent", promo.Percent, "starts_at", promo.StartsAt, "ends_at", promo.EndsAt)
+			} else if site.ActivePromo != nil {
+				e.log.Info("site promo cleared", "site", site.ID, "prev_code", site.ActivePromo.Code)
+			}
+		}
+		site.ActivePromo = promo
 	}
 	if err := e.store.SaveSite(ctx, site); err != nil {
 		e.log.Warn("save site status", "err", err)
 	}
+}
+
+func (e *Engine) logProductChange(siteID string, change domain.Event, prod domain.Product) {
+	e.log.Info("product change",
+		"site", siteID,
+		"type", change.Type,
+		"product", change.ProductID,
+		"name", prod.Name,
+		"group", prod.Group,
+		"status", prod.Stock.Status,
+		"qty", stockQtyText(prod.Stock),
+		"prices", pricesText(prod.Prices),
+		"no_discount", prod.NoDiscount,
+		"detail", change.Detail,
+	)
+}
+
+func stockQtyText(stock domain.Stock) string {
+	if stock.Qty == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d", *stock.Qty)
+}
+
+func pricesText(prices []domain.Price) string {
+	if len(prices) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(prices))
+	for _, p := range prices {
+		parts = append(parts, fmt.Sprintf("%s=%s", p.Cycle, p.Amount))
+	}
+	return strings.Join(parts, ",")
+}
+
+func promoCode(promo *domain.Promo) string {
+	if promo == nil {
+		return ""
+	}
+	return promo.Code
 }
 
 func (e *Engine) markNextPoll(ctx context.Context, siteID string, next time.Time, failures int) {

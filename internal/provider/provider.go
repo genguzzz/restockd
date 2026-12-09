@@ -113,6 +113,14 @@ func (env Env) AccountID() string {
 	return env.Account.ID
 }
 
+// Logger 返回当前调用绑定的结构化日志器；测试中未注入时回退到默认日志器。
+func (env Env) Logger() *slog.Logger {
+	if env.Log != nil {
+		return env.Log
+	}
+	return slog.Default()
+}
+
 // proxyHinter 能报告当前出口代理的 Client（egress.Client）：验证码要在提交表单的同一出口上求解。
 type proxyHinter interface {
 	ProxyFor(rawURL string) string

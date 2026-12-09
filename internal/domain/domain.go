@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -150,6 +151,28 @@ type Promo struct {
 	EndsAt   time.Time `json:"ends_at,omitempty"`
 }
 
+// Active 促销码非空且当前时间落在生效区间内。
+func (p *Promo) Active(now time.Time) bool {
+	if p == nil || strings.TrimSpace(p.Code) == "" {
+		return false
+	}
+	if !p.StartsAt.IsZero() && now.Before(p.StartsAt) {
+		return false
+	}
+	if !p.EndsAt.IsZero() && !now.Before(p.EndsAt) {
+		return false
+	}
+	return true
+}
+
+// Equal 比较两个促销对象是否实质相同（用于变更日志去重）。
+func (p *Promo) Equal(other *Promo) bool {
+	if p == nil || other == nil {
+		return p == other
+	}
+	return p.Code == other.Code && p.Percent == other.Percent && p.StartsAt.Equal(other.StartsAt) && p.EndsAt.Equal(other.EndsAt)
+}
+
 // Catalog 一次抓取得到的完整目录。
 type Catalog struct {
 	Products []Product `json:"products"`
@@ -177,6 +200,8 @@ type Site struct {
 	LastError       string    `json:"last_error,omitempty"`
 	NextPollAt      time.Time `json:"next_poll_at,omitempty"`
 	ConsecutiveFail int       `json:"consecutive_fail"`
+	// ActivePromo 最近一次目录抓取发现的全站公开促销（如 usvps24 活动优惠码），未填优惠码时可自动尝试应用。
+	ActivePromo *Promo `json:"active_promo,omitempty"`
 }
 
 // Hidden 商品是否被用户隐藏。

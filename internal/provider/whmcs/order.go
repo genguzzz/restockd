@@ -239,6 +239,16 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		}
 		timings.Lap("submit")
 		result, submitErr = parseCompletion(done, p.baseURL, quote, solvedBy)
+		env.Logger().Info("whmcs checkout submit",
+			"product", spec.ProductID,
+			"attempt", attempt,
+			"gateway", form.Get("paymentmethod"),
+			"solved_by", solvedBy,
+			"total", result.Total.String(),
+			"order_id", result.OrderID,
+			"invoice_id", result.InvoiceID,
+			"err", submitErr,
+		)
 		var rejected *captchaRejection
 		if !errors.As(submitErr, &rejected) || !rejected.retryable() || ctx.Err() != nil {
 			break
@@ -297,6 +307,36 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 		return nil, domain.Quote{}, promoUnknown, fmt.Errorf("checkout form not found (cart empty or product unavailable)")
 	}
 	fillTotals(checkout.doc, p.currency, &quote)
+	pagePromos := htmlutil.DetectPagePromos(checkout.doc)
+	if spec.Coupon == "" && quote.Discount.Cents == 0 && len(pagePromos) > 0 {
+		// 结算页自带预填 / 可选折扣码（活动期常见）：自动尝试应用，失败不阻断下单。
+		code := pagePromos[0]
+		autoStatus, autoMsg, autoErr := p.applyPromo(ctx, env, code)
+		if autoErr == nil && autoStatus != promoRejected {
+			if refreshed, refErr := p.get(ctx, env, "/cart.php?a=checkout"); refErr == nil && checkoutFormNode(refreshed.doc).Length() > 0 {
+				var refreshedQuote domain.Quote
+				fillTotals(refreshed.doc, p.currency, &refreshedQuote)
+				if autoStatus == promoAccepted || refreshedQuote.Discount.Cents > 0 || (quote.Total.Cents > 0 && refreshedQuote.Total.Cents < quote.Total.Cents) || promoApplied(refreshed.doc, code) {
+					checkout = refreshed
+					quote = refreshedQuote
+					quote.CouponValid = true
+					quote.Message = fmt.Sprintf("auto promo %s applied", code)
+					promo = promoAccepted
+					env.Logger().Info("whmcs auto promo applied",
+						"product", spec.ProductID,
+						"code", code,
+						"subtotal", quote.Subtotal.String(),
+						"discount", quote.Discount.String(),
+						"total", quote.Total.String(),
+					)
+				} else {
+					env.Logger().Info("whmcs auto promo skipped", "product", spec.ProductID, "code", code, "reason", "no discount shown")
+				}
+			}
+		} else {
+			env.Logger().Info("whmcs auto promo skipped", "product", spec.ProductID, "code", code, "reason", autoMsg, "err", autoErr)
+		}
+	}
 	if spec.Coupon != "" && promo == promoUnknown {
 		// 跳过购物车的站点（如 SixtyNet）提交优惠码后直接 302 到结算页，WHMCS 的「优惠码无效」提示随跳转丢失：
 		// 结算页确认了这个码算接受；既没确认又没有任何折扣，按无效处理，避免原价锁单。
@@ -308,6 +348,22 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 		}
 		quote.CouponValid = promo == promoAccepted
 	}
+	captchaKind := "none"
+	if found, ok := detectFormCaptcha(checkoutFormNode(checkout.doc), checkout.doc, checkout.resp.Body, captchaCheckout); ok {
+		captchaKind = string(found.kind)
+	}
+	env.Logger().Info("whmcs checkout prepared",
+		"product", spec.ProductID,
+		"cycle", spec.Cycle,
+		"coupon", spec.Coupon,
+		"promo_status", promo.String(),
+		"page_promos", pagePromos,
+		"subtotal", quote.Subtotal.String(),
+		"discount", quote.Discount.String(),
+		"total", quote.Total.String(),
+		"gateways", htmlutil.ListGateways(checkoutFormNode(checkout.doc)),
+		"captcha", captchaKind,
+	)
 	return checkout, quote, promo, nil
 }
 
@@ -380,6 +436,14 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, spec domain
 	for key, value := range spec.Options {
 		values.Set(key, value)
 	}
+	cycles, options := htmlutil.SummarizeConfigureForm(form, values)
+	env.Logger().Info("whmcs configure",
+		"product", spec.ProductID,
+		"cycle", values.Get("billingcycle"),
+		"cycles_offered", cycles,
+		"config_options", options,
+		"os", spec.OS,
+	)
 	if values.Get("token") == "" {
 		values.Set("token", htmlutil.CSRFToken(conf.doc, conf.resp.Body))
 	}
@@ -490,6 +554,17 @@ const (
 	promoAccepted
 	promoRejected
 )
+
+func (r promoResult) String() string {
+	switch r {
+	case promoAccepted:
+		return "accepted"
+	case promoRejected:
+		return "rejected"
+	default:
+		return "unknown"
+	}
+}
 
 // promoCodeSelector 主题里展示已应用优惠码的元素。
 // 不能看页面是否含 "promo"：输入框 name="promocode" 永远在页面上。

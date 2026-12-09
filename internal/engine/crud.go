@@ -65,6 +65,7 @@ func (e *Engine) saveSite(ctx context.Context, site *domain.Site) error {
 	if existing, err := e.store.GetSite(ctx, site.ID); err == nil {
 		site.LastPollAt, site.LastError, site.NextPollAt, site.ConsecutiveFail = existing.LastPollAt, existing.LastError, existing.NextPollAt, existing.ConsecutiveFail
 		site.HiddenProducts = existing.HiddenProducts
+		site.ActivePromo = existing.ActivePromo
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}

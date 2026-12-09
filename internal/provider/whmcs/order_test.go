@@ -695,3 +695,80 @@ func TestPlaceOrderInvisibleNoPrefetchAndCaptchaRetry(t *testing.T) {
 		t.Fatalf("manual checkout rejection must not retry: posts=%d solves=%d err=%v", checkoutPosts, slv.calls, err)
 	}
 }
+
+func TestAutoAppliesPrefilledPagePromo(t *testing.T) {
+	const fakeToken = "tok-auto"
+	promoAcceptedByServer := true
+	appliedCode := ""
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch {
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "view" && r.Method == http.MethodGet:
+			fmt.Fprint(w, `<html><body><input type="hidden" name="token" value="`+fakeToken+`"/></body></html>`)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "view" && r.Method == http.MethodPost:
+			if promoAcceptedByServer && r.FormValue("promocode") == "ACT20" {
+				appliedCode = "ACT20"
+				fmt.Fprint(w, `<html><body><a href="cart.php?a=removepromo">Remove</a></body></html>`)
+				return
+			}
+			fmt.Fprint(w, `<html><body><div class="alert alert-danger">The promotion code entered does not exist</div></body></html>`)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "empty" && r.Method == http.MethodPost:
+			appliedCode = ""
+			http.Redirect(w, r, "/cart.php?a=view", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "add":
+			http.Redirect(w, r, "/cart.php?a=checkout", http.StatusFound)
+		case r.URL.Path == "/cart.php" && r.URL.Query().Get("a") == "checkout" && r.Method == http.MethodGet:
+			discountRow := ""
+			total := "$12.00 CAD"
+			if appliedCode == "ACT20" {
+				discountRow = `<div class="summary-totals"><span class="pull-left">Discount</span><span id="discount" class="pull-right">-$2.40 CAD</span></div>`
+				total = "$9.60 CAD"
+			}
+			fmt.Fprintf(w, `<html><body>
+				<div id="orderSummary">
+					<div class="summary-totals"><span class="pull-left">Subtotal</span><span class="pull-right">$12.00 CAD</span></div>
+					%s
+					<span id="totalDueToday">%s</span>
+				</div>
+				<form id="frmCheckout" method="post" action="/cart.php?a=checkout">
+					<input type="hidden" name="token" value="%s"/>
+					<input type="text" name="promocode" value="ACT20"/>
+					<input type="radio" name="paymentmethod" value="alipay" checked/>
+				</form>
+			</body></html>`, discountRow, total, fakeToken)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	site := domain.Site{ID: "vmiss", Name: "VMISS", Kind: Kind, BaseURL: server.URL, Config: map[string]string{"groups": "g", "currency": "CAD"}}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := inst.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: session}
+
+	// 1. 结算页预填 ACT20 且有效：自动应用并降低总价。
+	quote, err := p.Quote(context.Background(), env, domain.OrderSpec{ProductID: "90", Cycle: domain.CycleMonthly})
+	if err != nil {
+		t.Fatalf("Quote failed: %v", err)
+	}
+	if !quote.CouponValid || quote.Discount.Cents != 240 || quote.Total.Cents != 960 {
+		t.Fatalf("want auto promo applied (discount=240 total=960), got %+v", quote)
+	}
+
+	// 2. 结算页预填的码被拒：不阻断报价/下单，回退到原价。
+	promoAcceptedByServer = false
+	quote, err = p.Quote(context.Background(), env, domain.OrderSpec{ProductID: "90", Cycle: domain.CycleMonthly})
+	if err != nil {
+		t.Fatalf("Quote with rejected auto promo must not fail: %v", err)
+	}
+	if quote.Total.Cents != 1200 || quote.Discount.Cents != 0 {
+		t.Fatalf("want fallback to full price 1200, got %+v", quote)
+	}
+}
