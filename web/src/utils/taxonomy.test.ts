@@ -101,11 +101,13 @@ describe('taxonomy', () => {
       prices: [{ cycle: 'monthly', amount: { cents: 3500, currency: 'CNY' }, setup: { cents: 0, currency: 'CNY' } }],
     })
     const noPrice = mkProduct({ id: 'empty', prices: [] })
+    const nullPrice = mkProduct({ id: 'null', prices: null as unknown as Product['prices'] })
 
     expect(productMonthlyPriceUSD(annualOnly)).toBeCloseTo(332.5, 2)
     expect(productMonthlyPriceUSD(monthlyAndAnnual)).toBe(1290)
     expect(productMonthlyPriceUSD(cnyMonthly)).toBeCloseTo(490, 2)
     expect(productMonthlyPriceUSD(noPrice)).toBeNull()
+    expect(productMonthlyPriceUSD(nullPrice)).toBeNull()
   })
 
   it('sorts products by price within groups and keeps priceless items last', () => {

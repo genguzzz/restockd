@@ -2,12 +2,23 @@
 // 下单规格表单（关注规则与商品下单共用）：计费周期（列出全部价格）、配置选项、账号、OS、主机名、优惠码、支付方式、数量与预估价
 import { computed } from 'vue'
 import { NAlert, NFormItem, NInput, NInputNumber, NRadioButton, NRadioGroup, NSelect, NText, type SelectOption } from 'naive-ui'
-import type { Account, Money, Product } from '@/api/types'
+import type { Account, BillingCycle, Money, Product } from '@/api/types'
 import { cycleLabel, formatMoney } from '@/utils/format'
 import { estimatePrice, type OrderSpecState } from '@/utils/orderSpec'
 
+const FALLBACK_CYCLES: ReadonlyArray<BillingCycle> = [
+  'monthly',
+  'quarterly',
+  'semiannually',
+  'annually',
+  'biennially',
+  'triennially',
+  'onetime',
+]
+
 const props = defineProps<{ product: Product | null; accounts: Account[]; accountRequired?: boolean }>()
 const model = defineModel<OrderSpecState>({ required: true })
+const productPrices = computed(() => props.product?.prices ?? [])
 
 const account = computed(() => props.accounts.find((item) => item.id === model.value.accountId) ?? null)
 const estimate = computed(() => estimatePrice(props.product, model.value.cycle, model.value.options, model.value.qty))
@@ -33,12 +44,20 @@ const defaultHint = (value: string | undefined, fallback: string) => (value ? `�
 
 <template>
   <n-form-item label="计费周期" required>
-    <n-radio-group v-if="product?.prices.length" v-model:value="model.cycle" size="small" class="cycles">
-      <n-radio-button v-for="price in product.prices" :key="price.cycle" :value="price.cycle">
+    <n-radio-group v-if="productPrices.length" v-model:value="model.cycle" size="small" class="cycles">
+      <n-radio-button v-for="price in productPrices" :key="price.cycle" :value="price.cycle">
         {{ cycleLabel(price.cycle) }} {{ formatMoney(price.amount) }}
       </n-radio-button>
     </n-radio-group>
-    <n-text v-else depth="3">{{ product ? '暂无价格' : '请先选择商品' }}</n-text>
+    <div v-else-if="product" class="fallback-cycles">
+      <n-radio-group v-model:value="model.cycle" size="small" class="cycles">
+        <n-radio-button v-for="cycle in FALLBACK_CYCLES" :key="cycle" :value="cycle">
+          {{ cycleLabel(cycle) }}
+        </n-radio-button>
+      </n-radio-group>
+      <n-text depth="3" class="cycle-hint">暂无价格（缺货 / 补货后获取，可先预选周期）</n-text>
+    </div>
+    <n-text v-else depth="3">请先选择商品</n-text>
   </n-form-item>
   <n-form-item v-for="option in product?.options ?? []" :key="option.key" :label="option.label">
     <n-select :value="model.options[option.key] ?? null" :options="choiceOptions(option.key)" @update:value="(value: string) => setOption(option.key, value)" />
@@ -77,6 +96,14 @@ const defaultHint = (value: string | undefined, fallback: string) => (value ? `�
   display: flex;
   flex-wrap: wrap;
   row-gap: 6px;
+}
+.fallback-cycles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cycle-hint {
+  font-size: 12px;
 }
 .estimate {
   margin-bottom: 16px;

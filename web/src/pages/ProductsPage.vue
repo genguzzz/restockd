@@ -398,11 +398,12 @@ const renderRefresh = (product: Product) =>
   })
 
 function renderPrices(row: Product) {
-  if (row.prices.length === 0) return h(NText, { depth: 3 }, () => '-')
+  const prices = row.prices ?? []
+  if (prices.length === 0) return h(NText, { depth: 3 }, () => '-')
   return h(
     'div',
     { style: 'display: flex; flex-direction: column; gap: 2px' },
-    row.prices.map((price) =>
+    prices.map((price) =>
       h('div', { key: price.cycle, style: 'display: flex; justify-content: space-between; gap: 12px' }, [
         h(NText, { depth: 3 }, () => h(CycleLabel, { cycle: price.cycle })),
         h(MoneyText, { money: price.amount, strong: true }),
@@ -546,11 +547,11 @@ const columns = computed<DataTableColumns<Product>>(() => [
                     <spec-line :specs="product.specs" />
                     <StockHistoryLine :history="product.stock_history" />
                     <div class="price-list">
-                      <div v-for="price in product.prices" :key="price.cycle" class="price-row">
+                      <div v-for="price in product.prices ?? []" :key="price.cycle" class="price-row">
                         <n-text depth="3"><cycle-label :cycle="price.cycle" /></n-text>
                         <money-text :money="price.amount" strong />
                       </div>
-                      <n-text v-if="product.prices.length === 0" depth="3">暂无价格</n-text>
+                      <n-text v-if="!(product.prices?.length)" depth="3">暂无价格</n-text>
                     </div>
                   </n-space>
                   <div v-if="product.last_order" class="last-order" @click.stop>
@@ -602,11 +603,11 @@ const columns = computed<DataTableColumns<Product>>(() => [
                 <spec-line :specs="product.specs" />
                 <StockHistoryLine :history="product.stock_history" />
                 <div class="price-list">
-                  <div v-for="price in product.prices" :key="price.cycle" class="price-row">
+                  <div v-for="price in product.prices ?? []" :key="price.cycle" class="price-row">
                     <n-text depth="3"><cycle-label :cycle="price.cycle" /></n-text>
                     <money-text :money="price.amount" strong />
                   </div>
-                  <n-text v-if="product.prices.length === 0" depth="3">暂无价格</n-text>
+                  <n-text v-if="!(product.prices?.length)" depth="3">暂无价格</n-text>
                 </div>
               </n-space>
               <div v-if="product.last_order" class="last-order" @click.stop>

@@ -112,6 +112,7 @@ describe('estimatePrice', () => {
     expect(estimatePrice(product, 'monthly', {}, 0)?.total).toEqual(money(18800))
     expect(estimatePrice(product, 'annually', {}, 1)).toBeNull()
     expect(estimatePrice(null, 'monthly', {}, 1)).toBeNull()
+    expect(estimatePrice({ ...product, prices: null as unknown as Product['prices'] }, 'monthly', {}, 1)).toBeNull()
   })
 })
 
@@ -121,6 +122,11 @@ describe('applyProductDefaults', () => {
     expect(filled).toMatchObject({ cycle: 'monthly', options: { ip: '1' }, os: null })
     const kept = applyProductDefaults({ ...emptySpec(), cycle: 'quarterly', options: { ip: '2' }, os: 'debian' }, product)
     expect(kept).toMatchObject({ cycle: 'quarterly', options: { ip: '2' }, os: 'debian' })
+  })
+  it('handles null/empty prices gracefully without clearing chosen cycle', () => {
+    const priceless = { ...product, prices: null as unknown as Product['prices'] }
+    expect(applyProductDefaults({ ...emptySpec(), cycle: 'annually' }, priceless)).toMatchObject({ cycle: 'annually' })
+    expect(applyProductDefaults(emptySpec(), priceless)).toMatchObject({ cycle: null })
   })
 })
 

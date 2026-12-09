@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// 关注与锁单页：关注规则列表、内联开关、算价 / 试下单 / 立即锁单（防重复）/ 编辑 / 删除
+// 关注与锁单页：站点多选筛选、关键词搜索、排序（下拉预设 + 表头点击）、内联开关、算价 / 试下单 / 立即锁单（防重复）/ 编辑 / 删除
 import { useIsMobile } from '@/composables/useIsMobile'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
@@ -9,13 +10,16 @@ import {
   NDescriptions,
   NDescriptionsItem,
   NIcon,
+  NInput,
   NModal,
+  NSelect,
   NSpace,
   NSwitch,
   NTag,
   NText,
   useMessage,
   type DataTableColumns,
+  type DataTableInst,
 } from 'naive-ui'
 import { FlashOutline } from '@vicons/ionicons5'
 import { accountsApi, productsApi, watchesApi } from '@/api'
@@ -25,6 +29,17 @@ import { onLive } from '@/composables/useLive'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
 import { removeById, upsertById } from '@/utils/list'
+import { cycleMonths } from '@/utils/orderSpec'
+import {
+  WATCH_SORT_OPTIONS,
+  buildWatchSiteOptions,
+  filterWatches,
+  isWatchSortKey,
+  sortWatches,
+  watchProductName,
+  watchTimeMs,
+  type WatchSortKey,
+} from '@/utils/watches'
 import ConfirmButton from '@/components/ConfirmButton.vue'
 import CycleLabel from '@/components/CycleLabel.vue'
 import MoneyText from '@/components/MoneyText.vue'
@@ -35,26 +50,83 @@ import WatchFormDrawer from '@/components/WatchFormDrawer.vue'
 
 type ToggleField = 'auto_order' | 'enabled'
 
+const SORT_STORAGE_KEY = 'restockd.watches.sort'
+const readSort = (querySort: unknown): WatchSortKey => {
+  if (isWatchSortKey(querySort)) return querySort
+  try {
+    const saved = localStorage.getItem(SORT_STORAGE_KEY)
+    return isWatchSortKey(saved) ? saved : 'site_asc'
+  } catch {
+    return 'site_asc'
+  }
+}
+
+const sortSelectOptions = WATCH_SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))
+
 const message = useMessage()
 const act = useAction()
 const place = useOrderPlacer()
+const route = useRoute()
+const router = useRouter()
 const { isBusy, track } = useBusy()
-const { siteNames } = useSites()
+const { sites, siteNames } = useSites()
 const watches = ref<Watch[]>([])
 const accounts = ref<Account[]>([])
 const products = ref<Product[]>([])
+const tableRef = ref<DataTableInst | null>(null)
 const drawerShow = ref(false)
 const editing = ref<Watch | null>(null)
 const quote = ref<Quote | null>(null)
 const order = ref<Order | null>(null)
 
+// ---------- 筛选与排序（站点与 URL query 同步，排序同时记住在 localStorage） ----------
+const listParam = (value: unknown): string[] => (typeof value === 'string' ? value.split(',').filter(Boolean) : [])
+const setQuery = (patch: Record<string, string | undefined>): void => {
+  void router.replace({ query: { ...route.query, ...patch } })
+}
+
+const siteFilter = computed<string[]>({
+  get: () => listParam(route.query.site),
+  set: (value) => setQuery({ site: value.length ? value.join(',') : undefined }),
+})
+const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const sortBy = ref<WatchSortKey>(readSort(route.query.sort))
+
+watch(sortBy, (value) => {
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, value)
+  } catch {
+    // 忽略
+  }
+  setQuery({ sort: value === 'site_asc' ? undefined : value })
+  tableRef.value?.clearSorter()
+})
+
+function toggleSite(siteId: string): void {
+  const current = siteFilter.value
+  siteFilter.value = current.includes(siteId) ? current.filter((item) => item !== siteId) : [...current, siteId]
+}
+
+function resetFilters(): void {
+  keyword.value = ''
+  siteFilter.value = []
+}
+
 const accountLabels = computed<Record<string, string>>(() => Object.fromEntries(accounts.value.map((item) => [item.id, item.label])))
 const productMap = computed<Map<string, Product>>(() => new Map(products.value.map((item) => [`${item.site_id}/${item.id}`, item])))
 
+const siteOptions = computed(() => buildWatchSiteOptions(watches.value, sites.value, siteFilter.value))
+const hasFilter = computed(() => siteFilter.value.length > 0 || keyword.value.trim().length > 0)
+const visibleWatches = computed<Watch[]>(() => {
+  const lookup = { siteNames: siteNames.value, accountLabels: accountLabels.value, productMap: productMap.value }
+  const filtered = filterWatches(watches.value, { sites: siteFilter.value, keyword: keyword.value }, lookup)
+  return sortWatches(filtered, sortBy.value, lookup)
+})
+
 const productOf = (row: Watch): Product | undefined => productMap.value.get(`${row.site_id}/${row.product_id}`)
 const currencyOf = (row: Watch): string | null => {
-  const product = productOf(row)
-  const price = product?.prices.find((item) => item.cycle === row.cycle) ?? product?.prices[0]
+  const prices = productOf(row)?.prices ?? []
+  const price = prices.find((item) => item.cycle === row.cycle) ?? prices[0]
   return price?.amount.currency ?? null
 }
 
@@ -135,6 +207,9 @@ const optionsSummary = (row: Watch): string =>
     .map(([key, value]) => `${key}=${value}`)
     .join(', ')
 
+const compareText = (a: string, b: string): number =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+
 const isMobile = useIsMobile()
 const columns = computed<DataTableColumns<Watch>>(() => [
   {
@@ -142,16 +217,24 @@ const columns = computed<DataTableColumns<Watch>>(() => [
     key: 'product',
     minWidth: 200,
     fixed: isMobile.value ? undefined : 'left',
+    sorter: (a, b) =>
+      compareText(watchProductName(a, productMap.value), watchProductName(b, productMap.value)) ||
+      compareText(siteNames.value[a.site_id] ?? a.site_id, siteNames.value[b.site_id] ?? b.site_id),
     render: (row) => {
-      const product = productOf(row)
-      const name = row.product_name || product?.name || row.product_id
+      const name = watchProductName(row, productMap.value)
       return h('div', [
         h('div', { style: 'word-break: break-word' }, name),
         h(NText, { depth: 3, style: 'font-size: 12px' }, () => siteNames.value[row.site_id] ?? row.site_id),
       ])
     },
   },
-  { title: '周期', key: 'cycle', width: 80, render: (row) => h(CycleLabel, { cycle: row.cycle }) },
+  {
+    title: '周期',
+    key: 'cycle',
+    width: 85,
+    sorter: (a, b) => (cycleMonths[a.cycle] ?? 99) - (cycleMonths[b.cycle] ?? 99),
+    render: (row) => h(CycleLabel, { cycle: row.cycle }),
+  },
   {
     title: '配置',
     key: 'options',
@@ -165,13 +248,19 @@ const columns = computed<DataTableColumns<Watch>>(() => [
   {
     title: '账号',
     key: 'account_id',
-    width: 100,
+    width: 110,
+    sorter: (a, b) =>
+      compareText(
+        a.account_id ? accountLabels.value[a.account_id] ?? a.account_id : '',
+        b.account_id ? accountLabels.value[b.account_id] ?? b.account_id : '',
+      ),
     render: (row) => (row.account_id ? accountLabels.value[row.account_id] ?? row.account_id : h(NText, { depth: 3 }, () => '未设置')),
   },
   {
     title: '自动锁单',
     key: 'auto_order',
-    width: 90,
+    width: 100,
+    sorter: (a, b) => Number(a.auto_order) - Number(b.auto_order),
     render: (row) =>
       h(NSwitch, {
         size: 'small',
@@ -183,7 +272,8 @@ const columns = computed<DataTableColumns<Watch>>(() => [
   {
     title: '启用',
     key: 'enabled',
-    width: 70,
+    width: 80,
+    sorter: (a, b) => Number(a.enabled) - Number(b.enabled),
     render: (row) =>
       h(NSwitch, {
         size: 'small',
@@ -195,19 +285,27 @@ const columns = computed<DataTableColumns<Watch>>(() => [
   {
     title: '已锁 / 上限',
     key: 'orders',
-    width: 90,
+    width: 110,
+    sorter: (a, b) => a.orders_placed - b.orders_placed || (a.max_orders || Number.MAX_SAFE_INTEGER) - (b.max_orders || Number.MAX_SAFE_INTEGER),
     render: (row) => `${row.orders_placed} / ${row.max_orders > 0 ? row.max_orders : '∞'}`,
   },
   {
     title: '价格上限',
     key: 'max_price_cents',
-    width: 100,
+    width: 105,
+    sorter: (a, b) => (a.max_price_cents || Number.MAX_SAFE_INTEGER) - (b.max_price_cents || Number.MAX_SAFE_INTEGER),
     render: (row) => {
       if (!row.max_price_cents) return h(NText, { depth: 3 }, () => '不限')
       return h(MoneyText, { money: { cents: row.max_price_cents, currency: currencyOf(row) ?? '' } })
     },
   },
-  { title: '上次触发', key: 'last_triggered', width: 90, render: (row) => h(TimeAgo, { value: row.last_triggered }) },
+  {
+    title: '上次触发',
+    key: 'last_triggered',
+    width: 105,
+    sorter: (a, b) => watchTimeMs(a.last_triggered) - watchTimeMs(b.last_triggered),
+    render: (row) => h(TimeAgo, { value: row.last_triggered }),
+  },
   {
     title: '操作',
     key: 'actions',
@@ -245,20 +343,54 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       <n-button type="primary" @click="openDrawer(null)">新建关注</n-button>
     </page-header>
 
+    <div v-if="watches.length > 0 || hasFilter" class="toolbar">
+      <div class="site-chips" aria-label="按站点筛选">
+        <n-tag checkable :checked="siteFilter.length === 0" @update:checked="siteFilter = []">
+          全部<span class="chip-count">{{ watches.length }}</span>
+        </n-tag>
+        <n-tag
+          v-for="option in siteOptions"
+          :key="option.value"
+          checkable
+          :checked="siteFilter.includes(option.value)"
+          @update:checked="toggleSite(option.value)"
+        >
+          {{ option.label }}<span class="chip-count">{{ option.count }}</span>
+        </n-tag>
+      </div>
+
+      <div class="controls">
+        <n-input v-model:value="keyword" size="small" placeholder="搜索商品 / 账号 / 优惠码" clearable class="keyword" />
+        <n-button v-if="hasFilter" size="small" quaternary @click="resetFilters">清空筛选</n-button>
+        <span class="sort-wrap">
+          <n-text depth="3" class="meta-text">排序</n-text>
+          <n-select v-model:value="sortBy" :options="sortSelectOptions" size="small" class="sort-select" />
+        </span>
+        <n-text depth="3" class="meta-text">显示 {{ visibleWatches.length }} / {{ watches.length }} 条</n-text>
+      </div>
+    </div>
+
     <n-card size="small" :content-style="{ padding: 0 }">
       <n-data-table
+        ref="tableRef"
         :columns="columns"
-        :data="watches"
+        :data="visibleWatches"
         :loading="loading"
         :row-key="(row: Watch) => row.id"
-        :scroll-x="1400"
+        :scroll-x="1460"
         size="small"
         :bordered="false"
       >
         <template #empty>
           <n-space vertical align="center" :size="8" style="padding: 24px 0">
-            <n-text depth="3">还没有关注，可在商品页点「关注」或直接新建</n-text>
-            <n-button size="small" type="primary" secondary @click="openDrawer(null)">新建关注</n-button>
+            <template v-if="hasFilter">
+              <n-text depth="3">没有符合筛选条件的关注</n-text>
+              <n-button size="small" secondary @click="resetFilters">查看全部关注</n-button>
+            </template>
+            <template v-else>
+              <n-text depth="3">还没有关注，可在商品页点「关注」或直接新建</n-text>
+              <n-button size="small" type="primary" secondary @click="openDrawer(null)">新建关注</n-button>
+            </template>
           </n-space>
         </template>
       </n-data-table>
@@ -283,3 +415,69 @@ const columns = computed<DataTableColumns<Watch>>(() => [
     <OrderResultModal :order="order" @close="order = null" @cancelled="(value) => (order = value)" />
   </div>
 </template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.site-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip-count {
+  margin-left: 4px;
+  opacity: 0.7;
+  font-size: 12px;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.keyword {
+  width: min(260px, 100%);
+}
+.sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.sort-select {
+  width: 210px;
+}
+.meta-text {
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .site-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .site-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .site-chips > * {
+    flex-shrink: 0;
+  }
+  .keyword {
+    width: 100%;
+  }
+  .sort-wrap {
+    margin-left: 0;
+    flex: 1;
+  }
+  .sort-select {
+    flex: 1;
+    width: auto;
+  }
+}
+</style>

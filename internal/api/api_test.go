@@ -263,6 +263,9 @@ func TestHideProducts(t *testing.T) {
 	if len(all) != 2 || all[0].(map[string]any)["hidden"] != true || all[1].(map[string]any)["hidden"] != nil {
 		t.Fatalf("include_hidden must list and flag hidden products: %v", all)
 	}
+	if prices, ok := all[0].(map[string]any)["prices"].([]any); !ok || len(prices) != 0 {
+		t.Fatalf("nil prices must serialize as [], got %#v", all[0].(map[string]any)["prices"])
+	}
 	// 不按站点查询时，已停用站点的商品既不列出也不计入统计。
 	if _, _, list := server.do(http.MethodGet, "/api/products", ""); len(list) != 0 {
 		t.Fatalf("products of disabled sites must not be listed: %v", list)

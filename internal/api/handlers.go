@@ -151,7 +151,7 @@ func (s *Server) buildProductDTO(ctx context.Context, product domain.Product) (p
 		return productDTO{}, err
 	}
 	key := store.ProductKey{SiteID: product.SiteID, ProductID: product.ID}
-	dto := productDTO{Product: product, Hidden: site.Hidden(product.ID)}
+	dto := productDTO{Product: normalizeProductForAPI(product), Hidden: site.Hidden(product.ID)}
 	for _, watch := range watches {
 		if watch.ProductID == product.ID {
 			dto.Watched = true
@@ -173,6 +173,14 @@ func (s *Server) buildProductDTO(ctx context.Context, product domain.Product) (p
 }
 
 // ---- products ----
+
+// normalizeProductForAPI 确保非空切片字段序列化为 [] 而非 null（避免前端空指针渲染崩溃）。
+func normalizeProductForAPI(p domain.Product) domain.Product {
+	if p.Prices == nil {
+		p.Prices = []domain.Price{}
+	}
+	return p
+}
 
 type productDTO struct {
 	domain.Product
@@ -275,7 +283,7 @@ func (s *Server) handleListProducts(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		dto := productDTO{Product: product, Watched: watched[key], Hidden: hidden[key]}
+		dto := productDTO{Product: normalizeProductForAPI(product), Watched: watched[key], Hidden: hidden[key]}
 		if state, ok := orders[key]; ok && !state.Last.CreatedAt.Before(markSince) {
 			last := state.Last
 			dto.LastOrder = &orderSummary{Status: last.Status, CreatedAt: last.CreatedAt, PayURL: last.Result.PayURL, InvoiceID: last.Result.InvoiceID, Error: last.Error}

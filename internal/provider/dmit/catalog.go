@@ -505,6 +505,7 @@ func (p *Provider) probeExtraPID(ctx context.Context, env provider.Env, extra ex
 		Line:      lineLabel(netCode, ""),
 		Name:      name,
 		URL:       p.baseURL + "/cart.php?a=add&pid=" + extra.id,
+		Prices:    []domain.Price{},
 		FetchedAt: now,
 	}
 	form := doc.Find("#frmConfigureProduct").First()
@@ -527,7 +528,7 @@ func (p *Provider) probeExtraPID(ctx context.Context, env provider.Env, extra ex
 }
 
 func parseConfigurePrices(form *goquery.Selection) []domain.Price {
-	var prices []domain.Price
+	prices := []domain.Price{}
 	form.Find(`select[name="billingcycle"] option`).Each(func(_ int, opt *goquery.Selection) {
 		val := strings.ToLower(strings.TrimSpace(opt.AttrOr("value", "")))
 		cycle := htmlutil.ParseCycle(val)

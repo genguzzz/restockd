@@ -28,7 +28,13 @@ export function emptySpec(): OrderSpecState {
 
 // 按商品补齐周期与选项：保留仍然有效的已选值，其余取第一项；无效的 OS 清空
 export function applyProductDefaults(spec: OrderSpecState, product: Product): OrderSpecState {
-  const cycle = product.prices.some((item) => item.cycle === spec.cycle) ? spec.cycle : (product.prices[0]?.cycle ?? null)
+  const prices = product.prices ?? []
+  const cycle =
+    prices.length === 0
+      ? spec.cycle
+      : prices.some((item) => item.cycle === spec.cycle)
+        ? spec.cycle
+        : (prices[0]?.cycle ?? null)
   const options: Record<string, string> = {}
   for (const option of product.options ?? []) {
     const current = spec.options[option.key]
@@ -60,7 +66,7 @@ export function estimatePrice(
   options: Record<string, string>,
   qty: number,
 ): PriceEstimate | null {
-  const price = cycle ? product?.prices.find((item) => item.cycle === cycle) : undefined
+  const price = cycle ? (product?.prices ?? []).find((item) => item.cycle === cycle) : undefined
   if (!product || !cycle || !price) return null
   const currency = price.amount.currency
   const count = qty > 0 ? qty : 1

@@ -47,7 +47,7 @@ const CYCLE_ORDER: ReadonlyArray<BillingCycle> = [
 
 /** 取商品用于排序的折合月价（美元分）：优先取最短续费周期折算月价，跨币种按近似汇率换算；无价格返回 null */
 export function productMonthlyPriceUSD(product: Product): number | null {
-  const valid = product.prices.filter((p) => p.amount && p.amount.cents >= 0)
+  const valid = (product.prices ?? []).filter((p) => p.amount && p.amount.cents >= 0)
   if (valid.length === 0) return null
   const picked = [...valid].sort((a, b) => {
     const ai = CYCLE_ORDER.indexOf(a.cycle)
