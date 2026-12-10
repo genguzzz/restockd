@@ -1,10 +1,24 @@
 <script setup lang="ts">
-// 下单规格表单（关注规则与商品下单共用）：计费周期（列出全部价格）、配置选项、账号、OS、主机名、优惠码、支付方式、数量与预估价
+// 下单规格表单（关注规则与商品下单共用）：计费周期（列出全部价格）、配置选项、号池 / 多账号并发与代理池分配、OS、主机名、优惠码、支付方式、数量与预估价
 import { computed } from 'vue'
-import { NAlert, NFormItem, NInput, NInputNumber, NRadioButton, NRadioGroup, NSelect, NText, type SelectOption } from 'naive-ui'
-import type { Account, BillingCycle, Money, Product } from '@/api/types'
+import {
+  NAlert,
+  NButton,
+  NFormItem,
+  NInput,
+  NInputNumber,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSpace,
+  NTag,
+  NText,
+  type SelectOption,
+} from 'naive-ui'
+import type { Account, BillingCycle, EgressProxy, Money, Product } from '@/api/types'
+import { assignEgressPreview, egressOptions } from '@/utils/egress'
 import { cycleLabel, formatMoney } from '@/utils/format'
-import { estimatePrice, type OrderSpecState } from '@/utils/orderSpec'
+import { estimatePrice, specAccountIds, type OrderSpecState } from '@/utils/orderSpec'
 import { POOL_ACCOUNT, poolHead, poolSorted, poolUsable } from '@/utils/pool'
 
 const FALLBACK_CYCLES: ReadonlyArray<BillingCycle> = [
@@ -17,30 +31,89 @@ const FALLBACK_CYCLES: ReadonlyArray<BillingCycle> = [
   'onetime',
 ]
 
-// allowPool：关注规则可选「号池」（按顺序取第一个可用账号，出错换下一个）
-const props = defineProps<{ product: Product | null; accounts: Account[]; accountRequired?: boolean; allowPool?: boolean }>()
+// allowPool：允许选「号池」（单槽故障轮换，与多账号并发互斥）
+const props = defineProps<{
+  product: Product | null
+  accounts: Account[]
+  accountRequired?: boolean
+  allowPool?: boolean
+  /** 传入后显示出口代理池选择器与多账号并行分配预览 */
+  proxies?: EgressProxy[]
+  siteEgress?: string[]
+  defaultEgress?: string[]
+}>()
+
 const model = defineModel<OrderSpecState>({ required: true })
 const productPrices = computed(() => props.product?.prices ?? [])
 
+const selectedAccountIds = computed<string[]>({
+  get: () => specAccountIds(model.value),
+  set: (ids) => {
+    const prev = specAccountIds(model.value)
+    const raw = Array.from(new Set(ids.filter(Boolean)))
+    let next = raw
+    // 「号池」与指定具体账号互斥：新勾选号池则切为纯号池；从号池再选具体账号则去掉号池进入具体账号（单/多号并发）模式
+    if (raw.includes(POOL_ACCOUNT) && raw.length > 1) {
+      next = prev.includes(POOL_ACCOUNT) ? raw.filter((id) => id !== POOL_ACCOUNT) : [POOL_ACCOUNT]
+    }
+    model.value.accountIds = next
+    model.value.accountId = next[0] ?? null
+  },
+})
+
+const isPool = computed(() => selectedAccountIds.value.length === 1 && selectedAccountIds.value[0] === POOL_ACCOUNT)
+const isParallel = computed(() => !isPool.value && selectedAccountIds.value.length >= 2)
+const sortedAccounts = computed(() => poolSorted(props.accounts))
+const usableAccounts = computed(() => sortedAccounts.value.filter(poolUsable))
 const head = computed(() => poolHead(props.accounts))
+const accountMap = computed<Record<string, Account>>(() => Object.fromEntries(props.accounts.map((item) => [item.id, item])))
 const account = computed(() =>
-  model.value.accountId === POOL_ACCOUNT ? head.value : (props.accounts.find((item) => item.id === model.value.accountId) ?? null),
+  isPool.value ? head.value : (selectedAccountIds.value[0] ? (accountMap.value[selectedAccountIds.value[0]] ?? null) : null),
 )
 const estimate = computed(() => estimatePrice(props.product, model.value.cycle, model.value.options, model.value.qty))
 const maxQty = computed(() => {
   const qty = props.product?.stock.qty
   return qty !== undefined && qty > 0 ? qty : undefined
 })
+
 const accountOptions = computed<SelectOption[]>(() => {
-  const options: SelectOption[] = poolSorted(props.accounts).map((item) => ({
-    label: `${item.label}${item.identity ? `（${item.identity}）` : ''}${poolUsable(item) ? '' : ' · 密码被拒'}`,
-    value: item.id,
-  }))
+  const options: SelectOption[] = sortedAccounts.value.map((item) => {
+    const statusHint = item.credentials_rejected ? ' · 密码被拒' : !poolUsable(item) ? ' · 已过期' : ''
+    return {
+      label: `${item.label}${item.identity ? `（${item.identity}）` : ''}${statusHint}`,
+      value: item.id,
+    }
+  })
   if (!props.allowPool) return options
-  const usable = props.accounts.filter(poolUsable).length
-  const poolLabel = head.value ? `号池（当前 ${head.value.label}，${usable} 个可用）` : '号池（暂无可用账号）'
+  const poolLabel = head.value
+    ? `号池轮换（当前 ${head.value.label}，${usableAccounts.value.length} 个可用）`
+    : '号池轮换（暂无可用账号）'
   return [{ label: poolLabel, value: POOL_ACCOUNT }, ...options]
 })
+
+const showEgress = computed(() => props.proxies !== undefined)
+const egressSelectOptions = computed<SelectOption[]>(() => egressOptions(props.proxies ?? []))
+const enabledProxyIds = computed(() => (props.proxies ?? []).filter((p) => p.enabled && p.id).map((p) => p.id))
+const distribution = computed(() =>
+  assignEgressPreview(
+    isParallel.value ? selectedAccountIds.value : [],
+    model.value.egress,
+    props.siteEgress,
+    props.defaultEgress,
+    props.proxies ?? [],
+  ),
+)
+
+const selectAllAccounts = () => {
+  const pool = usableAccounts.value.length > 0 ? usableAccounts.value : sortedAccounts.value
+  selectedAccountIds.value = pool.map((item) => item.id)
+}
+
+const selectMatchingProxies = () => {
+  const count = Math.max(selectedAccountIds.value.length, 1)
+  model.value.egress = enabledProxyIds.value.slice(0, count)
+}
+
 const osOptions = computed<SelectOption[]>(() => (props.product?.os_templates ?? []).map((item) => ({ label: item.label, value: item.value })))
 const choiceLabel = (label: string, delta: Money): string => (delta.cents > 0 ? `${label}（+${formatMoney(delta)}/月）` : label)
 const choiceOptions = (key: string): SelectOption[] =>
@@ -52,6 +125,7 @@ const setOption = (key: string, value: string) => {
   model.value.options = { ...model.value.options, [key]: value }
 }
 const defaultHint = (value: string | undefined, fallback: string) => (value ? `留空使用账号默认：${value}` : fallback)
+const accountName = (id: string) => accountMap.value[id]?.label || id
 </script>
 
 <template>
@@ -71,12 +145,72 @@ const defaultHint = (value: string | undefined, fallback: string) => (value ? `�
     </div>
     <n-text v-else depth="3">请先选择商品</n-text>
   </n-form-item>
+
   <n-form-item v-for="option in product?.options ?? []" :key="option.key" :label="option.label">
     <n-select :value="model.options[option.key] ?? null" :options="choiceOptions(option.key)" @update:value="(value: string) => setOption(option.key, value)" />
   </n-form-item>
-  <n-form-item label="下单账号" :required="accountRequired">
-    <n-select v-model:value="model.accountId" :options="accountOptions" clearable placeholder="选择该站点的托管账号" />
+
+  <n-form-item :required="accountRequired">
+    <template #label>
+      <span class="field-label">
+        <span>下单账号</span>
+        <n-tag v-if="isParallel" size="tiny" type="info" :bordered="false">并行 ×{{ selectedAccountIds.length }}</n-tag>
+        <n-tag v-else-if="isPool" size="tiny" type="success" :bordered="false">号池轮换</n-tag>
+        <span v-if="accounts.length > 1" class="quick-actions">
+          <n-button text size="tiny" type="primary" @click="selectAllAccounts">
+            {{ usableAccounts.length > 0 ? `全选可用号 (${usableAccounts.length})` : `全选 (${accounts.length})` }}
+          </n-button>
+          <n-button v-if="selectedAccountIds.length > 0" text size="tiny" @click="selectedAccountIds = []">清空</n-button>
+        </span>
+      </span>
+    </template>
+    <n-select
+      v-model:value="selectedAccountIds"
+      multiple
+      clearable
+      :max-tag-count="3"
+      :options="accountOptions"
+      placeholder="选择托管账号（多选将并行抢单；单选号池则故障轮换）"
+    />
   </n-form-item>
+
+  <n-form-item v-if="showEgress">
+    <template #label>
+      <span class="field-label">
+        <span>出口代理池（可选）</span>
+        <span v-if="enabledProxyIds.length > 0" class="quick-actions">
+          <n-button
+            v-if="isParallel && enabledProxyIds.length > 1"
+            text
+            size="tiny"
+            type="primary"
+            @click="selectMatchingProxies"
+          >
+            按号数选代理 ({{ Math.min(enabledProxyIds.length, selectedAccountIds.length) }})
+          </n-button>
+          <n-button v-if="model.egress.length > 0" text size="tiny" @click="model.egress = []">清空</n-button>
+        </span>
+      </span>
+    </template>
+    <div class="egress-block">
+      <n-select
+        v-model:value="model.egress"
+        multiple
+        clearable
+        :options="egressSelectOptions"
+        placeholder="留空继承站点/全局出口；多账号时按 1:1 或均匀分配"
+      />
+      <div v-if="isParallel" class="dispatch-preview">
+        <div class="dispatch-summary">{{ distribution.summary }}</div>
+        <n-space :size="6" wrap>
+          <n-tag v-for="item in distribution.assignments" :key="item.accountId" size="small" :bordered="false" type="default">
+            {{ accountName(item.accountId) }} → {{ item.egressLabel }}
+          </n-tag>
+        </n-space>
+      </div>
+    </div>
+  </n-form-item>
+
   <n-form-item v-if="osOptions.length" label="操作系统">
     <n-select v-model:value="model.os" :options="osOptions" clearable :placeholder="defaultHint(account?.defaults.os, '留空使用账号默认')" />
   </n-form-item>
@@ -97,7 +231,10 @@ const defaultHint = (value: string | undefined, fallback: string) => (value ? `�
     <div v-if="estimate.extra.cents > 0">选项加价 {{ formatMoney(estimate.extra) }}</div>
     <div v-if="estimate.price.setup.cents > 0">初装费 {{ formatMoney(estimate.price.setup) }} × {{ estimate.qty }}</div>
     <div>
-      合计约 <strong>{{ formatMoney(estimate.total) }}</strong>
+      单号合计约 <strong>{{ formatMoney(estimate.total) }}</strong>
+      <n-text v-if="isParallel" depth="2" style="font-size: 12px">
+        （{{ selectedAccountIds.length }} 号并行共约 {{ formatMoney({ cents: estimate.total.cents * selectedAccountIds.length, currency: estimate.total.currency }) }}）
+      </n-text>
       <n-text depth="3" style="font-size: 12px">（未计优惠码）</n-text>
     </div>
   </n-alert>
@@ -116,6 +253,36 @@ const defaultHint = (value: string | undefined, fallback: string) => (value ? `�
 }
 .cycle-hint {
   font-size: 12px;
+}
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.egress-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dispatch-preview {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--n-color-embedded, rgba(128, 128, 128, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dispatch-summary {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
 }
 .estimate {
   margin-bottom: 16px;

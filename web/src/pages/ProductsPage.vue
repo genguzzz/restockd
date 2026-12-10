@@ -23,6 +23,7 @@ import {
 } from 'naive-ui'
 import { productsApi } from '@/api'
 import type { EventType, Product, StockStatus } from '@/api/types'
+import type { OrderSpecState } from '@/utils/orderSpec'
 import { errorText, useAction, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useProductHiding } from '@/composables/useProductHiding'
@@ -121,6 +122,7 @@ const loading = ref(false)
 const loaded = ref(false)
 const watchShow = ref(false)
 const watchProduct = ref<Product | null>(null)
+const watchInitialSpec = ref<OrderSpecState | null>(null)
 const orderShow = ref(false)
 const orderProduct = ref<Product | null>(null)
 
@@ -357,8 +359,9 @@ async function restoreProduct(product: Product): Promise<void> {
   if (await unhide(product.site_id, product.id, '已恢复')) void loadProducts()
 }
 
-function openWatch(product: Product): void {
+function openWatch(product: Product, spec?: OrderSpecState): void {
   watchProduct.value = product
+  watchInitialSpec.value = spec ?? null
   watchShow.value = true
 }
 
@@ -645,13 +648,15 @@ const columns = computed<DataTableColumns<Product>>(() => [
       </main>
     </div>
 
-    <watch-form-drawer v-model:show="watchShow" :product="watchProduct" @saved="loadProducts" />
+    <watch-form-drawer v-model:show="watchShow" :product="watchProduct" :initial-spec="watchInitialSpec" @saved="loadProducts" />
     <ProductOrderDrawer
       v-model:show="orderShow"
       :product="orderProduct"
       :refreshing="Boolean(orderProduct && isBusy(pollBusyKey(orderProduct)))"
       :refresh-title="orderProduct ? pollTitle(orderProduct) : undefined"
       @ordered="loadProducts"
+      @watch="openWatch"
+      @watched="loadProducts"
       @hide="hideProduct"
       @refresh="pollProduct"
     />

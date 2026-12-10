@@ -6,6 +6,7 @@ import type {
   AppEvent,
   ChallengeSolveInput,
   Order,
+  OrderBatchResponse,
   PendingChallenge,
   Product,
   ProductOrderInput,
@@ -69,7 +70,7 @@ export const productsApi = {
   stockHistory: (siteId: string, productId: string, limit = 100) =>
     http.get<StockWindow[]>(`${productPath(siteId, productId)}/stock-history`, { limit }),
   order: (siteId: string, productId: string, input: ProductOrderInput) =>
-    http.post<Order>(`${productPath(siteId, productId)}/order`, input),
+    http.post<OrderBatchResponse>(`${productPath(siteId, productId)}/order`, input),
 }
 
 export const stockApi = {
@@ -98,7 +99,7 @@ export const watchesApi = {
   remove: (id: string) => http.del<Ok>(`/api/watches/${encodeURIComponent(id)}`),
   quote: (id: string) => http.post<Quote>(`/api/watches/${encodeURIComponent(id)}/quote`),
   order: (id: string, dryRun: boolean, force = false) =>
-    http.post<Order>(`/api/watches/${encodeURIComponent(id)}/order`, force ? { dry_run: dryRun, force } : { dry_run: dryRun }),
+    http.post<OrderBatchResponse>(`/api/watches/${encodeURIComponent(id)}/order`, force ? { dry_run: dryRun, force } : { dry_run: dryRun }),
 }
 
 export const ordersApi = {

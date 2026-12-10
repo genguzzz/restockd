@@ -400,3 +400,33 @@ func TestUpdateEndpoints(t *testing.T) {
 		t.Fatalf("apply without upgrader: %d", resp.StatusCode)
 	}
 }
+
+func TestMultiAccountWatchCRUDAndBatchValidation(t *testing.T) {
+	server := newTestServer(t)
+	server.login()
+	ctx := context.Background()
+	_, site, _ := server.do(http.MethodPost, "/api/sites", `{"kind":"usvps24","name":"s","base_url":"https://usvps24.com","config":{},"enabled":false}`)
+	siteID := site["id"].(string)
+	if err := server.store.UpsertProduct(ctx, siteID, domain.Product{ID: "p1", Name: "VPS", Stock: domain.Stock{Status: domain.StockIn}}); err != nil {
+		t.Fatal(err)
+	}
+	_, a1, _ := server.do(http.MethodPost, "/api/accounts", `{"site_id":"`+siteID+`","label":"u1","cookie_header":"sid=1"}`)
+	_, a2, _ := server.do(http.MethodPost, "/api/accounts", `{"site_id":"`+siteID+`","label":"u2","cookie_header":"sid=2"}`)
+	id1, id2 := a1["id"].(string), a2["id"].(string)
+
+	resp, watch, _ := server.do(http.MethodPost, "/api/watches", `{"site_id":"`+siteID+`","product_id":"p1","account_ids":["`+id1+`","`+id2+`"],"egress":["direct"],"cycle":"monthly","qty":1,"auto_order":true,"enabled":true}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create multi-account watch: %d %v", resp.StatusCode, watch)
+	}
+	if watch["account_id"] != id1 {
+		t.Fatalf("primary account_id not synced: %v", watch)
+	}
+	ids, _ := watch["account_ids"].([]any)
+	if len(ids) != 2 || ids[0] != id1 || ids[1] != id2 {
+		t.Fatalf("account_ids not persisted: %v", watch["account_ids"])
+	}
+	egressList, _ := watch["egress"].([]any)
+	if len(egressList) != 1 || egressList[0] != "direct" {
+		t.Fatalf("egress not persisted: %v", watch["egress"])
+	}
+}

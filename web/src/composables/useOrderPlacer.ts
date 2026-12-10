@@ -2,7 +2,7 @@
 import { h } from 'vue'
 import { useDialog, useMessage } from 'naive-ui'
 import { ApiError } from '@/api/client'
-import type { Order, Product } from '@/api/types'
+import type { Order, OrderBatchResponse, Product } from '@/api/types'
 import { formatDateTime, hasTime, isRecent } from '@/utils/format'
 import { errorText } from './useAsync'
 
@@ -56,10 +56,10 @@ export function useOrderPlacer() {
     })
 
   // run(force) 发起下单；confirm 为真实锁单前的确认文案（可选），prior 为已知的上一次锁单
-  return async function place(
-    run: (force: boolean) => Promise<Order>,
+  return async function place<T extends Order = OrderBatchResponse>(
+    run: (force: boolean) => Promise<T>,
     options: { dryRun: boolean; confirm?: string; prior?: PriorOrder | null },
-  ): Promise<Order | null> {
+  ): Promise<T | null> {
     let force = false
     if (!options.dryRun) {
       const recent = options.prior && isRecent(options.prior.at, RECENT_ORDER_MS) ? options.prior : null

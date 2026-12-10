@@ -17,26 +17,29 @@ import {
   NSwitch,
   NTag,
   NText,
+  NTooltip,
   useMessage,
   type DataTableColumns,
   type DataTableInst,
 } from 'naive-ui'
 import { FlashOutline } from '@vicons/ionicons5'
 import { POOL_ACCOUNT, POOL_LABEL } from '@/utils/pool'
-import { accountsApi, productsApi, watchesApi } from '@/api'
-import type { Account, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
+import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
+import type { Account, EgressProxy, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
+import { egressLabel } from '@/utils/egress'
 import { removeById, upsertById } from '@/utils/list'
-import { cycleMonths } from '@/utils/orderSpec'
+import { cycleMonths, unwrapOrders } from '@/utils/orderSpec'
 import {
   WATCH_SORT_OPTIONS,
   buildWatchSiteOptions,
   filterWatches,
   isWatchSortKey,
   sortWatches,
+  watchAccountIds,
   watchProductName,
   watchTimeMs,
   type WatchSortKey,
@@ -74,11 +77,12 @@ const { sites, siteNames } = useSites()
 const watches = ref<Watch[]>([])
 const accounts = ref<Account[]>([])
 const products = ref<Product[]>([])
+const proxies = ref<EgressProxy[]>([])
 const tableRef = ref<DataTableInst | null>(null)
 const drawerShow = ref(false)
 const editing = ref<Watch | null>(null)
 const quote = ref<Quote | null>(null)
-const order = ref<Order | null>(null)
+const orderResults = ref<Order[]>([])
 
 // ---------- 筛选与排序（站点与 URL query 同步，排序同时记住在 localStorage） ----------
 const listParam = (value: unknown): string[] => (typeof value === 'string' ? value.split(',').filter(Boolean) : [])
@@ -146,9 +150,14 @@ const { loading, run: loadWatches } = useAsync(async () => {
 })
 
 async function loadLookups(): Promise<void> {
-  const [accountList, productList] = await Promise.allSettled([accountsApi.list(), productsApi.list()])
+  const [accountList, productList, settingsRes] = await Promise.allSettled([
+    accountsApi.list(),
+    productsApi.list(),
+    settingsApi.get(),
+  ])
   if (accountList.status === 'fulfilled') accounts.value = accountList.value
   if (productList.status === 'fulfilled') products.value = productList.value
+  if (settingsRes.status === 'fulfilled') proxies.value = settingsRes.value.egress.proxies
 }
 
 function replaceWatch(saved: Watch): void {
@@ -157,7 +166,7 @@ function replaceWatch(saved: Watch): void {
 
 // 内联开关：先乐观更新，失败回滚
 async function toggle(row: Watch, field: ToggleField, value: boolean): Promise<void> {
-  if (field === 'auto_order' && value && !row.account_id) {
+  if (field === 'auto_order' && value && watchAccountIds(row).length === 0) {
     message.warning('请先编辑该关注并选择下单账号')
     return
   }
@@ -178,7 +187,7 @@ async function runOrder(row: Watch, dryRun: boolean): Promise<void> {
     place((force) => watchesApi.order(row.id, dryRun, force), { dryRun, prior: product ? priorOfProduct(product) : null }),
   )
   if (!result) return
-  order.value = result
+  orderResults.value = unwrapOrders(result)
   if (!dryRun) {
     void loadWatches()
     void loadLookups()
@@ -250,15 +259,43 @@ const columns = computed<DataTableColumns<Watch>>(() => [
   },
   { title: '优惠码', key: 'coupon', width: 100, render: (row) => row.coupon || '-' },
   {
-    title: '账号',
+    title: '账号 / 出口',
     key: 'account_id',
-    width: 110,
-    sorter: (a, b) =>
-      compareText(
-        a.account_id ? accountLabels.value[a.account_id] ?? a.account_id : '',
-        b.account_id ? accountLabels.value[b.account_id] ?? b.account_id : '',
-      ),
-    render: (row) => (row.account_id ? accountLabels.value[row.account_id] ?? row.account_id : h(NText, { depth: 3 }, () => '未设置')),
+    width: 175,
+    sorter: (a, b) => {
+      const a0 = watchAccountIds(a)[0]
+      const b0 = watchAccountIds(b)[0]
+      return compareText(a0 ? accountLabels.value[a0] ?? a0 : '', b0 ? accountLabels.value[b0] ?? b0 : '')
+    },
+    render: (row) => {
+      const ids = watchAccountIds(row)
+      const names = ids.map((id) => accountLabels.value[id] ?? id)
+      const egressList = row.egress ?? []
+      const egressText = egressList.length > 0 ? egressList.map((id) => egressLabel(id, proxies.value)).join(', ') : ''
+      if (ids.length === 0) return h(NText, { depth: 3 }, () => '未设置')
+      const head =
+        ids.length === 1
+          ? ids[0] === POOL_ACCOUNT
+            ? h(NTag, { size: 'tiny', type: 'success', bordered: false }, () => POOL_LABEL)
+            : h('span', names[0])
+          : h(
+              NTooltip,
+              null,
+              {
+                trigger: () =>
+                  h(NSpace, { size: 4, align: 'center' }, () => [
+                    h('span', `${names[0]} +${ids.length - 1}`),
+                    h(NTag, { size: 'tiny', type: 'info', bordered: false }, () => `并发 ×${ids.length}`),
+                  ]),
+                default: () => names.join('、'),
+              },
+            )
+      if (!egressText) return head
+      return h('div', { style: 'display: flex; flex-direction: column; gap: 2px' }, [
+        head,
+        h(NText, { depth: 3, style: 'font-size: 11px' }, () => `出口: ${egressText}`),
+      ])
+    },
   },
   {
     title: '自动锁单',
@@ -327,10 +364,13 @@ const columns = computed<DataTableColumns<Watch>>(() => [
         h(
           ConfirmButton,
           {
-            text: '立即锁单',
+            text: watchAccountIds(row).length > 1 ? `并发锁单(${watchAccountIds(row).length})` : '立即锁单',
             type: 'primary',
-            confirm: '将用所选账号在站点创建一笔真实的未支付订单（需在站点内手动付款），确定继续？',
-            disabled: !row.account_id,
+            confirm:
+              watchAccountIds(row).length > 1
+                ? `将使用 ${watchAccountIds(row).length} 个账号并行在站点创建 ${watchAccountIds(row).length} 笔真实的未支付订单（需在站点内手动付款），确定继续？`
+                : '将用所选账号在站点创建一笔真实的未支付订单（需在站点内手动付款），确定继续？',
+            disabled: watchAccountIds(row).length === 0,
             action: () => runOrder(row, false),
           },
           { icon: () => h(NIcon, null, () => h(FlashOutline)) },
@@ -416,7 +456,13 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       </n-descriptions>
     </n-modal>
 
-    <OrderResultModal :order="order" @close="order = null" @cancelled="(value) => (order = value)" />
+    <OrderResultModal
+      :orders="orderResults"
+      :account-labels="accountLabels"
+      :proxies="proxies"
+      @close="orderResults = []"
+      @cancelled="(value) => (orderResults = upsertById(orderResults, value))"
+    />
   </div>
 </template>
 

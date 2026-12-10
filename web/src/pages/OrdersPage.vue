@@ -3,11 +3,12 @@
 import { computed, h, onMounted, ref } from 'vue'
 import { NButton, NCard, NDataTable, NEllipsis, NIcon, NTag, NText, type DataTableColumns } from 'naive-ui'
 import { OpenOutline, RefreshOutline } from '@vicons/ionicons5'
-import { ordersApi } from '@/api'
-import type { Order } from '@/api/types'
+import { accountsApi, ordersApi, settingsApi } from '@/api'
+import type { Account, EgressProxy, Order } from '@/api/types'
 import { useAsync } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
+import { egressLabel } from '@/utils/egress'
 import { formatDateTime } from '@/utils/format'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
 import { upsertById } from '@/utils/list'
@@ -17,9 +18,21 @@ import CycleLabel from '@/components/CycleLabel.vue'
 import CancelOrderButton from '@/components/CancelOrderButton.vue'
 
 const orders = ref<Order[]>([])
+const accounts = ref<Account[]>([])
+const proxies = ref<EgressProxy[]>([])
 const { siteNames } = useSites()
+const accountLabels = computed<Record<string, string>>(() =>
+  Object.fromEntries(accounts.value.map((item) => [item.id, item.label])),
+)
 const { loading, run } = useAsync(async () => {
-  orders.value = await ordersApi.list(200)
+  const [orderList, accountRes, settingsRes] = await Promise.all([
+    ordersApi.list(200),
+    accountsApi.list().catch(() => null),
+    settingsApi.get().catch(() => null),
+  ])
+  orders.value = orderList
+  if (accountRes) accounts.value = accountRes
+  if (settingsRes) proxies.value = settingsRes.egress.proxies
   return orders.value
 })
 
@@ -32,7 +45,20 @@ const ellipsis = (text: string, maxWidth: number) => h(NEllipsis, { style: `max-
 
 const columns = computed<DataTableColumns<Order>>(() => [
   { title: '时间', key: 'created_at', width: 160, render: (row) => formatDateTime(row.created_at) },
-  { title: '站点', key: 'site_id', width: 110, render: (row) => siteNames.value[row.site_id] ?? row.site_id },
+  { title: '站点', key: 'site_id', width: 105, render: (row) => siteNames.value[row.site_id] ?? row.site_id },
+  {
+    title: '账号',
+    key: 'account_id',
+    width: 110,
+    render: (row) => (row.account_id ? ellipsis(accountLabels.value[row.account_id] ?? row.account_id, 105) : '-'),
+  },
+  {
+    title: '出口',
+    key: 'egress_id',
+    width: 95,
+    render: (row) =>
+      row.egress_id ? h(NTag, { size: 'tiny', bordered: false }, { default: () => egressLabel(row.egress_id!, proxies.value) }) : '-',
+  },
   { title: '商品', key: 'product_name', minWidth: 180, render: (row) => ellipsis(row.product_name || row.product_id, 260) },
   {
     title: '周期 × 数量',
@@ -114,7 +140,7 @@ onMounted(() => {
         :loading="loading"
         :pagination="pagination"
         :row-key="(row: Order) => row.id"
-        :scroll-x="1000"
+        :scroll-x="1200"
         size="small"
       />
     </n-card>

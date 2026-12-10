@@ -557,32 +557,49 @@ func (s *Server) handleOrder(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	order, err := s.engine.OrderWatch(context.WithoutCancel(r.Context()), r.PathValue("id"), body.DryRun, body.Force)
-	writeOrder(w, order, err)
+	orders, err := s.engine.OrderWatchBatch(context.WithoutCancel(r.Context()), r.PathValue("id"), body.DryRun, body.Force)
+	writeOrderBatch(w, orders, err)
 }
 
-// handleOrderProduct 不经关注规则直接对商品锁单 / 试下单，执行方式同 handleOrder。
+// handleOrderProduct 不经关注规则直接对商品锁单 / 试下单，支持多号并行，执行方式同 handleOrder。
 func (s *Server) handleOrderProduct(w http.ResponseWriter, r *http.Request) {
 	var body engine.ProductOrderInput
 	if !decode(w, r, &body) {
 		return
 	}
-	order, err := s.engine.OrderProduct(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("product_id"), body)
-	writeOrder(w, order, err)
+	orders, err := s.engine.OrderProductBatch(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("product_id"), body)
+	writeOrderBatch(w, orders, err)
 }
 
-// writeOrder 已建订单记录（含失败）返回订单本身；24 小时内已锁单返回 409 与已有订单；其余前置错误按 writeErr 映射。
-func writeOrder(w http.ResponseWriter, order domain.Order, err error) {
+type orderBatchDTO struct {
+	domain.Order
+	Orders []domain.Order `json:"orders"`
+}
+
+// writeOrderBatch 单笔订单保持原样 JSON；多号并行返回主订单字段并附带全部 orders 列表；
+// 24 小时内全部防重拦截返回 409 与已有订单；其余前置错误按 writeErr 映射。
+func writeOrderBatch(w http.ResponseWriter, orders []domain.Order, err error) {
 	var duplicate *engine.DuplicateOrderError
-	if errors.As(err, &duplicate) {
+	if len(orders) == 0 && errors.As(err, &duplicate) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "order": duplicate.Existing})
 		return
 	}
-	if err != nil && order.ID == "" {
+	if len(orders) == 0 {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, order)
+	if len(orders) == 1 {
+		writeJSON(w, http.StatusOK, orders[0])
+		return
+	}
+	primary := orders[0]
+	for _, ord := range orders {
+		if ord.Status == domain.OrderPlaced || ord.Status == domain.OrderDryRun {
+			primary = ord
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, orderBatchDTO{Order: primary, Orders: orders})
 }
 
 // ---- orders / events ----

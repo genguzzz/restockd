@@ -266,5 +266,20 @@ func (e *Engine) pruneSiteEgress(ctx context.Context, settings egress.Settings) 
 		}
 		e.bus.Publish("site", site)
 	}
+	watches, err := e.store.ListWatches(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, watch := range watches {
+		pruned := slices.DeleteFunc(slices.Clone(watch.Egress), func(id string) bool { return !known[id] })
+		if len(pruned) == len(watch.Egress) {
+			continue
+		}
+		watch.Egress = pruned
+		if err := e.store.SaveWatch(ctx, watch); err != nil {
+			return err
+		}
+		e.bus.Publish("watch", watch)
+	}
 	return nil
 }

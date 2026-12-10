@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,7 +137,7 @@ func (e *Engine) deleteAccount(ctx context.Context, accountID string) error {
 		return err
 	}
 	for _, watch := range watches {
-		if watch.AccountID == accountID {
+		if slices.Contains(watch.EffectiveAccounts(), accountID) {
 			refs = append(refs, "watch "+watch.ID+" ("+watch.ProductName+")")
 		}
 	}

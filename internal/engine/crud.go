@@ -111,7 +111,7 @@ func (e *Engine) DeleteSite(ctx context.Context, siteID string) error {
 		e.forgetAccount(account.ID)
 	}
 	for _, watch := range watches {
-		e.orderLocks.Delete(watchLockKey(watch.ID))
+		e.clearWatchLocks(watch)
 	}
 	e.mu.Lock()
 	delete(e.sessions, "anon:"+siteID)
@@ -124,7 +124,22 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 	if watch.ProductID == "" {
 		return domain.Watch{}, invalidf("product_id is required")
 	}
-	if watch.AutoOrder && watch.AccountID == "" {
+	accounts := watch.EffectiveAccounts()
+	if slices.Contains(accounts, domain.PoolAccount) {
+		if len(accounts) > 1 {
+			return domain.Watch{}, invalidf("pool cannot be combined with specific accounts")
+		}
+		watch.AccountID = domain.PoolAccount
+		watch.AccountIDs = nil
+	} else if len(accounts) > 0 {
+		watch.AccountID = accounts[0]
+		watch.AccountIDs = accounts
+	} else {
+		watch.AccountID = ""
+		watch.AccountIDs = nil
+	}
+	watch.Egress = dedupeNonEmpty(watch.Egress)
+	if watch.AutoOrder && len(accounts) == 0 {
 		return domain.Watch{}, invalidf("auto_order requires an account")
 	}
 	if watch.Qty <= 0 {
@@ -139,13 +154,15 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 	if _, err := e.store.GetSite(ctx, watch.SiteID); err != nil {
 		return domain.Watch{}, tagged{err: fmt.Errorf("site %s: %w", watch.SiteID, err), tag: ErrInvalid}
 	}
-	if watch.AccountID != "" && watch.AccountID != domain.PoolAccount {
-		account, err := e.store.GetAccount(ctx, watch.AccountID)
-		if err != nil {
-			return domain.Watch{}, tagged{err: fmt.Errorf("account %s: %w", watch.AccountID, err), tag: ErrInvalid}
-		}
-		if account.SiteID != watch.SiteID {
-			return domain.Watch{}, invalidf("account belongs to another site")
+	if watch.AccountID != domain.PoolAccount {
+		for _, accountID := range accounts {
+			account, err := e.store.GetAccount(ctx, accountID)
+			if err != nil {
+				return domain.Watch{}, tagged{err: fmt.Errorf("account %s: %w", accountID, err), tag: ErrInvalid}
+			}
+			if account.SiteID != watch.SiteID {
+				return domain.Watch{}, invalidf("account belongs to another site")
+			}
 		}
 	}
 	if product, err := e.store.GetProduct(ctx, watch.SiteID, watch.ProductID); err == nil {
@@ -175,9 +192,36 @@ func (e *Engine) DeleteWatch(ctx context.Context, watchID string) error {
 	if err := e.store.DeleteWatch(ctx, watchID); err != nil {
 		return err
 	}
-	e.orderLocks.Delete(watchLockKey(watchID))
+	e.clearWatchLocks(watch)
 	e.RescheduleSite(watch.SiteID)
 	return nil
+}
+
+func (e *Engine) clearWatchLocks(watch domain.Watch) {
+	e.orderLocks.Delete(watchLockKey(watch.ID, ""))
+	for _, accountID := range watch.EffectiveAccounts() {
+		e.orderLocks.Delete(watchLockKey(watch.ID, accountID))
+	}
+}
+
+func dedupeNonEmpty(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // touchWatch 更新触发时间；placed 时累加成功次数并记成功时间。

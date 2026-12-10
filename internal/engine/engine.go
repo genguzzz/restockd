@@ -205,13 +205,26 @@ func (e *Engine) interactiveTimeout() time.Duration {
 
 // clientFor 按站点出口与抓取模式选择客户端；未配置 FlareSolverr 时退化为直连。
 func (e *Engine) clientFor(site domain.Site) fetch.Client {
+	client, _ := e.clientForEgress(site, nil, 0)
+	return client
+}
+
+// clientForEgress 按指定出口池（空则继承站点 / 全局默认）与任务序号 routeIndex 构建客户端：
+// 多任务并行时按 routeIndex % len(routes) 轮转主出口（代理数 >= 任务数时 1 对 1，代理少时均分），
+// 其余出口保留为有序回退链；返回客户端与分配的主出口 ID。
+func (e *Engine) clientForEgress(site domain.Site, preferred []string, routeIndex int) (fetch.Client, string) {
 	e.mu.RLock()
 	flare := e.flare
 	e.mu.RUnlock()
-	routes, err := e.egress.Routes(site.ID, site.Egress)
-	if err != nil {
-		return errClient{err: err}
+	pool := preferred
+	if len(pool) == 0 {
+		pool = site.Egress
 	}
+	routes, err := e.egress.Routes(site.ID, pool)
+	if err != nil {
+		return errClient{err: err}, ""
+	}
+	routes = rotateRoutes(routes, routeIndex)
 	client := &egress.Client{SiteID: site.ID, Routes: routes, Health: e.egressHealth, Log: e.log}
 	if meta, ok := provider.Lookup(site.Kind); ok {
 		client.RateLimitCooldown = meta.RateLimitCooldown // 站点 429 无 Retry-After 时的冷却（usvps24 封禁约 6 小时）
@@ -219,7 +232,31 @@ func (e *Engine) clientFor(site domain.Site) fetch.Client {
 	if site.FetchMode == domain.FetchFlareSolverr && flare != nil {
 		client.Browser = flare
 	}
-	return client
+	primaryID := ""
+	if len(routes) > 0 {
+		primaryID = routes[0].ID
+	}
+	return client, primaryID
+}
+
+// rotateRoutes 将可用出口列表按 taskIndex 轮转，使第 i 个并行任务优先走 routes[i%len(routes)]，
+// 同时保留其余出口作为连接失败 / 限流时的回退顺序。
+func rotateRoutes(routes []egress.Route, taskIndex int) []egress.Route {
+	n := len(routes)
+	if n <= 1 {
+		return routes
+	}
+	shift := taskIndex % n
+	if shift < 0 {
+		shift += n
+	}
+	if shift == 0 {
+		return routes
+	}
+	rotated := make([]egress.Route, 0, n)
+	rotated = append(rotated, routes[shift:]...)
+	rotated = append(rotated, routes[:shift]...)
+	return rotated
 }
 
 // errClient 出口配置不可用时让每次请求都返回同一个错误（体现在站点 / 订单错误里）。

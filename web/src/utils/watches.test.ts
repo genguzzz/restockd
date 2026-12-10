@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Site, Watch } from '@/api/types'
-import { buildWatchSiteOptions, filterWatches, isWatchSortKey, sortWatches } from './watches'
+import { buildWatchSiteOptions, filterWatches, isWatchSortKey, sortWatches, watchAccountIds } from './watches'
 
 function mkWatch(over: Partial<Watch> = {}): Watch {
   return {
@@ -77,6 +77,9 @@ describe('watches utils', () => {
     expect(filterWatches(watches, { sites: ['dmit', 'vmiss'] }, { siteNames, accountLabels }).map((w) => w.id)).toEqual(['w1', 'w2'])
     expect(filterWatches(watches, { sites: [], keyword: '20%off' }, { siteNames, accountLabels }).map((w) => w.id)).toEqual(['w2'])
     expect(filterWatches(watches, { sites: [], keyword: 'arc' }, { siteNames, accountLabels }).map((w) => w.id)).toEqual(['w3'])
+    const multi = mkWatch({ id: 'w4', site_id: 'dmit', account_id: 'acc1', account_ids: ['acc1', 'acc3'] })
+    expect(watchAccountIds(multi)).toEqual(['acc1', 'acc3'])
+    expect(filterWatches([multi], { sites: [], keyword: 'arc' }, { siteNames, accountLabels }).map((w) => w.id)).toEqual(['w4'])
   })
 
   it('sorts watches by site, created_at, last_triggered, orders_placed, enabled, and name', () => {

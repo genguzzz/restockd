@@ -1,11 +1,11 @@
 // list / egress / labels / orderSpec / 时间工具单元测试
 import { describe, expect, it } from 'vitest'
 import type { Account, EgressProxy, Product } from '@/api/types'
-import { DIRECT_EGRESS_ID, egressLabel, egressOptions, newEgressId } from './egress'
+import { DIRECT_EGRESS_ID, assignEgressPreview, egressLabel, egressOptions, newEgressId } from './egress'
 import { formatInterval, hasTime, isRecent } from './format'
 import { accountStatusMeta, metaOf, notifyResultMeta } from './labels'
 import { removeById, upsertById } from './list'
-import { applyProductDefaults, defaultAccount, emptySpec, estimatePrice } from './orderSpec'
+import { applyProductDefaults, defaultAccount, emptySpec, estimatePrice, specAccountIds, unwrapOrders } from './orderSpec'
 
 describe('upsertById / removeById', () => {
   const list = [{ id: 'a', v: 1 }, { id: 'b', v: 2 }]
@@ -44,6 +44,31 @@ describe('egress', () => {
     const queue = ['direct', 'p1', 'fresh']
     expect(newEgressId(proxies, () => queue.shift()!)).toBe('fresh')
     expect(newEgressId([])).toMatch(/^[0-9a-f]{8}$/)
+  })
+  it('assigns proxies 1-to-1 when proxies >= accounts and splits evenly when fewer', () => {
+    const fullProxies: EgressProxy[] = [
+      { id: 'p1', name: 'dmit LA', url: '', enabled: true },
+      { id: 'p2', name: 'zouter', url: '', enabled: true },
+      { id: 'p3', name: 'bero', url: '', enabled: true },
+      { id: 'off', name: 'disabled', url: '', enabled: false },
+    ]
+    const oneToOne = assignEgressPreview(['a1', 'a2', 'a3'], ['p1', 'p2', 'p3', 'off'], [], [], fullProxies)
+    expect(oneToOne.assignments.map((x) => [x.accountId, x.egressId])).toEqual([
+      ['a1', 'p1'],
+      ['a2', 'p2'],
+      ['a3', 'p3'],
+    ])
+    expect(oneToOne.summary).toContain('3 路并行')
+    expect(oneToOne.summary).toContain('1 对 1')
+
+    const split = assignEgressPreview(['a1', 'a2', 'a3', 'a4'], ['p1', 'p2'], [], [], fullProxies)
+    expect(split.assignments.map((x) => x.egressId)).toEqual(['p1', 'p2', 'p1', 'p2'])
+    expect(split.summary).toContain('均匀分配')
+    expect(split.summary).toContain('每口 2 号')
+
+    const inherited = assignEgressPreview(['a1', 'a2'], [], ['p2'], ['p1'], fullProxies)
+    expect(inherited.assignments.map((x) => x.egressId)).toEqual(['p2', 'p2'])
+    expect(inherited.summary).toContain('共用出口')
   })
 })
 
@@ -138,5 +163,13 @@ describe('defaultAccount', () => {
     expect(defaultAccount([account('a', 'active', '2026-11-26T05:49:10Z'), account('b', 'active', '2026-12-05T08:07:34Z')])?.id).toBe('b')
     expect(defaultAccount([account('a', 'expired', '2026-11-26T05:49:10Z'), account('b', 'active', '2026-01-01T00:00:00Z')])?.id).toBe('b')
     expect(defaultAccount([])).toBeUndefined()
+  })
+  it('resolves specAccountIds and unwrapOrders', () => {
+    expect(specAccountIds({ accountId: 'a1', accountIds: [] })).toEqual(['a1'])
+    expect(specAccountIds({ accountId: 'a1', accountIds: ['a2', 'a1', 'a2'] })).toEqual(['a2', 'a1'])
+    const single = { id: 'o1' } as never
+    expect(unwrapOrders(single)).toEqual([single])
+    const batch = { id: 'o1', orders: [{ id: 'o1' }, { id: 'o2' }] } as never
+    expect(unwrapOrders(batch)).toHaveLength(2)
   })
 })

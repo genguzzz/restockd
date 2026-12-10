@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -23,26 +24,84 @@ const (
 	attemptDelay  = 1500 * time.Millisecond
 )
 
-// triggerWatches 对可下单商品的自动锁单关注异步执行锁单。
+// isPoolWatch 判断关注是否使用号池轮换模式（单槽位，账号出错自动换号池下一个）。
+func isPoolWatch(watch domain.Watch) bool {
+	accounts := watch.EffectiveAccounts()
+	return len(accounts) == 1 && accounts[0] == domain.PoolAccount
+}
+
+// triggerWatches 对可下单商品的自动锁单关注异步执行锁单；
+// 号池关注走故障轮换；配置了多个具体账号时并行抢单并按出口池分配代理。
 func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Product, watches []domain.Watch) {
 	for _, watch := range watches {
 		product, ok := products[watch.ProductID]
 		if !ok || !e.shouldAutoOrder(watch, product) {
 			continue
 		}
-		e.wg.Add(1)
-		go func(watch domain.Watch, product domain.Product) {
-			defer e.wg.Done()
-			if _, err := e.orderWatch(e.rootCtx, site, watch, product, false, true, false); err != nil && !errors.Is(err, ErrOrderInFlight) {
-				e.log.Warn("auto order failed", "watch", watch.ID, "err", err)
-			}
-		}(watch, product)
+		if isPoolWatch(watch) {
+			e.wg.Add(1)
+			go func(watch domain.Watch, product domain.Product) {
+				defer e.wg.Done()
+				if _, err := e.orderWatchPool(e.rootCtx, site, watch, product, false, true, false); err != nil && !errors.Is(err, ErrOrderInFlight) {
+					e.log.Warn("auto order failed", "watch", watch.ID, "err", err)
+				}
+			}(watch, product)
+			continue
+		}
+		accounts := selectAutoOrderAccounts(watch)
+		if len(accounts) == 0 {
+			continue
+		}
+		if len(accounts) > 1 {
+			e.log.Info("parallel auto order dispatch",
+				"site", site.ID,
+				"watch", watch.ID,
+				"product", product.ID,
+				"parallelism", len(accounts),
+				"accounts", accounts,
+				"egress", watch.Egress,
+			)
+		}
+		for i, accountID := range accounts {
+			e.wg.Add(1)
+			go func(watch domain.Watch, product domain.Product, accountID string, routeIndex int) {
+				defer e.wg.Done()
+				if _, err := e.orderWatchAccount(e.rootCtx, site, watch, product, accountID, routeIndex, false, true, false); err != nil && !errors.Is(err, ErrOrderInFlight) {
+					e.log.Warn("auto order failed", "watch", watch.ID, "account", accountID, "err", err)
+				}
+			}(watch, product, accountID, i)
+		}
 	}
+}
+
+// selectAutoOrderAccounts 返回本轮自动锁单要并行派发的账号：
+// 若设置了 MaxOrders 且剩余额度少于账号数，按已锁单数轮转截取对应数量的账号，严格不超额。
+func selectAutoOrderAccounts(watch domain.Watch) []string {
+	accounts := watch.EffectiveAccounts()
+	if len(accounts) == 0 {
+		return nil
+	}
+	if watch.MaxOrders <= 0 {
+		return accounts
+	}
+	remaining := watch.MaxOrders - watch.OrdersPlaced
+	if remaining <= 0 {
+		return nil
+	}
+	if remaining >= len(accounts) {
+		return accounts
+	}
+	start := watch.OrdersPlaced % len(accounts)
+	out := make([]string, 0, remaining)
+	for i := 0; i < remaining; i++ {
+		out = append(out, accounts[(start+i)%len(accounts)])
+	}
+	return out
 }
 
 // shouldAutoOrder 自动锁单的全部前置条件。
 func (e *Engine) shouldAutoOrder(watch domain.Watch, product domain.Product) bool {
-	if !watch.Enabled || !watch.AutoOrder || watch.AccountID == "" || !product.Stock.Status.Orderable() {
+	if !watch.Enabled || !watch.AutoOrder || len(watch.EffectiveAccounts()) == 0 || !product.Stock.Status.Orderable() {
 		return false
 	}
 	if watch.MaxOrders > 0 && watch.OrdersPlaced >= watch.MaxOrders {
@@ -84,24 +143,34 @@ func withAccountDefaults(spec domain.OrderSpec, account domain.Account) domain.O
 	return spec
 }
 
-// orderWatch 按关注规则锁单；同一关注不并发。手动下单（非 force）做 24 小时防重，自动锁单由 MaxOrders / 失败冷却 / 成功冷却约束。
-// 号池关注按顺序给出全部可用账号，首选账号出错时换下一个。
-func (e *Engine) orderWatch(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, dryRun, automatic, force bool) (domain.Order, error) {
+// orderWatchPool 号池关注锁单：按顺序给出全部可用账号，首选账号出错时轮换下一个。
+func (e *Engine) orderWatchPool(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, dryRun, automatic, force bool) (domain.Order, error) {
 	accounts, err := e.watchAccounts(ctx, watch)
 	if err != nil {
 		return domain.Order{}, err
 	}
 	order := domain.Order{WatchID: watch.ID, AccountID: accounts[0], ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
-	return e.executeOrder(ctx, site, watchLockKey(watch.ID), order, accounts[1:], automatic, !automatic && !force)
+	return e.executeOrder(ctx, site, watchLockKey(watch.ID, ""), order, accounts[1:], watch.Egress, 0, automatic, !automatic && !force)
 }
 
-func watchLockKey(watchID string) string { return "watch:" + watchID }
+// orderWatchAccount 按关注规则为单个具体账号执行锁单；同一「关注+账号」不并发，routeIndex 决定其在出口池中的主代理。
+func (e *Engine) orderWatchAccount(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, accountID string, routeIndex int, dryRun, automatic, force bool) (domain.Order, error) {
+	order := domain.Order{WatchID: watch.ID, AccountID: accountID, ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
+	return e.executeOrder(ctx, site, watchLockKey(watch.ID, accountID), order, nil, watch.Egress, routeIndex, automatic, !automatic && !force)
+}
+
+func watchLockKey(watchID, accountID string) string {
+	if accountID == "" {
+		return "watch:" + watchID
+	}
+	return "watch:" + watchID + ":" + accountID
+}
 
 // executeOrder 锁单主流程：同一 lockKey 串行（TryLock，正在执行则直接返回 ErrOrderInFlight）；
 // 先建订单记录，之后任何失败都经 finishOrder 落为 failed、广播并记事件（自动锁单不会静默失败）。
 // order 由调用方填好关注 / 账号 / 商品与未合并账号默认值的 Spec；dedupe 时真实下单先查防重窗口（不建记录直接拒绝）。
-// fallbacks 是号池里排在 order.AccountID 之后的账号，账号出错时依次换用。
-func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey string, order domain.Order, fallbacks []string, automatic, dedupe bool) (domain.Order, error) {
+// fallbacks 是号池里排在 order.AccountID 之后的账号，账号出错时依次换用；egressPool 与 routeIndex 决定主代理与回退链。
+func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey string, order domain.Order, fallbacks []string, egressPool []string, routeIndex int, automatic, dedupe bool) (domain.Order, error) {
 	lock := e.orderLocks.Get(lockKey)
 	if !lock.TryLock() {
 		return domain.Order{}, ErrOrderInFlight
@@ -118,16 +187,17 @@ func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey str
 	}
 	ctx, cancel := context.WithTimeout(ctx, orderTimeout)
 	defer cancel()
-	order.ID, order.SiteID, order.Status, order.CreatedAt = newID(), site.ID, domain.OrderPending, time.Now().UTC()
+	_, primaryEgress := e.clientForEgress(site, egressPool, routeIndex)
+	order.ID, order.SiteID, order.EgressID, order.Status, order.CreatedAt = newID(), site.ID, primaryEgress, domain.OrderPending, time.Now().UTC()
 	started := time.Now()
-	result, err := e.placeOrder(ctx, site, &order, fallbacks, automatic)
+	result, err := e.placeOrder(ctx, site, &order, fallbacks, egressPool, routeIndex, automatic)
 	e.finishOrder(site, &order, result, err, started)
 	return order, err
 }
 
 // placeOrder 落 pending 记录后用 order.AccountID 下单；账号出错（见 accountFailure）且还有备选账号时换下一个，
 // 订单记录改记实际使用的账号。
-func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain.Order, fallbacks []string, automatic bool) (domain.OrderResult, error) {
+func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain.Order, fallbacks []string, egressPool []string, routeIndex int, automatic bool) (domain.OrderResult, error) {
 	if err := e.store.SaveOrder(ctx, *order); err != nil {
 		return domain.OrderResult{}, err
 	}
@@ -140,7 +210,7 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 	}
 	spec := order.Spec
 	for i := 0; ; i++ {
-		result, err := e.placeWithAccount(ctx, site, order, automatic)
+		result, err := e.placeWithAccount(ctx, site, order, egressPool, routeIndex, automatic)
 		if err == nil || i >= len(fallbacks) || !accountFailure(err) || ctx.Err() != nil {
 			return result, err
 		}
@@ -169,7 +239,7 @@ func (e *Engine) accountLabel(ctx context.Context, id string) string {
 }
 
 // placeWithAccount 准备 order.AccountID 的会话并下单，瞬时错误重试；order.Spec 补上账号默认值。
-func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *domain.Order, automatic bool) (domain.OrderResult, error) {
+func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *domain.Order, egressPool []string, routeIndex int, automatic bool) (domain.OrderResult, error) {
 	// 同一账号的购物车状态在服务端共享：串行化下单，防止多条关注同时补货时互相清空购物车。
 	if order.AccountID != "" {
 		acctLock := e.accountOrderLocks.Get(order.AccountID)
@@ -179,9 +249,12 @@ func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *
 			return domain.OrderResult{}, err
 		}
 	}
-	c, err := e.prepare(ctx, site, order.AccountID)
+	c, primaryEgress, err := e.prepareWithEgress(ctx, site, order.AccountID, egressPool, routeIndex)
 	if err != nil {
 		return domain.OrderResult{}, fmt.Errorf("prepare: %w", err)
+	}
+	if primaryEgress != "" {
+		order.EgressID = primaryEgress
 	}
 	order.Spec = withAccountDefaults(order.Spec, *c.account)
 	autoPromo := e.applyActivePromo(ctx, site, order.ProductID, &order.Spec)
@@ -194,6 +267,7 @@ func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *
 		"site", site.ID,
 		"watch", order.WatchID,
 		"account", order.AccountID,
+		"egress", order.EgressID,
 		"product", order.ProductID,
 		"name", order.ProductName,
 		"cycle", order.Spec.Cycle,
@@ -282,6 +356,7 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 		"site", site.ID,
 		"watch", order.WatchID,
 		"account", order.AccountID,
+		"egress", order.EgressID,
 		"product", order.ProductID,
 		"name", order.ProductName,
 		"status", order.Status,
@@ -316,50 +391,198 @@ func retryable(err error) bool {
 	return true
 }
 
-// OrderWatch 手动锁单 / 试下单；force 跳过 24 小时防重。
+// OrderWatch 手动锁单 / 试下单（兼容单号返回）；多账号关注会并行执行并返回代表订单，完整结果见 OrderWatchBatch。
 func (e *Engine) OrderWatch(ctx context.Context, watchID string, dryRun, force bool) (domain.Order, error) {
-	site, watch, product, err := e.loadWatch(ctx, watchID)
-	if err != nil {
+	orders, err := e.OrderWatchBatch(ctx, watchID, dryRun, force)
+	if len(orders) == 0 {
 		return domain.Order{}, err
 	}
-	return e.orderWatch(ctx, site, watch, product, dryRun, false, force)
+	return representativeOrder(orders), err
 }
 
-// ProductOrderInput 不经关注规则直接下单：账号 + 下单参数（ProductID 以路径为准），未填项回落账号默认值。
+// OrderWatchBatch 按关注规则锁单 / 试下单；号池关注走故障轮换，多具体账号并发执行并按出口池分配主代理。
+func (e *Engine) OrderWatchBatch(ctx context.Context, watchID string, dryRun, force bool) ([]domain.Order, error) {
+	site, watch, product, err := e.loadWatch(ctx, watchID)
+	if err != nil {
+		return nil, err
+	}
+	if isPoolWatch(watch) {
+		ord, err := e.orderWatchPool(ctx, site, watch, product, dryRun, false, force)
+		if ord.ID == "" {
+			return nil, err
+		}
+		return []domain.Order{ord}, err
+	}
+	accounts := watch.EffectiveAccounts()
+	if len(accounts) == 0 {
+		return nil, ErrNoAccount
+	}
+	if len(accounts) == 1 {
+		ord, err := e.orderWatchAccount(ctx, site, watch, product, accounts[0], 0, dryRun, false, force)
+		if ord.ID == "" {
+			return nil, err
+		}
+		return []domain.Order{ord}, err
+	}
+	return runParallelOrders(len(accounts), func(i int) (domain.Order, error) {
+		return e.orderWatchAccount(ctx, site, watch, product, accounts[i], i, dryRun, false, force)
+	})
+}
+
+// ProductOrderInput 不经关注规则直接下单：单账号或多账号池 + 可选出口池 + 下单参数（ProductID 以路径为准），未填项回落账号默认值。
 type ProductOrderInput struct {
-	AccountID string `json:"account_id"`
+	AccountID  string   `json:"account_id"`
+	AccountIDs []string `json:"account_ids,omitempty"`
+	// Egress 可选的本次下单出口池；多号并行时 1 对 1 分配、代理少于账号时均分；空则继承站点 / 全局出口。
+	Egress []string `json:"egress,omitempty"`
 	// Force 跳过 24 小时防重。
 	Force bool `json:"force"`
 	domain.OrderSpec
 }
 
-// OrderProduct 直接对某商品锁单 / 试下单；同一站点 + 商品 + 账号不并发，真实下单做 24 小时防重（Force 除外）。
+// EffectiveAccounts 返回去重保序的目标下单账号列表（优先 AccountIDs，回落 AccountID）。
+func (in ProductOrderInput) EffectiveAccounts() []string {
+	accounts := dedupeNonEmpty(in.AccountIDs)
+	if len(accounts) > 0 {
+		return accounts
+	}
+	return dedupeNonEmpty([]string{in.AccountID})
+}
+
+// OrderProduct 直接对某商品锁单 / 试下单（兼容单号返回）；多账号输入时并行执行并返回代表订单，完整结果见 OrderProductBatch。
 func (e *Engine) OrderProduct(ctx context.Context, siteID, productID string, input ProductOrderInput) (domain.Order, error) {
+	orders, err := e.OrderProductBatch(ctx, siteID, productID, input)
+	if len(orders) == 0 {
+		return domain.Order{}, err
+	}
+	return representativeOrder(orders), err
+}
+
+// OrderProductBatch 直接对某商品单号或多号并行锁单 / 试下单；每个账号独立并发并按出口池轮转主代理。
+func (e *Engine) OrderProductBatch(ctx context.Context, siteID, productID string, input ProductOrderInput) ([]domain.Order, error) {
 	site, err := e.store.GetSite(ctx, siteID)
 	if err != nil {
-		return domain.Order{}, err
+		return nil, err
 	}
 	product, err := e.store.GetProduct(ctx, siteID, productID)
 	if err != nil {
-		return domain.Order{}, err
+		return nil, err
 	}
-	if input.AccountID == "" {
-		return domain.Order{}, invalidf("account_id is required")
-	}
-	account, err := e.store.GetAccount(ctx, input.AccountID)
-	if err != nil {
-		return domain.Order{}, tagged{err: fmt.Errorf("account %s: %w", input.AccountID, err), tag: ErrInvalid}
-	}
-	if account.SiteID != site.ID {
-		return domain.Order{}, invalidf("account belongs to another site")
+	accounts := input.EffectiveAccounts()
+	if len(accounts) == 0 {
+		return nil, invalidf("account_id is required")
 	}
 	spec := input.OrderSpec
 	spec.ProductID, spec.Cycle, spec.Qty = productID, cmp.Or(spec.Cycle, domain.CycleMonthly), max(spec.Qty, 1)
 	if _, ok := product.PriceFor(spec.Cycle); !ok && len(product.Prices) > 0 {
-		return domain.Order{}, invalidf("cycle %s is not offered for this product", spec.Cycle)
+		return nil, invalidf("cycle %s is not offered for this product", spec.Cycle)
 	}
-	order := domain.Order{AccountID: account.ID, ProductID: productID, ProductName: product.Name, Spec: spec}
-	return e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+account.ID, order, nil, false, !input.Force)
+	egressPool := dedupeNonEmpty(input.Egress)
+	// 支持直接选「号池」下单（取第一个可用账号并带故障轮换）。
+	if len(accounts) == 1 && accounts[0] == domain.PoolAccount {
+		pool, err := e.poolAccounts(ctx, site.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(pool) == 0 {
+			return nil, ErrPoolEmpty
+		}
+		fallbacks := make([]string, len(pool)-1)
+		for i := 1; i < len(pool); i++ {
+			fallbacks[i-1] = pool[i].ID
+		}
+		order := domain.Order{AccountID: pool[0].ID, ProductID: productID, ProductName: product.Name, Spec: spec}
+		ord, err := e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+domain.PoolAccount, order, fallbacks, egressPool, 0, false, !input.Force)
+		if ord.ID == "" {
+			return nil, err
+		}
+		return []domain.Order{ord}, err
+	}
+	for _, accountID := range accounts {
+		if accountID == domain.PoolAccount {
+			return nil, invalidf("pool cannot be combined with specific accounts")
+		}
+		account, err := e.store.GetAccount(ctx, accountID)
+		if err != nil {
+			return nil, tagged{err: fmt.Errorf("account %s: %w", accountID, err), tag: ErrInvalid}
+		}
+		if account.SiteID != site.ID {
+			return nil, invalidf("account belongs to another site")
+		}
+	}
+	if len(accounts) == 1 {
+		order := domain.Order{AccountID: accounts[0], ProductID: productID, ProductName: product.Name, Spec: spec}
+		ord, err := e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+accounts[0], order, nil, egressPool, 0, false, !input.Force)
+		if ord.ID == "" {
+			return nil, err
+		}
+		return []domain.Order{ord}, err
+	}
+	e.log.Info("parallel product order dispatch",
+		"site", site.ID,
+		"product", productID,
+		"parallelism", len(accounts),
+		"accounts", accounts,
+		"egress", egressPool,
+		"dry_run", spec.DryRun,
+	)
+	return runParallelOrders(len(accounts), func(i int) (domain.Order, error) {
+		order := domain.Order{AccountID: accounts[i], ProductID: productID, ProductName: product.Name, Spec: spec}
+		return e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+accounts[i], order, nil, egressPool, i, false, !input.Force)
+	})
+}
+
+func runParallelOrders(count int, fn func(i int) (domain.Order, error)) ([]domain.Order, error) {
+	results := make([]domain.Order, count)
+	errs := make([]error, count)
+	var wg sync.WaitGroup
+	for i := 0; i < count; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx], errs[idx] = fn(idx)
+		}(i)
+	}
+	wg.Wait()
+	orders := make([]domain.Order, 0, count)
+	var firstErr error
+	var dupErr error
+	for i := 0; i < count; i++ {
+		if results[i].ID != "" {
+			orders = append(orders, results[i])
+		}
+		if errs[i] != nil {
+			if firstErr == nil {
+				firstErr = errs[i]
+			}
+			var dup *DuplicateOrderError
+			if dupErr == nil && errors.As(errs[i], &dup) {
+				dupErr = errs[i]
+			}
+		}
+	}
+	if len(orders) == 0 {
+		if dupErr != nil {
+			return nil, dupErr
+		}
+		return nil, firstErr
+	}
+	// 只要有任一订单成功建单（placed / dry_run），对外不以错误失败，单条失败信息在各订单记录中体现。
+	for _, ord := range orders {
+		if ord.Status == domain.OrderPlaced || ord.Status == domain.OrderDryRun {
+			return orders, nil
+		}
+	}
+	return orders, firstErr
+}
+
+func representativeOrder(orders []domain.Order) domain.Order {
+	for _, ord := range orders {
+		if ord.Status == domain.OrderPlaced || ord.Status == domain.OrderDryRun {
+			return ord
+		}
+	}
+	return orders[0]
 }
 
 // QuoteWatch 算价（校验优惠码）。
@@ -374,13 +597,14 @@ func (e *Engine) QuoteWatch(ctx context.Context, watchID string) (domain.Quote, 
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	acctLock := e.accountOrderLocks.Get(accounts[0])
+	accountID := accounts[0]
+	acctLock := e.accountOrderLocks.Get(accountID)
 	acctLock.Lock()
 	defer acctLock.Unlock()
 	if err := ctx.Err(); err != nil {
 		return domain.Quote{}, err
 	}
-	c, err := e.prepare(ctx, site, accounts[0])
+	c, _, err := e.prepareWithEgress(ctx, site, accountID, watch.Egress, 0)
 	if err != nil {
 		return domain.Quote{}, err
 	}

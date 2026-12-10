@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/egress"
 	"github.com/genguzzz/restockd/internal/notify"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/store"
@@ -417,5 +420,206 @@ func TestActiveSitePromoAutoApplyAndFallback(t *testing.T) {
 	}
 	if len(promoTestState.seenCoupons) != 1 || promoTestState.seenCoupons[0] != "USERBAD" {
 		t.Fatalf("explicit coupon must not retry without coupon, saw %v", promoTestState.seenCoupons)
+	}
+}
+
+type parallelTestProvider struct {
+	mu          sync.Mutex
+	inFlight    int
+	maxInFlight int
+	barrier     chan struct{}
+	expect      int
+	arrived     atomic.Int32
+	orderCount  atomic.Int32
+	proxies     []string
+}
+
+var parallelTestState = &parallelTestProvider{}
+
+func init() {
+	provider.Register(provider.Meta{Kind: "paralleltest", Name: "ParallelTest", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+		return parallelTestState, nil
+	})
+}
+
+func (p *parallelTestProvider) Meta() provider.Meta {
+	meta, _ := provider.Lookup("paralleltest")
+	return meta
+}
+
+func (p *parallelTestProvider) Catalog(context.Context, provider.Env) (domain.Catalog, error) {
+	return domain.Catalog{Products: []domain.Product{product("p1", domain.StockIn, 500)}}, nil
+}
+
+func (p *parallelTestProvider) Quote(context.Context, provider.Env, domain.OrderSpec) (domain.Quote, error) {
+	return domain.Quote{Total: domain.Money{Cents: 500, Currency: "USD"}}, nil
+}
+
+func (p *parallelTestProvider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	p.mu.Lock()
+	p.inFlight++
+	if p.inFlight > p.maxInFlight {
+		p.maxInFlight = p.inFlight
+	}
+	if ec, ok := env.Client.(*egress.Client); ok {
+		if proxyURL := ec.ProxyFor(env.Site.BaseURL); proxyURL != "" {
+			p.proxies = append(p.proxies, proxyURL)
+		}
+	}
+	barrier := p.barrier
+	expect := p.expect
+	p.mu.Unlock()
+
+	if barrier != nil && expect > 0 {
+		if int(p.arrived.Add(1)) == expect {
+			close(barrier)
+		}
+		select {
+		case <-barrier:
+		case <-time.After(2 * time.Second):
+		case <-ctx.Done():
+		}
+	}
+
+	p.mu.Lock()
+	p.inFlight--
+	p.mu.Unlock()
+
+	n := p.orderCount.Add(1)
+	return domain.OrderResult{OrderID: "PAR-" + string(rune('0'+n)), Total: domain.Money{Cents: 500, Currency: "USD"}}, nil
+}
+
+func (p *parallelTestProvider) reset(expect int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.inFlight = 0
+	p.maxInFlight = 0
+	p.expect = expect
+	if expect > 0 {
+		p.barrier = make(chan struct{})
+	} else {
+		p.barrier = nil
+	}
+	p.arrived.Store(0)
+	p.orderCount.Store(0)
+	p.proxies = nil
+}
+
+func TestMultiAccountParallelOrderingAndProxyDistribution(t *testing.T) {
+	ctx := context.Background()
+	engine, _, _ := newOrderEngine(t)
+	engine.ApplySettings(Settings{Egress: egress.Settings{
+		Proxies: []egress.Proxy{
+			{ID: "p1", Name: "Proxy 1", URL: "socks5://127.0.0.1:10801", Enabled: true},
+			{ID: "p2", Name: "Proxy 2", URL: "socks5://127.0.0.1:10802", Enabled: true},
+			{ID: "p3", Name: "Proxy 3", URL: "socks5://127.0.0.1:10803", Enabled: true},
+		},
+	}})
+
+	site, err := engine.SaveSite(ctx, domain.Site{ID: "par1", Kind: "paralleltest", Name: "Parallel", BaseURL: "https://par.test", Enabled: true, Config: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.PollNow(ctx, site.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var acctIDs []string
+	for _, label := range []string{"a1", "a2", "a3", "a4"} {
+		acct, err := engine.SaveAccount(ctx, AccountInput{SiteID: site.ID, Label: label, Cookies: []*http.Cookie{{Name: "sid", Value: label}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		acctIDs = append(acctIDs, acct.ID)
+	}
+
+	// 1. 3 个账号 + 3 个代理：3 路真正并发，且每个任务分配不同主出口（1 对 1）。
+	parallelTestState.reset(3)
+	orders, err := engine.OrderProductBatch(ctx, site.ID, "p1", ProductOrderInput{
+		AccountIDs: acctIDs[:3],
+		Egress:     []string{"p1", "p2", "p3"},
+		OrderSpec:  domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1, DryRun: true},
+	})
+	if err != nil || len(orders) != 3 {
+		t.Fatalf("3-way order failed: len=%d err=%v", len(orders), err)
+	}
+	if parallelTestState.maxInFlight != 3 {
+		t.Fatalf("expected 3 concurrent orders, got maxInFlight=%d", parallelTestState.maxInFlight)
+	}
+	gotEgress := []string{orders[0].EgressID, orders[1].EgressID, orders[2].EgressID}
+	if !slices.Equal(gotEgress, []string{"p1", "p2", "p3"}) {
+		t.Fatalf("3 accounts + 3 proxies should map 1-to-1, got %v", gotEgress)
+	}
+	slices.Sort(parallelTestState.proxies)
+	wantProxies := []string{"socks5://127.0.0.1:10801", "socks5://127.0.0.1:10802", "socks5://127.0.0.1:10803"}
+	if !slices.Equal(parallelTestState.proxies, wantProxies) {
+		t.Fatalf("provider saw wrong proxy URLs: %v", parallelTestState.proxies)
+	}
+
+	// 2. 4 个账号 + 2 个代理：4 路并发，代理均匀轮询分配（各 2 个任务）。
+	parallelTestState.reset(4)
+	orders, err = engine.OrderProductBatch(ctx, site.ID, "p1", ProductOrderInput{
+		AccountIDs: acctIDs,
+		Egress:     []string{"p1", "p2"},
+		OrderSpec:  domain.OrderSpec{Cycle: domain.CycleMonthly, Qty: 1, DryRun: true},
+	})
+	if err != nil || len(orders) != 4 {
+		t.Fatalf("4-way order failed: len=%d err=%v", len(orders), err)
+	}
+	if parallelTestState.maxInFlight != 4 {
+		t.Fatalf("expected 4 concurrent orders, got maxInFlight=%d", parallelTestState.maxInFlight)
+	}
+	gotEgress = []string{orders[0].EgressID, orders[1].EgressID, orders[2].EgressID, orders[3].EgressID}
+	if !slices.Equal(gotEgress, []string{"p1", "p2", "p1", "p2"}) {
+		t.Fatalf("4 accounts + 2 proxies should split evenly, got %v", gotEgress)
+	}
+
+	// 3. 关注规则多账号并发触发 + MaxOrders 限额 + DeleteAccount 保护次账号。
+	watch, err := engine.SaveWatch(ctx, domain.Watch{
+		SiteID:     site.ID,
+		ProductID:  "p1",
+		AccountIDs: acctIDs[:3],
+		Egress:     []string{"p1", "p2", "p3"},
+		Cycle:      domain.CycleMonthly,
+		Qty:        1,
+		AutoOrder:  true,
+		MaxOrders:  2,
+		Enabled:    true,
+	})
+	if err != nil {
+		t.Fatalf("save multi-account watch: %v", err)
+	}
+	if watch.AccountID != acctIDs[0] || !slices.Equal(watch.AccountIDs, acctIDs[:3]) {
+		t.Fatalf("watch accounts not normalized: id=%q ids=%v", watch.AccountID, watch.AccountIDs)
+	}
+	if err := engine.DeleteAccount(ctx, acctIDs[1]); err == nil {
+		t.Fatal("deleting secondary watch account must be rejected")
+	}
+
+	// 手动触发多账号关注：3 路并发，各自一个代理。
+	parallelTestState.reset(3)
+	batch, err := engine.OrderWatchBatch(ctx, watch.ID, true, false)
+	if err != nil || len(batch) != 3 {
+		t.Fatalf("OrderWatchBatch: len=%d err=%v", len(batch), err)
+	}
+	if parallelTestState.maxInFlight != 3 {
+		t.Fatalf("expected 3 concurrent watch orders, got %d", parallelTestState.maxInFlight)
+	}
+	if !slices.Equal([]string{batch[0].EgressID, batch[1].EgressID, batch[2].EgressID}, []string{"p1", "p2", "p3"}) {
+		t.Fatalf("watch batch egress mismatch: %+v", batch)
+	}
+
+	// 自动触发：MaxOrders=2，应仅并发下单 2 个账号。
+	parallelTestState.reset(2)
+	engine.triggerWatches(site, map[string]domain.Product{"p1": product("p1", domain.StockIn, 500)}, []domain.Watch{watch})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if parallelTestState.orderCount.Load() == 2 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if parallelTestState.orderCount.Load() != 2 || parallelTestState.maxInFlight != 2 {
+		t.Fatalf("auto trigger with MaxOrders=2: count=%d maxInFlight=%d", parallelTestState.orderCount.Load(), parallelTestState.maxInFlight)
 	}
 }

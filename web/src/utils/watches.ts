@@ -34,6 +34,19 @@ export interface WatchLookup {
   productMap?: Map<string, Product>
 }
 
+export function watchAccountIds(row: Watch): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const id of row.account_ids ?? []) {
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      out.push(id)
+    }
+  }
+  if (out.length === 0 && row.account_id) out.push(row.account_id)
+  return out
+}
+
 export function watchProductName(row: Watch, productMap?: Map<string, Product>): string {
   const product = productMap?.get(`${row.site_id}/${row.product_id}`)
   return row.product_name || product?.name || row.product_id
@@ -101,12 +114,13 @@ export function filterWatches(
   return watches.filter((row) => {
     if (siteSet.size > 0 && !siteSet.has(row.site_id)) return false
     if (!kw) return true
+    const accountTokens = watchAccountIds(row).map((id) => lookup.accountLabels?.[id] ?? id)
     const haystack = [
       watchProductName(row, lookup.productMap),
       row.product_id,
       lookup.siteNames[row.site_id] ?? row.site_id,
       row.site_id,
-      row.account_id ? lookup.accountLabels?.[row.account_id] ?? row.account_id : '',
+      ...accountTokens,
       row.coupon ?? '',
     ]
       .join(' ')

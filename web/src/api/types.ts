@@ -281,6 +281,10 @@ export interface Watch {
   gateway?: string
   qty: number
   account_id?: string
+  /** 多账号并发下单（非空时覆盖 account_id，按账号数并发执行） */
+  account_ids?: string[]
+  /** 关注规则专用出口代理池；多账号并发时 1 对 1 或均匀轮询分配 */
+  egress?: string[]
   auto_order: boolean
   max_price_cents?: number
   max_orders: number
@@ -321,7 +325,11 @@ export interface OrderSpec {
 
 /** 商品直接下单（POST /api/sites/{site_id}/products/{product_id}/order） */
 export interface ProductOrderInput {
-  account_id: string
+  account_id?: string
+  /** 多账号并发下单（≥2 个账号时同时启动 N 路并发） */
+  account_ids?: string[]
+  /** 本次下单使用的出口代理池；留空继承站点/全局出口 */
+  egress?: string[]
   cycle: BillingCycle
   options?: Record<string, string>
   os?: string
@@ -347,6 +355,8 @@ export interface Order {
   watch_id?: string
   site_id: string
   account_id: string
+  /** 本次下单实际分配的主出口 ID（'direct' 或代理 ID） */
+  egress_id?: string
   product_id: string
   product_name: string
   spec: OrderSpec
@@ -358,6 +368,9 @@ export interface Order {
   /** 在站点取消的时间；未取消为 Go 零值时间 */
   cancelled_at?: string
 }
+
+/** 单账号下单直接返回 Order，多账号并发下单附带 orders 列表 */
+export type OrderBatchResponse = Order & { orders?: Order[] }
 
 export interface AppEvent {
   id: number

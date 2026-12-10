@@ -37,14 +37,14 @@ func (e *Engine) poolAccounts(ctx context.Context, siteID string) ([]domain.Acco
 	return accounts, nil
 }
 
-// watchAccounts 关注下单要用的账号 ID：固定账号只有它自己；号池按顺序给出全部可用账号（第一个为首选）。
+// watchAccounts 关注下单要用的账号 ID：固定单/多账号返回本身；号池按顺序给出全部可用账号（第一个为首选）。
 func (e *Engine) watchAccounts(ctx context.Context, watch domain.Watch) ([]string, error) {
-	switch watch.AccountID {
-	case "":
+	effective := watch.EffectiveAccounts()
+	if len(effective) == 0 {
 		return nil, ErrNoAccount
-	case domain.PoolAccount:
-	default:
-		return []string{watch.AccountID}, nil
+	}
+	if len(effective) > 1 || effective[0] != domain.PoolAccount {
+		return effective, nil
 	}
 	accounts, err := e.poolAccounts(ctx, watch.SiteID)
 	if err != nil {

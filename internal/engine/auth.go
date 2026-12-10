@@ -29,9 +29,15 @@ type call struct {
 
 // prepare 组装站点（及可选账号）的调用环境。
 func (e *Engine) prepare(ctx context.Context, site domain.Site, accountID string) (*call, error) {
+	c, _, err := e.prepareWithEgress(ctx, site, accountID, nil, 0)
+	return c, err
+}
+
+// prepareWithEgress 组装调用环境，并为并行任务按 routeIndex 分配对应主出口（返回主出口 ID）。
+func (e *Engine) prepareWithEgress(ctx context.Context, site domain.Site, accountID string, egressPool []string, routeIndex int) (*call, string, error) {
 	inst, err := e.providerFor(site)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	c := &call{site: site, inst: inst}
 	if accountID == "" {
@@ -40,13 +46,18 @@ func (e *Engine) prepare(ctx context.Context, site domain.Site, accountID string
 		c.account, c.env.Session, err = e.accountSession(ctx, site, accountID)
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	client, primaryEgress := e.clientForEgress(site, egressPool, routeIndex)
 	c.env.Site, c.env.Account = site, c.account
-	c.env.Client = e.clientFor(site)
+	c.env.Client = client
 	c.env.Solver = e.currentSolver()
-	c.env.Log = e.log.With("site", site.ID)
-	return c, nil
+	if primaryEgress != "" {
+		c.env.Log = e.log.With("site", site.ID, "egress", primaryEgress)
+	} else {
+		c.env.Log = e.log.With("site", site.ID)
+	}
+	return c, primaryEgress, nil
 }
 
 // accountCall 以账号为入口（校验 / 登录）：先按账号找站点。

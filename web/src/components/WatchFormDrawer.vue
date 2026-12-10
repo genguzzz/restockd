@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 关注 / 自动锁单规则编辑抽屉：新建（可由商品预填）或编辑已有关注；下单规格用共享的 OrderSpecForm
+// 关注 / 自动锁单规则编辑抽屉：新建（可由商品及预填规格带入）或编辑已有关注；支持号池轮换与多账号并发 + 出口代理池分配
 import { computed, ref, watch as watchSource } from 'vue'
 import {
   NButton,
@@ -12,22 +12,30 @@ import {
   NSelect,
   NSpace,
   NSwitch,
+  NTag,
   NText,
   NTooltip,
   useMessage,
   type SelectOption,
 } from 'naive-ui'
-import { POOL_ACCOUNT } from '@/utils/pool'
-import { accountsApi, productsApi, watchesApi } from '@/api'
-import type { Account, Product, Watch, WatchInput } from '@/api/types'
+import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
+import type { Account, EgressProxy, Product, Watch, WatchInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { useSites } from '@/composables/useSites'
 import { centsToYuan, formatMoney, yuanToCents } from '@/utils/format'
 import { metaOf, stockMeta } from '@/utils/labels'
-import { applyProductDefaults, emptySpec, estimatePrice, type OrderSpecState } from '@/utils/orderSpec'
+import { applyProductDefaults, cloneSpec, emptySpec, estimatePrice, specAccountIds, type OrderSpecState } from '@/utils/orderSpec'
+import { POOL_ACCOUNT } from '@/utils/pool'
+import { watchAccountIds } from '@/utils/watches'
 import OrderSpecForm from './OrderSpecForm.vue'
 
-const props = defineProps<{ show: boolean; watch?: Watch | null; product?: Product | null }>()
+const props = defineProps<{
+  show: boolean
+  watch?: Watch | null
+  product?: Product | null
+  /** 由商品详情抽屉带入的预填规格（周期 / 配置 / 账号 / 出口 / 优惠码等） */
+  initialSpec?: OrderSpecState | null
+}>()
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
   (e: 'saved', watch: Watch): void
@@ -44,19 +52,34 @@ interface RuleState {
   enabled: boolean
 }
 
-const emptyRule = (): RuleState => ({ siteId: null, productId: null, autoOrder: false, maxPriceYuan: null, maxOrders: 0, cooldownMin: 0, notify: true, enabled: true })
+const emptyRule = (): RuleState => ({
+  siteId: null,
+  productId: null,
+  autoOrder: false,
+  maxPriceYuan: null,
+  maxOrders: 0,
+  cooldownMin: 0,
+  notify: true,
+  enabled: true,
+})
 
 const message = useMessage()
 const act = useAction()
 const { isBusy, track } = useBusy()
-const { siteOptions } = useSites()
+const { sites, siteOptions } = useSites()
 const rule = ref<RuleState>(emptyRule())
 const spec = ref<OrderSpecState>(emptySpec())
 const products = ref<Product[]>([])
 const accounts = ref<Account[]>([])
+const proxies = ref<EgressProxy[]>([])
+const defaultEgress = ref<string[]>([])
 const isEdit = computed(() => Boolean(props.watch?.id))
 
 const selectedProduct = computed<Product | null>(() => products.value.find((item) => item.id === rule.value.productId) ?? null)
+const selectedAccountIds = computed(() => specAccountIds(spec.value))
+const isPool = computed(() => selectedAccountIds.value.length === 1 && selectedAccountIds.value[0] === POOL_ACCOUNT)
+const isParallel = computed(() => !isPool.value && selectedAccountIds.value.length >= 2)
+const siteEgress = computed(() => sites.value.find((item) => item.id === rule.value.siteId)?.egress ?? [])
 const estimate = computed(() => estimatePrice(selectedProduct.value, spec.value.cycle, spec.value.options, spec.value.qty))
 const productOptions = computed<SelectOption[]>(() =>
   products.value.map((item) => {
@@ -65,15 +88,36 @@ const productOptions = computed<SelectOption[]>(() =>
   }),
 )
 
+const drawerTitle = computed(() => {
+  const base = isEdit.value ? '编辑关注' : '新建关注'
+  return isParallel.value ? `${base} · 并发 ×${selectedAccountIds.value.length}` : base
+})
+
+async function loadEgressSettings(): Promise<void> {
+  try {
+    const settings = await settingsApi.get()
+    proxies.value = settings.egress.proxies
+    defaultEgress.value = settings.egress.default
+  } catch {
+    // 出口列表拉取失败不阻断表单使用
+  }
+}
+
 async function loadSiteData(siteId: string): Promise<void> {
-  const result = await track('products', () => act(() => Promise.all([productsApi.list({ site_id: siteId }), accountsApi.list(siteId)])))
+  const result = await track('products', () =>
+    act(() => Promise.all([productsApi.list({ site_id: siteId }), accountsApi.list(siteId)])),
+  )
   if (!result || rule.value.siteId !== siteId) return
   ;[products.value, accounts.value] = result
-  // 新关注默认用号池（按顺序取第一个可用账号）
-  if (!props.watch && !spec.value.accountId && accounts.value.length > 0) spec.value.accountId = POOL_ACCOUNT
+  // 新建关注（未从商品详情带入账号）默认使用号池轮换
+  if (!props.watch && specAccountIds(spec.value).length === 0 && accounts.value.length > 0) {
+    spec.value.accountId = POOL_ACCOUNT
+    spec.value.accountIds = [POOL_ACCOUNT]
+  }
 }
 
 function fromWatch(source: Watch): void {
+  const acctIds = watchAccountIds(source)
   rule.value = {
     siteId: source.site_id,
     productId: source.product_id,
@@ -92,24 +136,30 @@ function fromWatch(source: Watch): void {
     coupon: source.coupon ?? '',
     gateway: source.gateway ?? '',
     qty: source.qty > 0 ? source.qty : 1,
-    accountId: source.account_id || null,
+    accountId: acctIds[0] ?? null,
+    accountIds: acctIds,
+    egress: [...(source.egress ?? [])],
   }
 }
 
 async function initialize(): Promise<void> {
   products.value = []
   accounts.value = []
-  spec.value = emptySpec()
+  spec.value = props.initialSpec ? cloneSpec(props.initialSpec) : emptySpec()
   rule.value = emptyRule()
-  if (props.watch) fromWatch(props.watch)
-  else if (props.product) {
+  if (props.watch) {
+    fromWatch(props.watch)
+  } else if (props.product) {
     rule.value.siteId = props.product.site_id
     rule.value.productId = props.product.id
+    if (props.initialSpec && specAccountIds(props.initialSpec).length > 0) {
+      // 从商品详情抽屉带入账号时，顺手把自动锁单打开（用户仍可手动关闭）
+      rule.value.autoOrder = true
+    }
   }
   const siteId = rule.value.siteId
-  if (!siteId) return
-  await loadSiteData(siteId)
-  if (props.watch) return
+  await Promise.all([loadEgressSettings(), siteId ? loadSiteData(siteId) : Promise.resolve()])
+  if (props.watch || !siteId) return
   const product = selectedProduct.value
   if (product) spec.value = applyProductDefaults(spec.value, product)
 }
@@ -124,9 +174,9 @@ watchSource(
 
 // 没有账号就不能自动锁单
 watchSource(
-  () => spec.value.accountId,
-  (accountId) => {
-    if (!accountId) rule.value.autoOrder = false
+  () => selectedAccountIds.value.length,
+  (count) => {
+    if (count === 0) rule.value.autoOrder = false
   },
 )
 
@@ -149,13 +199,15 @@ function validate(): string | null {
   if (!rule.value.siteId) return '请选择站点'
   if (!rule.value.productId) return '请选择商品'
   if (!spec.value.cycle) return '请选择计费周期'
-  if (rule.value.autoOrder && !spec.value.accountId) return '自动锁单需要选择账号'
+  if (rule.value.autoOrder && selectedAccountIds.value.length === 0) return '自动锁单需要选择账号'
   return null
 }
 
 function buildInput(): WatchInput {
   const { siteId, productId, autoOrder, maxPriceYuan, maxOrders, cooldownMin, notify, enabled } = rule.value
   const current = spec.value
+  const acctIds = specAccountIds(current)
+  const poolOnly = acctIds.length === 1 && acctIds[0] === POOL_ACCOUNT
   return {
     site_id: siteId ?? '',
     product_id: productId ?? '',
@@ -166,8 +218,10 @@ function buildInput(): WatchInput {
     coupon: current.coupon.trim(),
     gateway: current.gateway.trim(),
     qty: current.qty > 0 ? current.qty : 1,
-    account_id: current.accountId ?? '',
-    auto_order: autoOrder && Boolean(current.accountId),
+    account_id: acctIds[0] ?? '',
+    account_ids: poolOnly ? [] : acctIds,
+    egress: [...current.egress],
+    auto_order: autoOrder && acctIds.length > 0,
     max_price_cents: yuanToCents(maxPriceYuan),
     max_orders: maxOrders >= 0 ? maxOrders : 0,
     order_cooldown_min: cooldownMin > 0 ? cooldownMin : 0,
@@ -194,8 +248,8 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <n-drawer :show="show" :width="'min(520px, 100vw)'" placement="right" @update:show="(value: boolean) => emit('update:show', value)">
-    <n-drawer-content :title="isEdit ? '编辑关注' : '新建关注'" closable :native-scrollbar="false">
+  <n-drawer :show="show" :width="'min(540px, 100vw)'" placement="right" @update:show="(value: boolean) => emit('update:show', value)">
+    <n-drawer-content :title="drawerTitle" closable :native-scrollbar="false">
       <n-form label-placement="top">
         <n-form-item label="站点" required>
           <n-select :value="rule.siteId" :options="siteOptions" placeholder="选择站点" filterable :disabled="isEdit" @update:value="onSiteChange" />
@@ -211,13 +265,27 @@ async function submit(): Promise<void> {
             @update:value="onProductChange"
           />
         </n-form-item>
-        <OrderSpecForm v-model="spec" :product="selectedProduct" :accounts="accounts" :account-required="rule.autoOrder" allow-pool />
+        <OrderSpecForm
+          v-model="spec"
+          :product="selectedProduct"
+          :accounts="accounts"
+          :proxies="proxies"
+          :site-egress="siteEgress"
+          :default-egress="defaultEgress"
+          :account-required="rule.autoOrder"
+          allow-pool
+        />
 
-        <n-divider title-placement="left">自动锁单</n-divider>
-        <n-form-item label="补货时自动锁单">
-          <n-tooltip :disabled="Boolean(spec.accountId)">
+        <n-divider title-placement="left">
+          <n-space :size="6" align="center">
+            <span>{{ isParallel ? '并发自动锁单' : '自动锁单' }}</span>
+            <n-tag v-if="isParallel" size="tiny" type="warning" :bordered="false">{{ selectedAccountIds.length }} 路并行</n-tag>
+          </n-space>
+        </n-divider>
+        <n-form-item :label="isParallel ? `补货时 ${selectedAccountIds.length} 个账号并发锁单` : '补货时自动锁单'">
+          <n-tooltip :disabled="selectedAccountIds.length > 0">
             <template #trigger>
-              <n-switch v-model:value="rule.autoOrder" :disabled="!spec.accountId" />
+              <n-switch v-model:value="rule.autoOrder" :disabled="selectedAccountIds.length === 0" />
             </template>
             请先选择下单账号
           </n-tooltip>
@@ -229,7 +297,12 @@ async function submit(): Promise<void> {
           </n-space>
         </n-form-item>
         <n-form-item label="自动锁单次数上限（0 为不限）">
-          <n-input-number v-model:value="rule.maxOrders" :min="0" :precision="0" style="width: 100%" />
+          <n-space vertical :size="4" style="width: 100%">
+            <n-input-number v-model:value="rule.maxOrders" :min="0" :precision="0" style="width: 100%" />
+            <n-text v-if="isParallel" depth="3" style="font-size: 12px">
+              多账号并发时为总成功单数上限；填 0 表示每次补货 {{ selectedAccountIds.length }} 号同时并发
+            </n-text>
+          </n-space>
         </n-form-item>
         <n-form-item label="锁单成功后冷却（分钟，0 为不冷却，有货就继续锁）">
           <n-input-number v-model:value="rule.cooldownMin" :min="0" :precision="0" style="width: 100%" />
@@ -246,7 +319,9 @@ async function submit(): Promise<void> {
       <template #footer>
         <n-space justify="end">
           <n-button @click="emit('update:show', false)">取消</n-button>
-          <n-button type="primary" :loading="isBusy('save')" @click="submit">保存</n-button>
+          <n-button type="primary" :loading="isBusy('save')" @click="submit">
+            {{ isParallel && rule.autoOrder ? `保存并发锁单 (${selectedAccountIds.length} 号)` : '保存' }}
+          </n-button>
         </n-space>
       </template>
     </n-drawer-content>

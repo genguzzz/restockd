@@ -1,5 +1,5 @@
 // 下单规格（关注规则与商品直接下单共用）：表单状态、按商品补默认值、价格估算
-import type { Account, BillingCycle, Money, Price, Product } from '@/api/types'
+import type { Account, BillingCycle, Money, Order, OrderBatchResponse, Price, Product } from '@/api/types'
 
 export const cycleMonths: Record<BillingCycle, number> = {
   monthly: 1,
@@ -20,10 +20,51 @@ export interface OrderSpecState {
   gateway: string
   qty: number
   accountId: string | null
+  /** 多账号并发列表；与 accountId（首账号）保持同步 */
+  accountIds: string[]
+  /** 可选出口代理池；留空继承站点/全局出口 */
+  egress: string[]
 }
 
 export function emptySpec(): OrderSpecState {
-  return { cycle: null, options: {}, os: null, hostname: '', coupon: '', gateway: '', qty: 1, accountId: null }
+  return {
+    cycle: null,
+    options: {},
+    os: null,
+    hostname: '',
+    coupon: '',
+    gateway: '',
+    qty: 1,
+    accountId: null,
+    accountIds: [],
+    egress: [],
+  }
+}
+
+export function cloneSpec(spec: OrderSpecState): OrderSpecState {
+  return {
+    ...spec,
+    options: { ...spec.options },
+    accountIds: [...spec.accountIds],
+    egress: [...spec.egress],
+  }
+}
+
+export function specAccountIds(spec: Pick<OrderSpecState, 'accountId' | 'accountIds'>): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const id of spec.accountIds ?? []) {
+    if (id && !seen.has(id)) {
+      seen.add(id)
+      out.push(id)
+    }
+  }
+  if (out.length === 0 && spec.accountId) out.push(spec.accountId)
+  return out
+}
+
+export function unwrapOrders(resp: OrderBatchResponse): Order[] {
+  return resp.orders && resp.orders.length > 0 ? resp.orders : [resp]
 }
 
 // 按商品补齐周期与选项：保留仍然有效的已选值，其余取第一项；无效的 OS 清空
