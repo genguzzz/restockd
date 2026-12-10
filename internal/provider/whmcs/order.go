@@ -223,6 +223,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	var result domain.OrderResult
 	var submitErr error
+	phoneVerified := false
 	for attempt := 1; attempt <= captchaAttempts; attempt++ {
 		form, solvedBy, err := p.checkoutForm(ctx, env, checkout, spec, pre, purpose)
 		if err != nil {
@@ -249,6 +250,34 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			"invoice_id", result.InvoiceID,
 			"err", submitErr,
 		)
+		if !phoneVerified && errors.Is(submitErr, provider.ErrAccountAction) {
+			// 站点要求先短信验证手机号：能自动验证（账号有手机号 + 配了 smshub）就验证后重新提交，不占验证码重试次数。
+			csrf, ok := phoneVerificationToken(done.resp.Body)
+			if !ok {
+				csrf, ok = phoneVerificationToken(checkout.resp.Body)
+			}
+			if !ok {
+				break
+			}
+			phoneVerified = true
+			if err := p.verifyPhone(ctx, env, csrf); err != nil {
+				if !errors.Is(err, errPhoneVerifyUnavailable) {
+					submitErr = fmt.Errorf("%w; phone verification failed: %w", submitErr, err)
+				}
+				break
+			}
+			timings.Lap("phone_verify")
+			attempt--
+			reloaded, reloadErr := p.get(ctx, env, "/cart.php?a=checkout")
+			if reloadErr != nil {
+				return domain.OrderResult{}, fmt.Errorf("reload checkout: %w", reloadErr)
+			}
+			if checkoutFormNode(reloaded.doc).Length() == 0 {
+				break
+			}
+			checkout = reloaded
+			continue
+		}
 		var rejected *captchaRejection
 		if !errors.As(submitErr, &rejected) || !rejected.retryable() || ctx.Err() != nil {
 			break

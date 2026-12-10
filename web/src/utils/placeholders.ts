@@ -11,4 +11,5 @@ export const URL_TEXT = {
   barkIcon: 'https://example.com/icon.png',
   flaresolverr: 'http://127.0.0.1:8191',
   externalSolver: 'https://solver.example.com/solve',
+  smshub: 'http://127.0.0.1:8099',
 } as const

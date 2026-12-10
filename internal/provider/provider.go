@@ -17,6 +17,7 @@ import (
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/sms"
 	"github.com/genguzzz/restockd/internal/solver"
 )
 
@@ -106,7 +107,9 @@ type Env struct {
 	Session *fetch.Session
 	Account *domain.Account
 	Solver  solver.Solver
-	Log     *slog.Logger
+	// SMS 收短信验证码（smshub）；未配置为 nil。
+	SMS sms.Receiver
+	Log *slog.Logger
 }
 
 // AccountID 当前账号 ID，匿名为空。

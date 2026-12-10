@@ -34,6 +34,10 @@ type fakeWHMCS struct {
 	checkout    url.Values
 	emptied     int
 	checkoutHit int
+	// phoneVerify 模拟 PhoneVerification 插件：结算前要短信验证手机号。
+	phoneVerify   bool
+	phoneVerified bool
+	phoneRequests []url.Values
 }
 
 func (f *fakeWHMCS) page(body string) string {
@@ -46,6 +50,25 @@ func (f *fakeWHMCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	if r.URL.Path == "/store/cox-isp-vps" {
 		fmt.Fprint(w, f.page(`<a class="dropdown-toggle"><span class="item-text">Alice</span></a>`))
+		return
+	}
+	if r.URL.Path == "/index.php" && r.URL.Query().Get("m") == "PhoneVerification" {
+		if r.PostForm.Get("csrf_token") != "abc123" {
+			fmt.Fprint(w, "bad csrf")
+			return
+		}
+		f.phoneRequests = append(f.phoneRequests, r.PostForm)
+		switch r.PostForm.Get("action") {
+		case "request":
+			fmt.Fprint(w, "sent")
+		case "verify":
+			if r.PostForm.Get("code") == "482913" {
+				f.phoneVerified = true
+				fmt.Fprint(w, "Verified")
+				return
+			}
+			fmt.Fprint(w, "0")
+		}
 		return
 	}
 	if r.URL.Path == "/clientarea.php" {
@@ -135,12 +158,16 @@ func (f *fakeWHMCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 <input type="checkbox" name="accepttos"/>
 <textarea name="notes"></textarea>`+captcha+`
 <span id="subtotal">$19.99 CAD</span><span id="totalDueToday">`+total+`</span>
-</form>`))
+</form>`+f.phoneScript()))
 	case r.Method == http.MethodPost && action == "checkout":
 		f.checkoutHit++
 		f.checkout = r.PostForm
 		if f.captcha && r.PostForm.Get("g-recaptcha-response") == "" {
 			fmt.Fprint(w, f.page(`<div class="checkout-error-feedback">Please complete the captcha</div>`))
+			return
+		}
+		if f.phoneVerify && !f.phoneVerified {
+			fmt.Fprint(w, f.page(`<div class="checkout-error-feedback">Please correct the following errors before continuing: Please verify the same phone number shown on the checkout form before placing your order.</div>`+f.phoneScript()))
 			return
 		}
 		if r.PostForm.Get("accepttos") != "on" {
@@ -770,5 +797,62 @@ func TestAutoAppliesPrefilledPagePromo(t *testing.T) {
 	}
 	if quote.Total.Cents != 1200 || quote.Discount.Cents != 0 {
 		t.Fatalf("want fallback to full price 1200, got %+v", quote)
+	}
+}
+
+func (f *fakeWHMCS) phoneScript() string {
+	if !f.phoneVerify {
+		return ""
+	}
+	return `<script>var phoneVerificationCsrf = 'abc123';</script>`
+}
+
+type fakeSMS struct {
+	code  string
+	calls int
+	to    string
+}
+
+func (s *fakeSMS) WaitCode(_ context.Context, to string, _ time.Time) (string, error) {
+	s.calls++
+	s.to = to
+	return s.code, nil
+}
+
+func TestPlaceOrderVerifiesPhoneBySMS(t *testing.T) {
+	fake := &fakeWHMCS{inStock: true, phoneVerify: true}
+	p, env := newOrderEnv(t, fake, nil)
+	env.Account.Phone = "+14062080550"
+	receiver := &fakeSMS{code: "482913"}
+	env.SMS = receiver
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "41", Cycle: domain.CycleMonthly, Gateway: "alipay"})
+	if err != nil || result.OrderID != "9876" {
+		t.Fatalf("order should succeed after phone verification: %v %+v", err, result)
+	}
+	if receiver.calls != 1 || receiver.to != "+14062080550" || len(fake.phoneRequests) != 2 || fake.checkoutHit != 2 {
+		t.Fatalf("want request+verify then resubmit: sms=%d requests=%v checkouts=%d", receiver.calls, fake.phoneRequests, fake.checkoutHit)
+	}
+	request := fake.phoneRequests[0]
+	if request.Get("action") != "request" || request.Get("request_type") != "SMS" || request.Get("phone_number") != "(406) 208-0550" || request.Get("countrycode") != "1" || request.Get("icphone") != "+1 406-208-0550" {
+		t.Fatalf("sms request form: %v", request)
+	}
+}
+
+func TestPlaceOrderPhoneVerificationUnavailable(t *testing.T) {
+	fake := &fakeWHMCS{inStock: true, phoneVerify: true}
+	p, env := newOrderEnv(t, fake, nil) // no SMS receiver, no phone
+	_, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "41", Cycle: domain.CycleMonthly, Gateway: "alipay"})
+	if !errors.Is(err, provider.ErrAccountAction) || len(fake.phoneRequests) != 0 || fake.checkoutHit != 1 {
+		t.Fatalf("want one rejected submit flagged as account action, got %v (requests %d, checkouts %d)", err, len(fake.phoneRequests), fake.checkoutHit)
+	}
+}
+
+func TestSplitPhone(t *testing.T) {
+	parts, err := splitPhone("+86 138 0013 8000")
+	if err != nil || parts.countryCode != "86" || parts.national != "13800138000" {
+		t.Fatalf("cn: %+v %v", parts, err)
+	}
+	if _, err := splitPhone("12345"); err == nil {
+		t.Fatal("short number must fail")
 	}
 }

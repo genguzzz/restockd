@@ -252,6 +252,8 @@ export interface Account {
   credentials_rejected?: boolean
   /** 号池顺序：小的优先，相同按创建时间 */
   priority?: number
+  /** 账号在站点资料里的手机号（E.164），短信验证时用它收码 */
+  phone?: string
   /** 站点要求账号先手动处理（如验证手机号）：暂停用它自动锁单，校验 / 登录成功后清除 */
   action_required?: string
 }
@@ -268,6 +270,8 @@ export interface AccountInput {
   password?: string
   /** 号池顺序；省略不修改 */
   priority?: number
+  /** 手机号（E.164）；省略不修改 */
+  phone?: string
 }
 
 export interface Watch {
@@ -433,6 +437,8 @@ export interface Settings {
   orders: { mark_hours: number }
   /** 账号巡检间隔（分钟），0 关闭 */
   accounts: { check_interval_min: number }
+  /** smshub：站点要求短信验证手机号时收码；url 为空不启用 */
+  sms: { url: string; token: string; timeout_sec: number }
   notify_events: EventType[]
 }
 

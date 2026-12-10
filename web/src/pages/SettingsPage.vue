@@ -13,6 +13,7 @@ import EgressCard from '@/components/settings/EgressCard.vue'
 import EmailCard from '@/components/settings/EmailCard.vue'
 import OrdersCard from '@/components/settings/OrdersCard.vue'
 import AccountsCard from '@/components/settings/AccountsCard.vue'
+import SmsCard from '@/components/settings/SmsCard.vue'
 import PollingCard from '@/components/settings/PollingCard.vue'
 import SolverCard from '@/components/settings/SolverCard.vue'
 import TelegramCard from '@/components/settings/TelegramCard.vue'
@@ -96,6 +97,7 @@ onMounted(() => {
         <PollingCard v-model="form.polling" />
         <OrdersCard v-model="form.orders" />
         <AccountsCard v-model="form.accounts" />
+        <SmsCard v-model="form.sms" />
 
         <n-card title="通知事件" size="small">
           <n-checkbox-group v-model:value="form.notify_events">

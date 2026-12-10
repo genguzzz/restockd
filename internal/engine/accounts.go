@@ -28,7 +28,8 @@ type AccountInput struct {
 	SiteID    string
 	Label     string
 	UserAgent string
-	Priority  *int // 号池顺序；nil 不修改
+	Priority  *int    // 号池顺序；nil 不修改
+	Phone     *string // 手机号（E.164）；nil 不修改
 	Defaults  domain.OrderDefaults
 	Username  *string
 	Password  *string
@@ -72,6 +73,9 @@ func (e *Engine) applyAccountInput(account *domain.Account, input AccountInput) 
 	account.ActionRequired = "" // 用户改过账号，视为已处理
 	if input.Priority != nil {
 		account.Priority = *input.Priority
+	}
+	if input.Phone != nil {
+		account.Phone = strings.TrimSpace(*input.Phone)
 	}
 	account.UserAgent = input.UserAgent
 	account.Defaults = input.Defaults

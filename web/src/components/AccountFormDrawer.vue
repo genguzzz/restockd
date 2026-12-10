@@ -20,6 +20,8 @@ interface AccountForm {
   label: string
   /** 号池顺序：小的优先，相同按添加时间 */
   priority: number
+  /** 手机号（E.164），站点要求短信验证时经 smshub 收码 */
+  phone: string
   user_agent: string
   defaults: Required<OrderDefaults>
   cookies_raw: string
@@ -45,6 +47,7 @@ function fromAccount(account: Account | null): AccountForm {
     site_id: account?.site_id ?? sites.value[0]?.id ?? null,
     label: account?.label ?? '',
     priority: account?.priority ?? 0,
+    phone: account?.phone ?? '',
     user_agent: account?.user_agent ?? '',
     defaults: {
       gateway: account?.defaults?.gateway ?? '',
@@ -82,6 +85,7 @@ const submit = async () => {
     site_id: current.site_id,
     label: current.label.trim(),
     priority: current.priority ?? 0,
+    phone: current.phone.trim(),
     user_agent: current.user_agent.trim(),
     defaults: { ...current.defaults },
   }
@@ -110,6 +114,9 @@ const submit = async () => {
         </n-form-item>
         <n-form-item label="备注名" required>
           <n-input v-model:value="form.label" placeholder="例如 主号" />
+        </n-form-item>
+        <n-form-item label="手机号（可选）" feedback="账号在站点资料里的手机号，E.164 格式如 +14062080550；站点要求短信验证时经 smshub 自动收码">
+          <n-input v-model:value="form.phone" placeholder="+14062080550" />
         </n-form-item>
         <n-form-item label="号池顺序" feedback="关注选「号池」时按此顺序取第一个可用账号，数字小的优先，相同按添加时间">
           <n-input-number v-model:value="form.priority" :min="-999" :max="999" style="width: 100%" />

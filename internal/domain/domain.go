@@ -253,6 +253,8 @@ type Account struct {
 	CheckedAt           time.Time     `json:"checked_at,omitempty"`
 	LastError           string        `json:"last_error,omitempty"`
 	Defaults            OrderDefaults `json:"defaults"`
+	// Phone 账号在站点资料里的手机号（E.164，如 +14062080550）；站点要求短信验证手机时用它经 smshub 收码。
+	Phone string `json:"phone,omitempty"`
 	// ActionRequired 站点要求账号先完成手动步骤（如短信验证手机号）才能下单：期间不用它自动锁单、移出号池；
 	// 校验 / 登录成功或修改账号后清除（巡检会每隔一段时间自动重试一次）。
 	ActionRequired string `json:"action_required,omitempty"`

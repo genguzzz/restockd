@@ -10,6 +10,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/egress"
 	"github.com/genguzzz/restockd/internal/notify"
+	"github.com/genguzzz/restockd/internal/sms"
 )
 
 // SettingsKey 设置在 settings 表中的键。
@@ -36,6 +37,7 @@ type Settings struct {
 	Egress       egress.Settings       `json:"egress"`
 	Orders       OrderSettings         `json:"orders"`
 	Accounts     AccountSettings       `json:"accounts"`
+	SMS          SMSSettings           `json:"sms"`
 	NotifyEvents []string              `json:"notify_events"`
 }
 
@@ -105,6 +107,13 @@ func (o OrderSettings) MarkTTL() time.Duration {
 	return defaultOrderMarkTTL
 }
 
+// SMSSettings 短信验证码来源（smshub master）；URL 为空表示不启用，站点要短信验证时账号只标记待处理。
+type SMSSettings struct {
+	URL        string `json:"url"`
+	Token      string `json:"token"`
+	TimeoutSec int    `json:"timeout_sec"`
+}
+
 // AccountSettings 账号巡检。
 type AccountSettings struct {
 	// CheckIntervalMin 定期校验登录状态的间隔（分钟），0 关闭。会话失效时自动登录，密码被拒则移出号池并告警。
@@ -133,6 +142,7 @@ func (s Settings) Redacted() Settings {
 	s.Email.Password = mask(s.Email.Password)
 	s.Bark.DeviceURLs = mask(s.Bark.DeviceURLs)
 	s.Solver.ExternalToken = mask(s.Solver.ExternalToken)
+	s.SMS.Token = mask(s.SMS.Token)
 	proxies := make([]egress.Proxy, len(s.Egress.Proxies))
 	for i, proxy := range s.Egress.Proxies {
 		proxy.URL = redactProxyURL(proxy.URL)
@@ -150,6 +160,7 @@ func (s Settings) withSecretsFrom(current Settings) Settings {
 	s.Email.Password = keep(s.Email.Password, current.Email.Password)
 	s.Bark.DeviceURLs = keep(s.Bark.DeviceURLs, current.Bark.DeviceURLs)
 	s.Solver.ExternalToken = keep(s.Solver.ExternalToken, current.Solver.ExternalToken)
+	s.SMS.Token = keep(s.SMS.Token, current.SMS.Token)
 	stored := map[string]string{}
 	for _, proxy := range current.Egress.Proxies {
 		stored[proxy.ID] = proxy.URL
@@ -282,4 +293,13 @@ func (e *Engine) pruneSiteEgress(ctx context.Context, settings egress.Settings) 
 		e.bus.Publish("watch", watch)
 	}
 	return nil
+}
+
+// smsReceiver 按当前设置构造 smshub 客户端；未配置返回 nil。
+func (e *Engine) smsReceiver() sms.Receiver {
+	settings := e.Settings().SMS
+	if strings.TrimSpace(settings.URL) == "" {
+		return nil
+	}
+	return &sms.Client{URL: strings.TrimSpace(settings.URL), Token: settings.Token, Timeout: time.Duration(settings.TimeoutSec) * time.Second}
 }
