@@ -191,6 +191,35 @@ func (p *Provider) fillCart(ctx context.Context, env provider.Env, spec domain.O
 	if err != nil {
 		return nil, err
 	}
+	var added *page
+	for range max(spec.Qty, 1) {
+		// Blesta 每提交一次配置只往购物车加一件：数量 N 就配置 N 次。
+		if added, err = p.addPackage(ctx, env, spec, group); err != nil {
+			return nil, err
+		}
+	}
+	if spec.Coupon != "" {
+		couponForm := added.doc.Find(`form[action*="applycoupon"]`).First()
+		if couponForm.Length() == 0 {
+			return nil, fmt.Errorf("%w: coupon form not found", provider.ErrCouponInvalid)
+		}
+		values := htmlutil.FormValues(couponForm)
+		values.Set("coupon", spec.Coupon)
+		applied, err := p.post(ctx, env, added.url(), couponForm.AttrOr("action", ""), values)
+		if err != nil {
+			return nil, fmt.Errorf("apply coupon: %w", err)
+		}
+		if message := errorText(applied.doc); message != "" && strings.Contains(strings.ToLower(message), "coupon") {
+			p.emptyCart(ctx, env, applied)
+			return nil, fmt.Errorf("%w: %s", provider.ErrCouponInvalid, message)
+		}
+		added = applied
+	}
+	return added, nil
+}
+
+// addPackage 打开套餐配置页、选周期、填主机名并提交，返回提交后跳到的购物车页。
+func (p *Provider) addPackage(ctx context.Context, env provider.Env, spec domain.OrderSpec, group string) (*page, error) {
 	configURL := p.baseURL + "/order/config/index/" + url.PathEscape(p.form) + "/?group_id=" + url.QueryEscape(group) + "&pricing_id=" + url.QueryEscape(spec.ProductID)
 	config, err := p.do(ctx, env, &fetch.Request{Method: http.MethodGet, URL: configURL})
 	if err != nil {
@@ -232,23 +261,6 @@ func (p *Provider) fillCart(ctx context.Context, env provider.Env, spec domain.O
 			return nil, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
 		}
 		return nil, fmt.Errorf("cart is empty after adding package %s: %s", spec.ProductID, errorText(added.doc))
-	}
-	if spec.Coupon != "" {
-		couponForm := added.doc.Find(`form[action*="applycoupon"]`).First()
-		if couponForm.Length() == 0 {
-			return nil, fmt.Errorf("%w: coupon form not found", provider.ErrCouponInvalid)
-		}
-		values := htmlutil.FormValues(couponForm)
-		values.Set("coupon", spec.Coupon)
-		applied, err := p.post(ctx, env, added.url(), couponForm.AttrOr("action", ""), values)
-		if err != nil {
-			return nil, fmt.Errorf("apply coupon: %w", err)
-		}
-		if message := errorText(applied.doc); message != "" && strings.Contains(strings.ToLower(message), "coupon") {
-			p.emptyCart(ctx, env, applied)
-			return nil, fmt.Errorf("%w: %s", provider.ErrCouponInvalid, message)
-		}
-		added = applied
 	}
 	return added, nil
 }

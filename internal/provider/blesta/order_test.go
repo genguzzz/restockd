@@ -174,6 +174,20 @@ func TestPlaceOrderChecksOut(t *testing.T) {
 	}
 }
 
+// 数量 2：Blesta 每次配置只加一件，要配置两次。
+func TestPlaceOrderQuantity(t *testing.T) {
+	shop := &fakeShop{loggedIn: true, inStock: true}
+	p, env, done := newOrderEnv(t, shop)
+	defer done()
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "12", Cycle: domain.CycleMonthly, Qty: 2, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shop.hostnames) != 2 || result.Total.Cents != 798 {
+		t.Fatalf("want 2 packages / $7.98, got %d hostnames, %+v", len(shop.hostnames), result)
+	}
+}
+
 func TestPlaceOrderPicksCycle(t *testing.T) {
 	shop := &fakeShop{loggedIn: true, inStock: true}
 	p, env, done := newOrderEnv(t, shop)
