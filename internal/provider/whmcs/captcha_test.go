@@ -34,6 +34,20 @@ func TestDetectCaptchaAddonConfig(t *testing.T) {
 	}
 }
 
+func TestDetectCaptchaScriptInjectedTurnstile(t *testing.T) {
+	// SaltyFish（Hybula whmcs-turnstile）：控件在脚本字符串里，页面加载后才插进表单。
+	body := `<form method="post" action="/login" class="login-form"><input type="password" name="password"/><input type="submit" value="Login"/></form>
+<script>
+	var turnstileDiv = document.createElement("div");
+	turnstileDiv.innerHTML = '<div class="cf-turnstile" data-sitekey="0xHYBULA" data-callback="javascriptCallback" data-theme="auto"></div><!-- Captcha integration by Hybula (https://github.com/hybula/whmcs-turnstile) --><br><br>';
+</script>`
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(body))
+	captcha, ok := detectFormCaptcha(passwordForm(doc), doc, []byte(body), captchaLogin)
+	if !ok || captcha.kind != solver.KindTurnstile || captcha.siteKey != "0xHYBULA" || captcha.field != "cf-turnstile-response" {
+		t.Fatalf("script-injected turnstile not detected: %+v ok=%v", captcha, ok)
+	}
+}
+
 func TestDetectCaptchaImage(t *testing.T) {
 	body := `<html><body><form id="frmCheckout">
 <img id="inputCaptchaImage" src="/includes/verifyimage.php" alt="验证码"/>

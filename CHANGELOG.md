@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+## v0.5.1 - 2026-12-10
+
+### 修复
+- WHMCS：识别由脚本插入的 Turnstile（如 Hybula whmcs-turnstile 插件，咸鱼云 SaltyFish 在用），登录 / 结算会先求解再提交。
+  以前看不到这类控件，提交后站点回「Missing captcha response」，登录失败。
+
 ## v0.5.0 - 2026-12-10
 
 ### 新功能
