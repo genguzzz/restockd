@@ -811,3 +811,12 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	http.ServeFileFS(w, r, s.static, name)
 }
+
+func (s *Server) handleVerifyPhone(w http.ResponseWriter, r *http.Request) {
+	account, err := s.engine.VerifyAccountPhone(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newAccountDTO(account))
+}

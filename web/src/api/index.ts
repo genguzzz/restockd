@@ -90,6 +90,8 @@ export const accountsApi = {
     }),
   check: (id: string) => http.post<Account>(`/api/accounts/${encodeURIComponent(id)}/check`),
   login: (id: string) => http.post<Account>(`/api/accounts/${encodeURIComponent(id)}/login`),
+  /** 立即短信验证账号手机号（经 smshub 收码，可能要等一两分钟） */
+  verifyPhone: (id: string) => http.post<Account>(`/api/accounts/${encodeURIComponent(id)}/verify-phone`),
 }
 
 export const watchesApi = {

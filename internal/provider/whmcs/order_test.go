@@ -856,3 +856,18 @@ func TestSplitPhone(t *testing.T) {
 		t.Fatal("short number must fail")
 	}
 }
+
+func TestVerifyPhoneNow(t *testing.T) {
+	fake := &fakeWHMCS{inStock: true, phoneVerify: true, cart: []url.Values{{"x": {"1"}}}}
+	p, env := newOrderEnv(t, fake, nil)
+	env.Account.Phone = "+14062080550"
+	env.SMS = &fakeSMS{code: "482913"}
+	if err := p.VerifyPhone(context.Background(), env); err != nil || !fake.phoneVerified {
+		t.Fatalf("verify: %v verified=%v", err, fake.phoneVerified)
+	}
+	plain := &fakeWHMCS{inStock: true, cart: []url.Values{{"x": {"1"}}}}
+	p2, env2 := newOrderEnv(t, plain, nil)
+	if err := p2.VerifyPhone(context.Background(), env2); !errors.Is(err, provider.ErrNotSupported) {
+		t.Fatalf("site without the addon: %v", err)
+	}
+}

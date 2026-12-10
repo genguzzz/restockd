@@ -11,6 +11,7 @@ import (
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/store"
 )
 
@@ -311,4 +312,25 @@ func (e *Engine) applySession(stored *domain.Account, session *fetch.Session) er
 		stored.UserAgent = userAgent
 	}
 	return nil
+}
+
+// VerifyAccountPhone 立即用账号手机号完成站点的短信验证（经 smshub 收码）；成功后清除「需在站点处理」。
+func (e *Engine) VerifyAccountPhone(ctx context.Context, accountID string) (domain.Account, error) {
+	ctx, cancel := context.WithTimeout(ctx, e.interactiveTimeout()+3*time.Minute)
+	defer cancel()
+	c, err := e.accountCall(ctx, accountID)
+	if err != nil {
+		return domain.Account{}, err
+	}
+	verifier, ok := c.inst.(provider.PhoneVerifier)
+	if !ok {
+		return domain.Account{}, provider.ErrNotSupported
+	}
+	if err := e.run(ctx, c, true, func() error { return verifier.VerifyPhone(ctx, c.env) }); err != nil {
+		return domain.Account{}, err
+	}
+	return e.updateAccount(ctx, accountID, func(stored *domain.Account) error {
+		stored.ActionRequired = ""
+		return nil
+	})
 }

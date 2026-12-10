@@ -52,6 +52,15 @@ const login = async () => {
   }
 }
 
+// 站点要求短信验证手机号时立即验证（发短信 → smshub 收码 → 提交）
+const verifyPhone = async () => {
+  const updated = await track('phone', () => act(() => accountsApi.verifyPhone(props.account.id)))
+  if (updated) {
+    emit('changed', updated)
+    message.success(`手机号 ${updated.phone ?? ''} 已验证`)
+  }
+}
+
 const remove = async () => {
   if (await act(() => accountsApi.remove(props.account.id), '已删除')) emit('removed', props.account.id)
 }
@@ -108,6 +117,7 @@ const remove = async () => {
       <n-button v-if="canLogin && account.has_password" size="small" :loading="isBusy('login')" @click="login">登录</n-button>
       <n-button size="small" @click="emit('cookies')">粘贴 Cookie</n-button>
       <n-button size="small" :loading="isBusy('check')" @click="check">校验</n-button>
+      <n-button v-if="account.phone" size="small" :loading="isBusy('phone')" @click="verifyPhone">验证手机</n-button>
       <n-button size="small" @click="emit('edit')">编辑</n-button>
       <ConfirmButton text="删除" type="error" secondary confirm="删除账号及其保存的 Cookie，确定？" :action="remove" />
     </n-space>

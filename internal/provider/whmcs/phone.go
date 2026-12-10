@@ -121,3 +121,22 @@ func (p *Provider) phoneVerificationCall(ctx context.Context, env provider.Env, 
 	}
 	return strings.TrimSpace(string(resp.Body)), nil
 }
+
+// VerifyPhone 立即验证账号手机号：从结算页取插件 csrf，发短信、收码、提交（界面「验证手机」）。
+func (p *Provider) VerifyPhone(ctx context.Context, env provider.Env) error {
+	checkout, err := p.get(ctx, env, "/cart.php?a=checkout")
+	if err != nil {
+		return fmt.Errorf("checkout page: %w", err)
+	}
+	csrf, ok := phoneVerificationToken(checkout.resp.Body)
+	if !ok {
+		return fmt.Errorf("%w: the site does not ask for phone verification", provider.ErrNotSupported)
+	}
+	if err := p.verifyPhone(ctx, env, csrf); err != nil {
+		if errors.Is(err, errPhoneVerifyUnavailable) {
+			return fmt.Errorf("%w: set the account phone and the smshub settings first", err)
+		}
+		return err
+	}
+	return nil
+}
