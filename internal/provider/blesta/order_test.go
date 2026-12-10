@@ -14,6 +14,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/provider/htmlutil"
 )
 
 // fakeShop 按 LowEndRack 实测（2026-12-10）的页面结构模拟 Blesta 订单流程：
@@ -199,6 +200,10 @@ func TestSessionExpired(t *testing.T) {
 	info, err := p.CheckSession(context.Background(), env)
 	if err != nil || info.Identity != "Gu Gu" {
 		t.Fatalf("logged in: %+v %v", info, err)
+	}
+	doc, _ := htmlutil.Parse([]byte(`<html><head><title>Client #1908 | LowEndRack</title></head><body></body></html>`))
+	if got := clientTitle(doc); got != "Client #1908" {
+		t.Fatalf("client title: %q", got)
 	}
 }
 

@@ -5,6 +5,15 @@
 
 ## Unreleased
 
+## v0.4.1 - 2026-12-10
+
+### 修复
+- Blesta 账号校验显示客户编号（如 `Client #1908`），不再是空白。
+
+### 注意
+- 走 FlareSolverr 的站点如果出口经代理（如 dmit），FlareSolverr 拿到页面时可能没带上账号 Cookie，站点下发的匿名会话会覆盖账号里的
+  登录 Cookie，表现为「session expired」。LowEndRack 已把站点出口设为直连；其他站点遇到同样现象时先改成直连。
+
 ## v0.4.0 - 2026-12-10
 
 ### 新功能

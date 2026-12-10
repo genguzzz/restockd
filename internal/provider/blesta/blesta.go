@@ -7,6 +7,7 @@
 //   - 价格：下拉框 option 的 data-period（如 "1 Month @ "）与 data-display-price（如 "$3.99"）。
 //   - 锁单（order.go）：登录 / 注册页有 reCAPTCHA，不做自动登录；账号用导入的 Cookie，会话失效需重新导入。
 //   - 订单页常有 Cloudflare 托管质询（LowEndRack 首页没有、/order/ 有），默认抓取方式为 FlareSolverr。
+//     出口要设成直连：经代理（dmit）时 FlareSolverr 不带账号 Cookie，站点发的匿名会话会覆盖登录 Cookie（2026-12-10 实测）。
 package blesta
 
 import (

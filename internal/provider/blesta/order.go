@@ -79,7 +79,14 @@ func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider
 	if !loggedIn(pg.doc) || strings.Contains(pg.url(), "/client/login") {
 		return provider.SessionInfo{}, provider.ErrSessionExpired
 	}
-	return provider.SessionInfo{Identity: clientName(pg.doc)}, nil
+	return provider.SessionInfo{Identity: cmp.Or(clientName(pg.doc), clientTitle(pg.doc))}, nil
+}
+
+var clientTitlePattern = regexp.MustCompile(`Client #\d+`)
+
+// clientTitle 客户区标题里的客户编号（如「Client #1908 | LowEndRack」），取不到客户名时用。
+func clientTitle(doc *goquery.Document) string {
+	return clientTitlePattern.FindString(doc.Find("title").First().Text())
 }
 
 // clientName 顶栏客户名（Blesta 默认主题：导航里带用户图标的下拉菜单）。
