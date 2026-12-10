@@ -315,3 +315,22 @@ func queryStockWindows(ctx context.Context, db querier, query string, args ...an
 	}
 	return out, rows.Err()
 }
+
+// SeenProducts 站点里曾出现过的商品 ID（事件与在售期记录，按各自保留期）。目录每轮整体替换，
+// 短暂从目录消失的商品回来时据此判断不是新品。
+func (s *Store) SeenProducts(ctx context.Context, siteID string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT product_id FROM events WHERE site_id=? AND product_id!='' UNION SELECT product_id FROM stock_windows WHERE site_id=?`, siteID, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		seen[id] = true
+	}
+	return seen, rows.Err()
+}

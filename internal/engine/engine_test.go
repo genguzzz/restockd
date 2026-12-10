@@ -512,3 +512,40 @@ func TestPollProduct(t *testing.T) {
 		t.Fatalf("expected ErrNotSupported fallback to site, got %v %+v", err, resErrFallback)
 	}
 }
+
+func TestReappearingProductIsNotNew(t *testing.T) {
+	ctx := context.Background()
+	engine, st, _ := newOrderEngine(t)
+	site, _ := engine.SaveSite(ctx, domain.Site{ID: "flap", Kind: "fake", Name: "Flap", BaseURL: "https://fake.test", Enabled: true, Config: map[string]string{}})
+	poll := func(products ...domain.Product) {
+		t.Helper()
+		fakeState.set(products...)
+		if _, err := engine.PollNow(ctx, site.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	countNew := func() (n int) {
+		events, _ := st.ListEvents(ctx, site.ID, 100)
+		for _, event := range events {
+			if event.Type == domain.EventNewProduct {
+				n++
+			}
+		}
+		return n
+	}
+	poll(product("1", domain.StockOut, 100))
+	poll(product("1", domain.StockOut, 100), product("2", domain.StockOut, 100))
+	if countNew() != 1 {
+		t.Fatalf("product 2 is new, got %d new_product events", countNew())
+	}
+	// 2 缺席一轮后回来：不是新品；回来时有货仍要报补货。
+	poll(product("1", domain.StockOut, 100))
+	poll(product("1", domain.StockOut, 100), product("2", domain.StockIn, 100))
+	if countNew() != 1 {
+		t.Fatalf("reappearing product must not be new again, got %d new_product events", countNew())
+	}
+	events, _ := st.ListEvents(ctx, site.ID, 100)
+	if events[0].Type != domain.EventRestock || events[0].ProductID != "2" {
+		t.Fatalf("want restock for the returning product, got %+v", events[0])
+	}
+}

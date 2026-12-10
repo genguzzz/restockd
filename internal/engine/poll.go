@@ -310,6 +310,10 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	seen, err := e.store.SeenProducts(ctx, site.ID)
+	if err != nil {
+		return 0, err
+	}
 	byID := make(map[string]domain.Product, len(catalog.Products))
 	for i := range catalog.Products {
 		catalog.Products[i].SiteID = site.ID
@@ -338,7 +342,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 		previous = nil
 	}
 	// Diff 用完整目录（取消隐藏时不会一次性冒出积压事件），隐藏商品的事件直接丢弃。
-	changes := Diff(site.ID, previous, catalog.Products)
+	changes := dropReappeared(Diff(site.ID, previous, catalog.Products), seen)
 	history := e.trackStock(ctx, site.ID, catalog.Products, changes)
 	for _, change := range changes {
 		if site.Hidden(change.ProductID) {

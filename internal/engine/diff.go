@@ -64,3 +64,16 @@ func priceChange(old, next domain.Product) (string, bool) {
 	}
 	return "", false
 }
+
+// dropReappeared 去掉「新上架」里其实以前出现过的商品（目录分页 / 接口抖动让它缺席了几轮）。
+// 它回来时若可下单，Diff 另有补货事件，不受影响。
+func dropReappeared(events []domain.Event, seen map[string]bool) []domain.Event {
+	kept := events[:0]
+	for _, event := range events {
+		if event.Type == domain.EventNewProduct && seen[event.ProductID] {
+			continue
+		}
+		kept = append(kept, event)
+	}
+	return kept
+}
