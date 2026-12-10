@@ -98,7 +98,23 @@ func detectFormCaptcha(form *goquery.Selection, doc *goquery.Document, body []by
 	if captcha, ok := nativeCaptcha(form, doc, body); ok {
 		return captcha, true
 	}
+	if captcha, ok := scriptTurnstile(body); ok {
+		return captcha, true
+	}
 	return imageCaptcha(doc)
+}
+
+// scriptTurnstilePattern Turnstile 控件写在脚本字符串里、由 JS 插进表单（如 Hybula whmcs-turnstile：
+// turnstileDiv.innerHTML = '<div class="cf-turnstile" data-sitekey="...">'），HTML 解析看不到控件。
+// 插件只在受保护的页面输出这段脚本，所以出现即表示本页表单要验证码。
+var scriptTurnstilePattern = regexp.MustCompile(`innerHTML\s*=\s*'<div class="cf-turnstile" data-sitekey="([^"]+)"`)
+
+func scriptTurnstile(body []byte) (pageCaptcha, bool) {
+	match := scriptTurnstilePattern.FindSubmatch(body)
+	if match == nil {
+		return pageCaptcha{}, false
+	}
+	return pageCaptcha{kind: solver.KindTurnstile, siteKey: string(match[1]), field: htmlutil.CaptchaField(solver.KindTurnstile)}, true
 }
 
 // submitSelector 取目标表单（无则整页）中 WHMCS 隐形 reCAPTCHA 按钮的 CSS 选择器；优先 #id，无 id 且整页唯一时退回类选择器。
