@@ -139,7 +139,7 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 	if _, err := e.store.GetSite(ctx, watch.SiteID); err != nil {
 		return domain.Watch{}, tagged{err: fmt.Errorf("site %s: %w", watch.SiteID, err), tag: ErrInvalid}
 	}
-	if watch.AccountID != "" {
+	if watch.AccountID != "" && watch.AccountID != domain.PoolAccount {
 		account, err := e.store.GetAccount(ctx, watch.AccountID)
 		if err != nil {
 			return domain.Watch{}, tagged{err: fmt.Errorf("account %s: %w", watch.AccountID, err), tag: ErrInvalid}

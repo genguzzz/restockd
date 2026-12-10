@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 账号新建 / 编辑抽屉：站点、备注名、登录凭据（站点支持时）、UA、默认下单参数、初始 Cookie
 import { computed, ref, watch } from 'vue'
-import { NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NSelect, NSpace, NText, useMessage } from 'naive-ui'
+import { NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace, NText, useMessage } from 'naive-ui'
 import { accountsApi, SECRET_MASK } from '@/api'
 import type { Account, AccountInput, OrderDefaults } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
@@ -18,6 +18,8 @@ const emit = defineEmits<{
 interface AccountForm {
   site_id: string | null
   label: string
+  /** 号池顺序：小的优先，相同按添加时间 */
+  priority: number
   user_agent: string
   defaults: Required<OrderDefaults>
   cookies_raw: string
@@ -42,6 +44,7 @@ function fromAccount(account: Account | null): AccountForm {
   return {
     site_id: account?.site_id ?? sites.value[0]?.id ?? null,
     label: account?.label ?? '',
+    priority: account?.priority ?? 0,
     user_agent: account?.user_agent ?? '',
     defaults: {
       gateway: account?.defaults?.gateway ?? '',
@@ -78,6 +81,7 @@ const submit = async () => {
   const input: AccountInput = {
     site_id: current.site_id,
     label: current.label.trim(),
+    priority: current.priority ?? 0,
     user_agent: current.user_agent.trim(),
     defaults: { ...current.defaults },
   }
@@ -106,6 +110,9 @@ const submit = async () => {
         </n-form-item>
         <n-form-item label="备注名" required>
           <n-input v-model:value="form.label" placeholder="例如 主号" />
+        </n-form-item>
+        <n-form-item label="号池顺序" feedback="关注选「号池」时按此顺序取第一个可用账号，数字小的优先，相同按添加时间">
+          <n-input-number v-model:value="form.priority" :min="-999" :max="999" style="width: 100%" />
         </n-form-item>
         <template v-if="canLogin">
           <n-text depth="3" class="section">登录凭据（托管后会话失效自动登录）</n-text>

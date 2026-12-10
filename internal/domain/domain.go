@@ -253,8 +253,21 @@ type Account struct {
 	CheckedAt           time.Time     `json:"checked_at,omitempty"`
 	LastError           string        `json:"last_error,omitempty"`
 	Defaults            OrderDefaults `json:"defaults"`
-	CreatedAt           time.Time     `json:"created_at"`
+	// Priority 号池顺序：数字小的优先，相同按创建时间。
+	Priority  int       `json:"priority"`
+	CreatedAt time.Time `json:"created_at"`
 }
+
+// PoolUsable 账号能否参与号池：密码被拒的不能；没有托管密码的需要会话未失效。
+func (a Account) PoolUsable() bool {
+	if a.CredentialsRejected {
+		return false
+	}
+	return a.Credentials.Usable() || a.Status != AccountExpired
+}
+
+// PoolAccount Watch.AccountID 取这个值表示用号池：按顺序取站点第一个可用账号，账号出错时轮换到下一个。
+const PoolAccount = "pool"
 
 // OrderDefaults 账号级默认下单参数，Watch 未填写时回落到这里。
 type OrderDefaults struct {

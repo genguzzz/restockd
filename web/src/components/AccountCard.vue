@@ -14,7 +14,8 @@ import TimeAgo from './TimeAgo.vue'
 const COOKIE_PREVIEW_COUNT = 6
 
 // canLogin：站点类型支持账号密码登录（capabilities.login）
-const props = defineProps<{ account: Account; canLogin: boolean }>()
+// poolRank：号池中的位置（1 为首选），null 表示已移出号池
+const props = defineProps<{ account: Account; canLogin: boolean; poolRank?: number | null }>()
 const emit = defineEmits<{
   (e: 'changed', account: Account): void
   (e: 'removed', id: string): void
@@ -61,6 +62,9 @@ const remove = async () => {
     <div class="head">
       <n-text strong class="wrap">{{ account.label || account.id }}</n-text>
       <n-tag :type="status.type" size="small" :bordered="false">{{ status.label }}</n-tag>
+      <n-tag v-if="poolRank === 1" type="success" size="small" :bordered="false">号池首选</n-tag>
+      <n-tag v-else-if="poolRank" size="small" :bordered="false">号池 #{{ poolRank }}</n-tag>
+      <n-tag v-else-if="poolRank === null" type="error" size="small" :bordered="false">已移出号池</n-tag>
       <n-text v-if="account.identity" depth="2" class="wrap">{{ account.identity }}</n-text>
     </div>
     <div class="fields">

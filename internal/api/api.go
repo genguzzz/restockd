@@ -292,7 +292,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, engine.ErrInvalid), errors.Is(err, engine.ErrNoCredentials), errors.Is(err, engine.ErrNoAuthenticator),
-		errors.Is(err, engine.ErrNoAccount), errors.Is(err, engine.ErrNoOrderer), errors.Is(err, provider.ErrNotSupported):
+		errors.Is(err, engine.ErrNoAccount), errors.Is(err, engine.ErrPoolEmpty), errors.Is(err, engine.ErrNoOrderer), errors.Is(err, provider.ErrNotSupported):
 		status = http.StatusBadRequest
 	case errors.Is(err, store.ErrNotFound):
 		status = http.StatusNotFound

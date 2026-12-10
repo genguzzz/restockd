@@ -23,6 +23,7 @@ const (
 	defaultOrderMarkTTL   = 12 * time.Hour
 	defaultViewerInterval = 5 * time.Minute
 	defaultManualTimeout  = 5 * time.Minute
+	defaultAccountCheck   = time.Hour
 )
 
 // Settings 全局设置。
@@ -34,6 +35,7 @@ type Settings struct {
 	Polling      PollingSettings       `json:"polling"`
 	Egress       egress.Settings       `json:"egress"`
 	Orders       OrderSettings         `json:"orders"`
+	Accounts     AccountSettings       `json:"accounts"`
 	NotifyEvents []string              `json:"notify_events"`
 }
 
@@ -103,6 +105,16 @@ func (o OrderSettings) MarkTTL() time.Duration {
 	return defaultOrderMarkTTL
 }
 
+// AccountSettings 账号巡检。
+type AccountSettings struct {
+	// CheckIntervalMin 定期校验登录状态的间隔（分钟），0 关闭。会话失效时自动登录，密码被拒则移出号池并告警。
+	CheckIntervalMin int `json:"check_interval_min"`
+}
+
+func (a AccountSettings) checkInterval() time.Duration {
+	return time.Duration(max(a.CheckIntervalMin, 0)) * time.Minute
+}
+
 // DefaultSettings 初始设置。
 func DefaultSettings() Settings {
 	return Settings{
@@ -110,6 +122,7 @@ func DefaultSettings() Settings {
 		Solver:       SolverSettings{FlareSolverrURL: "http://127.0.0.1:8191", ManualTimeoutSec: int(defaultManualTimeout / time.Second)},
 		Polling:      PollingSettings{IdleIntervalSec: int(defaultIdleInterval / time.Second), ViewerIntervalSec: int(defaultViewerInterval / time.Second)},
 		Orders:       OrderSettings{MarkHours: int(defaultOrderMarkTTL / time.Hour)},
+		Accounts:     AccountSettings{CheckIntervalMin: int(defaultAccountCheck / time.Minute)},
 		NotifyEvents: []string{string(domain.EventRestock), string(domain.EventOrder), string(domain.EventChallenge), string(domain.EventAccount)},
 	}
 }

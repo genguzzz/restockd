@@ -22,6 +22,7 @@ import {
   type DataTableInst,
 } from 'naive-ui'
 import { FlashOutline } from '@vicons/ionicons5'
+import { POOL_ACCOUNT, POOL_LABEL } from '@/utils/pool'
 import { accountsApi, productsApi, watchesApi } from '@/api'
 import type { Account, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
@@ -112,7 +113,10 @@ function resetFilters(): void {
   siteFilter.value = []
 }
 
-const accountLabels = computed<Record<string, string>>(() => Object.fromEntries(accounts.value.map((item) => [item.id, item.label])))
+const accountLabels = computed<Record<string, string>>(() => ({
+  ...Object.fromEntries(accounts.value.map((item) => [item.id, item.label])),
+  [POOL_ACCOUNT]: POOL_LABEL,
+}))
 const productMap = computed<Map<string, Product>>(() => new Map(products.value.map((item) => [`${item.site_id}/${item.id}`, item])))
 
 const siteOptions = computed(() => buildWatchSiteOptions(watches.value, sites.value, siteFilter.value))

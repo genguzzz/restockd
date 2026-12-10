@@ -85,9 +85,14 @@ func withAccountDefaults(spec domain.OrderSpec, account domain.Account) domain.O
 }
 
 // orderWatch 按关注规则锁单；同一关注不并发。手动下单（非 force）做 24 小时防重，自动锁单由 MaxOrders / 失败冷却 / 成功冷却约束。
+// 号池关注按顺序给出全部可用账号，首选账号出错时换下一个。
 func (e *Engine) orderWatch(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, dryRun, automatic, force bool) (domain.Order, error) {
-	order := domain.Order{WatchID: watch.ID, AccountID: watch.AccountID, ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
-	return e.executeOrder(ctx, site, watchLockKey(watch.ID), order, automatic, !automatic && !force)
+	accounts, err := e.watchAccounts(ctx, watch)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	order := domain.Order{WatchID: watch.ID, AccountID: accounts[0], ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
+	return e.executeOrder(ctx, site, watchLockKey(watch.ID), order, accounts[1:], automatic, !automatic && !force)
 }
 
 func watchLockKey(watchID string) string { return "watch:" + watchID }
@@ -95,7 +100,8 @@ func watchLockKey(watchID string) string { return "watch:" + watchID }
 // executeOrder 锁单主流程：同一 lockKey 串行（TryLock，正在执行则直接返回 ErrOrderInFlight）；
 // 先建订单记录，之后任何失败都经 finishOrder 落为 failed、广播并记事件（自动锁单不会静默失败）。
 // order 由调用方填好关注 / 账号 / 商品与未合并账号默认值的 Spec；dedupe 时真实下单先查防重窗口（不建记录直接拒绝）。
-func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey string, order domain.Order, automatic, dedupe bool) (domain.Order, error) {
+// fallbacks 是号池里排在 order.AccountID 之后的账号，账号出错时依次换用。
+func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey string, order domain.Order, fallbacks []string, automatic, dedupe bool) (domain.Order, error) {
 	lock := e.orderLocks.Get(lockKey)
 	if !lock.TryLock() {
 		return domain.Order{}, ErrOrderInFlight
@@ -114,13 +120,14 @@ func (e *Engine) executeOrder(ctx context.Context, site domain.Site, lockKey str
 	defer cancel()
 	order.ID, order.SiteID, order.Status, order.CreatedAt = newID(), site.ID, domain.OrderPending, time.Now().UTC()
 	started := time.Now()
-	result, err := e.placeOrder(ctx, site, &order, automatic)
+	result, err := e.placeOrder(ctx, site, &order, fallbacks, automatic)
 	e.finishOrder(site, &order, result, err, started)
 	return order, err
 }
 
-// placeOrder 落 pending 记录、准备账号会话并下单，瞬时错误重试；order.Spec 补上账号默认值。
-func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain.Order, automatic bool) (domain.OrderResult, error) {
+// placeOrder 落 pending 记录后用 order.AccountID 下单；账号出错（见 accountFailure）且还有备选账号时换下一个，
+// 订单记录改记实际使用的账号。
+func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain.Order, fallbacks []string, automatic bool) (domain.OrderResult, error) {
 	if err := e.store.SaveOrder(ctx, *order); err != nil {
 		return domain.OrderResult{}, err
 	}
@@ -131,6 +138,38 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 			return domain.OrderResult{}, err
 		}
 	}
+	spec := order.Spec
+	for i := 0; ; i++ {
+		result, err := e.placeWithAccount(ctx, site, order, automatic)
+		if err == nil || i >= len(fallbacks) || !accountFailure(err) || ctx.Err() != nil {
+			return result, err
+		}
+		e.log.Warn("order account failed, rotating pool", "order", order.ID, "site", site.ID, "account", order.AccountID, "next", fallbacks[i], "err", err)
+		e.recordEvent(ctx, poolRotateEvent(site, *order, e.accountLabel(ctx, order.AccountID), e.accountLabel(ctx, fallbacks[i]), err), nil)
+		if order.AccountID != "" && errors.Is(err, provider.ErrSessionExpired) {
+			e.markAccountStatus(ctx, order.AccountID, domain.AccountExpired, err.Error())
+		}
+		order.AccountID, order.Spec = fallbacks[i], spec
+	}
+}
+
+// poolRotateEvent 号池换号重试（只记事件；首选账号因此移出号池时另有通知）。
+func poolRotateEvent(site domain.Site, order domain.Order, failed, next string, err error) domain.Event {
+	return domain.Event{Type: domain.EventAccount, SiteID: site.ID, ProductID: order.ProductID,
+		Title:  site.Name + " 号池换号: " + order.ProductName,
+		Detail: "账号 " + failed + " 失败（" + err.Error() + "），改用 " + next}
+}
+
+// accountLabel 账号显示名（查不到时用 ID）。
+func (e *Engine) accountLabel(ctx context.Context, id string) string {
+	if account, err := e.store.GetAccount(ctx, id); err == nil && account.Label != "" {
+		return account.Label
+	}
+	return id
+}
+
+// placeWithAccount 准备 order.AccountID 的会话并下单，瞬时错误重试；order.Spec 补上账号默认值。
+func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *domain.Order, automatic bool) (domain.OrderResult, error) {
 	// 同一账号的购物车状态在服务端共享：串行化下单，防止多条关注同时补货时互相清空购物车。
 	if order.AccountID != "" {
 		acctLock := e.accountOrderLocks.Get(order.AccountID)
@@ -283,9 +322,6 @@ func (e *Engine) OrderWatch(ctx context.Context, watchID string, dryRun, force b
 	if err != nil {
 		return domain.Order{}, err
 	}
-	if watch.AccountID == "" {
-		return domain.Order{}, ErrNoAccount
-	}
 	return e.orderWatch(ctx, site, watch, product, dryRun, false, force)
 }
 
@@ -323,7 +359,7 @@ func (e *Engine) OrderProduct(ctx context.Context, siteID, productID string, inp
 		return domain.Order{}, invalidf("cycle %s is not offered for this product", spec.Cycle)
 	}
 	order := domain.Order{AccountID: account.ID, ProductID: productID, ProductName: product.Name, Spec: spec}
-	return e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+account.ID, order, false, !input.Force)
+	return e.executeOrder(ctx, site, "product:"+site.ID+"/"+productID+"/"+account.ID, order, nil, false, !input.Force)
 }
 
 // QuoteWatch 算价（校验优惠码）。
@@ -334,16 +370,17 @@ func (e *Engine) QuoteWatch(ctx context.Context, watchID string) (domain.Quote, 
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	if watch.AccountID == "" {
-		return domain.Quote{}, ErrNoAccount
+	accounts, err := e.watchAccounts(ctx, watch)
+	if err != nil {
+		return domain.Quote{}, err
 	}
-	acctLock := e.accountOrderLocks.Get(watch.AccountID)
+	acctLock := e.accountOrderLocks.Get(accounts[0])
 	acctLock.Lock()
 	defer acctLock.Unlock()
 	if err := ctx.Err(); err != nil {
 		return domain.Quote{}, err
 	}
-	c, err := e.prepare(ctx, site, watch.AccountID)
+	c, err := e.prepare(ctx, site, accounts[0])
 	if err != nil {
 		return domain.Quote{}, err
 	}

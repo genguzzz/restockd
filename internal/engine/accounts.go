@@ -27,6 +27,7 @@ type AccountInput struct {
 	SiteID    string
 	Label     string
 	UserAgent string
+	Priority  *int // 号池顺序；nil 不修改
 	Defaults  domain.OrderDefaults
 	Username  *string
 	Password  *string
@@ -42,6 +43,14 @@ func (e *Engine) SaveAccount(ctx context.Context, input AccountInput) (domain.Ac
 			return nil
 		})
 	}
+	account, err := e.createAccount(ctx, input)
+	if err == nil {
+		e.refreshPoolHead(ctx, account.SiteID)
+	}
+	return account, err
+}
+
+func (e *Engine) createAccount(ctx context.Context, input AccountInput) (domain.Account, error) {
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
 	if _, err := e.store.GetSite(ctx, input.SiteID); err != nil {
@@ -59,6 +68,9 @@ func (e *Engine) SaveAccount(ctx context.Context, input AccountInput) (domain.Ac
 // applyAccountInput 调用方持有 docMu。
 func (e *Engine) applyAccountInput(account *domain.Account, input AccountInput) {
 	account.Label = input.Label
+	if input.Priority != nil {
+		account.Priority = *input.Priority
+	}
 	account.UserAgent = input.UserAgent
 	account.Defaults = input.Defaults
 	previous := account.Credentials
@@ -104,6 +116,18 @@ func setCookies(account *domain.Account, cookies []*http.Cookie, userAgent strin
 
 // DeleteAccount 删除账号与会话缓存；仍被关注规则或站点监控引用时拒绝。
 func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
+	account, err := e.store.GetAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if err := e.deleteAccount(ctx, accountID); err != nil {
+		return err
+	}
+	e.refreshPoolHead(ctx, account.SiteID)
+	return nil
+}
+
+func (e *Engine) deleteAccount(ctx context.Context, accountID string) error {
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
 	var refs []string
@@ -141,10 +165,22 @@ func (e *Engine) forgetAccount(accountID string) {
 	e.pauseLogin(accountID, time.Time{})
 	e.accountOrderLocks.Delete(accountID)
 	e.loginLocks.Delete(accountID)
+	e.mu.Lock()
+	delete(e.autoChecks, accountID)
+	e.mu.Unlock()
 }
 
 // updateAccount 账号读改写的唯一入口：串行化，写入后广播 "account"。
+// 号池相关字段（顺序、密码被拒、状态）可能变了，写入后重算站点号池首选。
 func (e *Engine) updateAccount(ctx context.Context, id string, mutate func(*domain.Account) error) (domain.Account, error) {
+	account, err := e.writeAccount(ctx, id, mutate)
+	if err == nil {
+		e.refreshPoolHead(ctx, account.SiteID)
+	}
+	return account, err
+}
+
+func (e *Engine) writeAccount(ctx context.Context, id string, mutate func(*domain.Account) error) (domain.Account, error) {
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
 	account, err := e.store.GetAccount(ctx, id)

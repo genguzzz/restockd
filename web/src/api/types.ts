@@ -248,8 +248,10 @@ export interface Account {
   has_password: boolean
   /** 零值表示从未自动登录（hasTime 判断） */
   login_at: string
-  /** 站点拒绝了当前密码，自动登录已暂停 */
+  /** 站点拒绝了当前密码，自动登录已暂停，并移出号池 */
   credentials_rejected?: boolean
+  /** 号池顺序：小的优先，相同按创建时间 */
+  priority?: number
 }
 
 export interface AccountInput {
@@ -262,6 +264,8 @@ export interface AccountInput {
   username?: string
   /** 省略或 "******" 不修改，空串清除 */
   password?: string
+  /** 号池顺序；省略不修改 */
+  priority?: number
 }
 
 export interface Watch {
@@ -412,6 +416,8 @@ export interface Settings {
   egress: { proxies: EgressProxy[]; default: string[] }
   /** 下单标记有效期（小时），同时是手动锁单的防重复窗口 */
   orders: { mark_hours: number }
+  /** 账号巡检间隔（分钟），0 关闭 */
+  accounts: { check_interval_min: number }
   notify_events: EventType[]
 }
 

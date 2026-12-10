@@ -9,6 +9,7 @@ import { useAction, useAsync, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useProviders, useSites } from '@/composables/useSites'
 import { removeById, upsertById } from '@/utils/list'
+import { poolSorted, poolUsable } from '@/utils/pool'
 import PageHeader from '@/components/PageHeader.vue'
 import AccountCard from '@/components/AccountCard.vue'
 import AccountFormDrawer from '@/components/AccountFormDrawer.vue'
@@ -51,8 +52,16 @@ const groups = computed<SiteGroup[]>(() => {
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : Number.MAX_SAFE_INTEGER)
   return [...map.keys()]
     .sort((a, b) => rank(a) - rank(b))
-    .map((siteId) => ({ siteId, siteName: siteNames.value[siteId] ?? siteId, canLogin: canLoginSite(siteId), accounts: map.get(siteId) ?? [] }))
+    .map((siteId) => ({ siteId, siteName: siteNames.value[siteId] ?? siteId, canLogin: canLoginSite(siteId), accounts: poolSorted(map.get(siteId) ?? []) }))
 })
+
+// 号池位置：可用账号按顺序编号（1 为首选），不可用的为 null；站点只有一个账号时不显示（undefined）
+const poolRank = (group: SiteGroup, account: Account): number | null | undefined => {
+  if (group.accounts.length < 2) return undefined
+  const usable = group.accounts.filter(poolUsable)
+  const index = usable.findIndex((item) => item.id === account.id)
+  return index < 0 ? null : index + 1
+}
 
 // ---------- 粘贴 Cookie ----------
 const cookieTarget = ref<Account | null>(null)
@@ -100,7 +109,8 @@ onMounted(() => {
     </PageHeader>
 
     <n-alert type="info" :show-icon="false" class="notice">
-      推荐托管账号密码：会话失效时自动登录（验证码走「设置 → 验证码」里的求解服务），无需手动续 Cookie。
+      同一站点的账号组成号池：关注选「号池」时按「号池顺序」取第一个可用账号，账号出错（如密码被拒）自动换下一个并发出告警；
+      账号按「设置 → 账号巡检」的间隔定期校验登录状态。推荐托管账号密码：会话失效时自动登录（验证码走「设置 → 验证码」里的求解服务），无需手动续 Cookie。
       密码与 Cookie 只保存在本服务器，不会回传到浏览器。<code>cf_clearance</code> 与 UA 和出口 IP 绑定：Cloudflare 站点优先使用 FlareSolverr。
     </n-alert>
 
@@ -116,6 +126,7 @@ onMounted(() => {
               :key="account.id"
               :account="account"
               :can-login="group.canLogin"
+              :pool-rank="poolRank(group, account)"
               @changed="upsertAccount"
               @removed="(id: string) => (accounts = removeById(accounts, id))"
               @refresh="run()"

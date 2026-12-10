@@ -5,6 +5,7 @@ import { NAlert, NFormItem, NInput, NInputNumber, NRadioButton, NRadioGroup, NSe
 import type { Account, BillingCycle, Money, Product } from '@/api/types'
 import { cycleLabel, formatMoney } from '@/utils/format'
 import { estimatePrice, type OrderSpecState } from '@/utils/orderSpec'
+import { POOL_ACCOUNT, poolHead, poolSorted, poolUsable } from '@/utils/pool'
 
 const FALLBACK_CYCLES: ReadonlyArray<BillingCycle> = [
   'monthly',
@@ -16,19 +17,30 @@ const FALLBACK_CYCLES: ReadonlyArray<BillingCycle> = [
   'onetime',
 ]
 
-const props = defineProps<{ product: Product | null; accounts: Account[]; accountRequired?: boolean }>()
+// allowPool：关注规则可选「号池」（按顺序取第一个可用账号，出错换下一个）
+const props = defineProps<{ product: Product | null; accounts: Account[]; accountRequired?: boolean; allowPool?: boolean }>()
 const model = defineModel<OrderSpecState>({ required: true })
 const productPrices = computed(() => props.product?.prices ?? [])
 
-const account = computed(() => props.accounts.find((item) => item.id === model.value.accountId) ?? null)
+const head = computed(() => poolHead(props.accounts))
+const account = computed(() =>
+  model.value.accountId === POOL_ACCOUNT ? head.value : (props.accounts.find((item) => item.id === model.value.accountId) ?? null),
+)
 const estimate = computed(() => estimatePrice(props.product, model.value.cycle, model.value.options, model.value.qty))
 const maxQty = computed(() => {
   const qty = props.product?.stock.qty
   return qty !== undefined && qty > 0 ? qty : undefined
 })
-const accountOptions = computed<SelectOption[]>(() =>
-  props.accounts.map((item) => ({ label: `${item.label}${item.identity ? `（${item.identity}）` : ''}`, value: item.id })),
-)
+const accountOptions = computed<SelectOption[]>(() => {
+  const options: SelectOption[] = poolSorted(props.accounts).map((item) => ({
+    label: `${item.label}${item.identity ? `（${item.identity}）` : ''}${poolUsable(item) ? '' : ' · 密码被拒'}`,
+    value: item.id,
+  }))
+  if (!props.allowPool) return options
+  const usable = props.accounts.filter(poolUsable).length
+  const poolLabel = head.value ? `号池（当前 ${head.value.label}，${usable} 个可用）` : '号池（暂无可用账号）'
+  return [{ label: poolLabel, value: POOL_ACCOUNT }, ...options]
+})
 const osOptions = computed<SelectOption[]>(() => (props.product?.os_templates ?? []).map((item) => ({ label: item.label, value: item.value })))
 const choiceLabel = (label: string, delta: Money): string => (delta.cents > 0 ? `${label}（+${formatMoney(delta)}/月）` : label)
 const choiceOptions = (key: string): SelectOption[] =>

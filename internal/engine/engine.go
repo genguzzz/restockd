@@ -64,6 +64,9 @@ type Engine struct {
 	sessions map[string]*fetch.Session
 	// loginPauses 账号自动登录冷却截止时间（非密码错误的登录失败后）。
 	loginPauses map[string]time.Time
+	// poolHeads 各站点号池首选账号 ID（变化时提醒）；autoChecks 账号巡检的最近尝试时间。
+	poolHeads  map[string]string
+	autoChecks map[string]time.Time
 	// docMu 串行化库中文档的读改写（账号、站点、关注）。
 	docMu   sync.Mutex
 	viewers viewerTracker
@@ -101,6 +104,8 @@ func New(options Options) (*Engine, error) {
 		sites:        map[string]*siteRunner{},
 		sessions:     map[string]*fetch.Session{},
 		loginPauses:  map[string]time.Time{},
+		poolHeads:    map[string]string{},
+		autoChecks:   map[string]time.Time{},
 	}
 	engine.broker.OnNew = engine.onChallenge
 	engine.broker.OnDone = func(id string) { engine.bus.Publish("challenge_done", map[string]string{"id": id}) }
@@ -134,8 +139,10 @@ func (e *Engine) Start(ctx context.Context) error {
 			e.log.Warn("site not started", "site", site.ID, "err", err)
 		}
 	}
-	e.wg.Add(1)
+	e.initPoolHeads(ctx, sites)
+	e.wg.Add(2)
 	go e.housekeeping()
+	go e.accountChecker()
 	return nil
 }
 

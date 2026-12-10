@@ -130,6 +130,7 @@ export function normalizeSettings(raw: Settings): Settings {
   return {
     ...raw,
     egress: { proxies: egress.proxies ?? [], default: egress.default ?? [] },
+    accounts: raw.accounts ?? { check_interval_min: 60 },
     notify_events: raw.notify_events ?? [],
   }
 }

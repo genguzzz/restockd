@@ -17,6 +17,7 @@ import {
   useMessage,
   type SelectOption,
 } from 'naive-ui'
+import { POOL_ACCOUNT } from '@/utils/pool'
 import { accountsApi, productsApi, watchesApi } from '@/api'
 import type { Account, Product, Watch, WatchInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
@@ -68,6 +69,8 @@ async function loadSiteData(siteId: string): Promise<void> {
   const result = await track('products', () => act(() => Promise.all([productsApi.list({ site_id: siteId }), accountsApi.list(siteId)])))
   if (!result || rule.value.siteId !== siteId) return
   ;[products.value, accounts.value] = result
+  // 新关注默认用号池（按顺序取第一个可用账号）
+  if (!props.watch && !spec.value.accountId && accounts.value.length > 0) spec.value.accountId = POOL_ACCOUNT
 }
 
 function fromWatch(source: Watch): void {
@@ -109,7 +112,6 @@ async function initialize(): Promise<void> {
   if (props.watch) return
   const product = selectedProduct.value
   if (product) spec.value = applyProductDefaults(spec.value, product)
-  if (!spec.value.accountId && accounts.value.length === 1) spec.value.accountId = accounts.value[0]?.id ?? null
 }
 
 watchSource(
@@ -209,7 +211,7 @@ async function submit(): Promise<void> {
             @update:value="onProductChange"
           />
         </n-form-item>
-        <OrderSpecForm v-model="spec" :product="selectedProduct" :accounts="accounts" :account-required="rule.autoOrder" />
+        <OrderSpecForm v-model="spec" :product="selectedProduct" :accounts="accounts" :account-required="rule.autoOrder" allow-pool />
 
         <n-divider title-placement="left">自动锁单</n-divider>
         <n-form-item label="补货时自动锁单">

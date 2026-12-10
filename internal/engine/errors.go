@@ -23,6 +23,8 @@ var (
 	ErrNoAuthenticator = errors.New("provider does not support password login")
 	// ErrNoCredentials 账号没有托管完整的用户名与密码。
 	ErrNoCredentials = errors.New("account has no username/password")
+	// ErrPoolEmpty 号池关注的站点没有可用账号。
+	ErrPoolEmpty = errors.New("account pool has no usable account")
 )
 
 // ErrDuplicateOrder 同一站点商品 + 账号 24 小时内已成功锁单（手动下单需 force 才能再下）。

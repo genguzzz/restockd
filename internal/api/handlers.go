@@ -430,6 +430,7 @@ func (s *Server) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
 		UserAgent  string               `json:"user_agent"`
 		Defaults   domain.OrderDefaults `json:"defaults"`
 		CookiesRaw string               `json:"cookies_raw"`
+		Priority   *int                 `json:"priority"`
 		// 托管凭据：username 省略表示不修改；password 省略或掩码不修改，空串清除。
 		Username *string `json:"username"`
 		Password *string `json:"password"`
@@ -437,7 +438,7 @@ func (s *Server) handleSaveAccount(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	input := engine.AccountInput{ID: r.PathValue("id"), SiteID: body.SiteID, Label: body.Label, UserAgent: body.UserAgent, Defaults: body.Defaults, Username: body.Username, Password: body.Password}
+	input := engine.AccountInput{ID: r.PathValue("id"), SiteID: body.SiteID, Label: body.Label, UserAgent: body.UserAgent, Defaults: body.Defaults, Priority: body.Priority, Username: body.Username, Password: body.Password}
 	if strings.TrimSpace(body.CookiesRaw) != "" {
 		cookies, err := fetch.ParseCookies(body.CookiesRaw)
 		if err != nil {
