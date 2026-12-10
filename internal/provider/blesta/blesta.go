@@ -1,10 +1,11 @@
-// Package blesta 适配 Blesta 计费系统自带的 Order 插件（如 LowEndRack）：只做库存监控。
+// Package blesta 适配 Blesta 计费系统自带的 Order 插件（如 LowEndRack）：库存监控与自动锁单。
 //
 //   - 目录：GET /order/main/packages/<订单表单>/?group_id=N。未配置分组时先打开订单表单入口
 //     （/order/main/index/<订单表单>，站点会跳到默认分组），再顺着页面上的 group_id 链接抓其它分组。
 //   - 商品 ID：套餐第一个计费周期的 pricing_id（下拉框 option value，下单链接也用它）。
 //   - 库存：套餐卡片带 sold-btn / 「Out of Stock」或计费周期下拉框被禁用即无货，否则有货；Blesta 不披露数量。
 //   - 价格：下拉框 option 的 data-period（如 "1 Month @ "）与 data-display-price（如 "$3.99"）。
+//   - 锁单（order.go）：登录 / 注册页有 reCAPTCHA，不做自动登录；账号用导入的 Cookie，会话失效需重新导入。
 //   - 订单页常有 Cloudflare 托管质询（LowEndRack 首页没有、/order/ 有），默认抓取方式为 FlareSolverr。
 package blesta
 
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -46,8 +48,8 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "Blesta",
-		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态；暂不支持自动锁单",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态，支持自动锁单（账号需导入登录 Cookie，登录页有 reCAPTCHA，不做自动登录）",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
@@ -65,6 +67,10 @@ type Provider struct {
 	form     string
 	groups   []string
 	currency string
+
+	mu sync.Mutex
+	// groupByPricing pricing_id → group_id：下单要带 group_id，Catalog 时记下。
+	groupByPricing map[string]string
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -86,6 +92,8 @@ func New(site domain.Site) (provider.Provider, error) {
 		form:     cmp.Or(strings.Trim(site.Config[configOrderForm], "/ "), defaultForm),
 		groups:   groups,
 		currency: strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
+
+		groupByPricing: map[string]string{},
 	}, nil
 }
 
@@ -143,6 +151,7 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	if len(products) == 0 {
 		return domain.Catalog{}, fmt.Errorf("blesta: no packages found on order form %s", p.form)
 	}
+	p.rememberGroups(products)
 	return domain.Catalog{Products: products}, nil
 }
 
