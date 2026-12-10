@@ -1,0 +1,411 @@
+// Package blesta 适配 Blesta 计费系统自带的 Order 插件（如 LowEndRack）：只做库存监控。
+//
+//   - 目录：GET /order/main/packages/<订单表单>/?group_id=N。未配置分组时先打开订单表单入口
+//     （/order/main/index/<订单表单>，站点会跳到默认分组），再顺着页面上的 group_id 链接抓其它分组。
+//   - 商品 ID：套餐第一个计费周期的 pricing_id（下拉框 option value，下单链接也用它）。
+//   - 库存：套餐卡片带 sold-btn / 「Out of Stock」或计费周期下拉框被禁用即无货，否则有货；Blesta 不披露数量。
+//   - 价格：下拉框 option 的 data-period（如 "1 Month @ "）与 data-display-price（如 "$3.99"）。
+//   - 订单页常有 Cloudflare 托管质询（LowEndRack 首页没有、/order/ 有），默认抓取方式为 FlareSolverr。
+package blesta
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+
+	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+)
+
+// Kind 注册名。
+const Kind = "blesta"
+
+const (
+	configOrderForm = "order_form"
+	configGroups    = "groups"
+	configCurrency  = "currency"
+	defaultForm     = "order"
+	defaultCurrency = "USD"
+)
+
+func init() {
+	provider.Register(meta(), New)
+}
+
+func meta() provider.Meta {
+	return provider.Meta{
+		Kind:            Kind,
+		Name:            "Blesta",
+		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态；暂不支持自动锁单",
+		Caps:            provider.Capabilities{Catalog: true},
+		MinInterval:     30 * time.Second,
+		DefaultInterval: 60 * time.Second,
+		DefaultFetch:    domain.FetchFlareSolverr,
+		ConfigFields: []provider.Field{
+			{Key: configOrderForm, Label: "订单表单", Type: provider.FieldText, Default: defaultForm, Placeholder: defaultForm, Help: "/order/main/packages/<订单表单>/ 中的名字，Blesta 默认是 order"},
+			{Key: configGroups, Label: "只看这些分组", Type: provider.FieldList, Placeholder: "5", Help: "group_id 数字；留空则从订单表单入口自动发现全部分组"},
+			{Key: configCurrency, Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Placeholder: defaultCurrency, Help: "价格没有币种标记时按这个币种记"},
+		},
+	}
+}
+
+// Provider Blesta 实现。
+type Provider struct {
+	baseURL  string
+	form     string
+	groups   []string
+	currency string
+}
+
+var _ provider.Provider = (*Provider)(nil)
+
+// New 构造实例。
+func New(site domain.Site) (provider.Provider, error) {
+	baseURL := strings.TrimRight(site.BaseURL, "/")
+	if baseURL == "" {
+		return nil, fmt.Errorf("blesta: base_url is required")
+	}
+	groups := provider.SplitList(site.Config[configGroups])
+	for _, group := range groups {
+		if _, err := strconv.Atoi(group); err != nil {
+			return nil, fmt.Errorf("blesta: group %q is not a numeric group_id", group)
+		}
+	}
+	return &Provider{
+		baseURL:  baseURL,
+		form:     cmp.Or(strings.Trim(site.Config[configOrderForm], "/ "), defaultForm),
+		groups:   groups,
+		currency: strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
+	}, nil
+}
+
+// Meta 实现 provider.Provider。
+func (p *Provider) Meta() provider.Meta { return meta() }
+
+// GroupURL 分组套餐页。
+func (p *Provider) GroupURL(group string) string {
+	return p.baseURL + "/order/main/packages/" + url.PathEscape(p.form) + "/?group_id=" + url.QueryEscape(group)
+}
+
+// Catalog 实现 provider.Provider：配置了分组就逐个抓；否则从订单表单入口开始，按页面上的 group_id 链接发现其余分组。
+func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
+	var products []domain.Product
+	seen := map[string]bool{}
+	add := func(items []domain.Product) {
+		for _, item := range items {
+			if !seen[item.ID] {
+				seen[item.ID] = true
+				products = append(products, item)
+			}
+		}
+	}
+	queue := append([]string(nil), p.groups...)
+	visited := map[string]bool{}
+	if len(queue) == 0 {
+		body, finalURL, err := p.fetchHTML(ctx, env, p.baseURL+"/order/main/index/"+url.PathEscape(p.form))
+		if err != nil {
+			return domain.Catalog{}, err
+		}
+		page, err := ParsePackages(body, finalURL, p.currency)
+		if err != nil {
+			return domain.Catalog{}, fmt.Errorf("order form %s: %w (got %s, title %q)", p.form, err, finalURL, htmlutil.Title(body))
+		}
+		visited[page.GroupID] = true
+		add(page.Products)
+		queue = page.Groups
+	}
+	for _, group := range queue {
+		if visited[group] {
+			continue
+		}
+		visited[group] = true
+		pageURL := p.GroupURL(group)
+		body, finalURL, err := p.fetchHTML(ctx, env, pageURL)
+		if err != nil {
+			return domain.Catalog{}, err
+		}
+		page, err := ParsePackages(body, finalURL, p.currency)
+		if err != nil {
+			return domain.Catalog{}, fmt.Errorf("group %s: %w (got %s, title %q)", group, err, finalURL, htmlutil.Title(body))
+		}
+		add(page.Products)
+	}
+	if len(products) == 0 {
+		return domain.Catalog{}, fmt.Errorf("blesta: no packages found on order form %s", p.form)
+	}
+	return domain.Catalog{Products: products}, nil
+}
+
+func (p *Provider) fetchHTML(ctx context.Context, env provider.Env, pageURL string) ([]byte, string, error) {
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+	}
+	return resp.Body, cmp.Or(resp.URL, pageURL), nil
+}
+
+// PackagesPage 一个分组套餐页的解析结果。
+type PackagesPage struct {
+	GroupID  string
+	Title    string
+	Products []domain.Product
+	// Groups 页面上链接到的其它分组 group_id（按出现顺序，不含当前分组）。
+	Groups []string
+}
+
+var groupIDPattern = regexp.MustCompile(`[?&]group_id=(\d+)`)
+
+// ParsePackages 解析分组套餐页；pageURL 为最终地址（跟随跳转后），用于取当前 group_id 与拼商品链接。
+func ParsePackages(body []byte, pageURL, currency string) (PackagesPage, error) {
+	doc, err := htmlutil.Parse(body)
+	if err != nil {
+		return PackagesPage{}, err
+	}
+	var page PackagesPage
+	if m := groupIDPattern.FindStringSubmatch(pageURL); m != nil {
+		page.GroupID = m[1]
+	}
+	if page.GroupID == "" {
+		page.GroupID = doc.Find(`input[name="group_id"]`).First().AttrOr("value", "")
+	}
+	page.Title = htmlutil.CleanText(doc.Find(".title h3").First().Text())
+	form := formLabel(pageURL)
+	cards := doc.Find(".package-boxes .package")
+	if cards.Length() == 0 {
+		return PackagesPage{}, fmt.Errorf("no package cards")
+	}
+	cards.Each(func(_ int, card *goquery.Selection) {
+		if product, ok := parsePackage(card, page, pageURL, form, currency); ok {
+			page.Products = append(page.Products, product)
+		}
+	})
+	seen := map[string]bool{page.GroupID: true}
+	doc.Find(`a[href*="group_id="]`).Each(func(_ int, a *goquery.Selection) {
+		if m := groupIDPattern.FindStringSubmatch(a.AttrOr("href", "")); m != nil && !seen[m[1]] {
+			seen[m[1]] = true
+			page.Groups = append(page.Groups, m[1])
+		}
+	})
+	return page, nil
+}
+
+// formLabel 从 /order/main/packages/<form>/ 地址取订单表单名，取不到按默认值。
+func formLabel(pageURL string) string {
+	if u, err := url.Parse(pageURL); err == nil {
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		for i, part := range parts {
+			if part == "packages" && i+1 < len(parts) && parts[i+1] != "" {
+				return parts[i+1]
+			}
+		}
+	}
+	return defaultForm
+}
+
+func parsePackage(card *goquery.Selection, page PackagesPage, pageURL, form, currency string) (domain.Product, bool) {
+	name := htmlutil.CleanText(card.Find(".package-name h4, .card-header h4").First().Text())
+	options := card.Find(`select[name="pricing_id"] option`)
+	if name == "" || options.Length() == 0 {
+		return domain.Product{}, false
+	}
+	var prices []domain.Price
+	firstID := ""
+	options.Each(func(_ int, option *goquery.Selection) {
+		id := strings.TrimSpace(option.AttrOr("value", ""))
+		if id == "" {
+			return
+		}
+		if firstID == "" {
+			firstID = id
+		}
+		period := cmp.Or(option.AttrOr("data-period", ""), option.Text())
+		cycle := parseCycle(period)
+		amount, ok := htmlutil.ParseMoney(cmp.Or(option.AttrOr("data-display-price", ""), option.Text()), currency)
+		if cycle == "" || !ok {
+			return
+		}
+		prices = append(prices, domain.Price{Cycle: cycle, Amount: amount, RefID: id})
+	})
+	if firstID == "" {
+		return domain.Product{}, false
+	}
+	description := card.Find("p").First()
+	specs := parseSpecs(description)
+	stock := domain.Stock{Status: domain.StockIn}
+	if soldOut(card) {
+		stock = domain.Stock{Status: domain.StockOut}
+	}
+	product := domain.Product{
+		ID:       firstID,
+		Group:    page.GroupID,
+		Name:     name,
+		URL:      htmlutil.Resolve(pageURL, "/order/config/index/"+url.PathEscape(form)+"/?group_id="+url.QueryEscape(page.GroupID)+"&pricing_id="+url.QueryEscape(firstID)),
+		Specs:    specs,
+		Prices:   prices,
+		Stock:    stock,
+		Region:   region(specs.Location),
+		Category: nonEmpty(page.Title),
+	}
+	return product, true
+}
+
+var periodPattern = regexp.MustCompile(`(?i)(\d+)\s*(month|year)s?`)
+
+// parseCycle Blesta 的计费周期写作「1 Month」「3 Months」「1 Year」；其它写法交给通用解析。
+func parseCycle(period string) domain.BillingCycle {
+	if m := periodPattern.FindStringSubmatch(period); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		if strings.EqualFold(m[2], "year") {
+			n *= 12
+		}
+		switch n {
+		case 1:
+			return domain.CycleMonthly
+		case 3:
+			return domain.CycleQuarterly
+		case 6:
+			return domain.CycleSemiannually
+		case 12:
+			return domain.CycleAnnually
+		case 24:
+			return domain.CycleBiennially
+		case 36:
+			return domain.CycleTriennially
+		}
+		return ""
+	}
+	return htmlutil.ParseCycle(period)
+}
+
+// soldOut 卡片是否无货：Blesta 订单模板对无货套餐渲染 sold-btn「Out of Stock」并禁用计费周期下拉框。
+func soldOut(card *goquery.Selection) bool {
+	if card.Find(".sold-btn").Length() > 0 {
+		return true
+	}
+	if _, disabled := card.Find(`select[name="pricing_id"]`).First().Attr("disabled"); disabled {
+		return true
+	}
+	return strings.Contains(strings.ToLower(card.Text()), "out of stock")
+}
+
+var (
+	numberPattern = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*(TB|GB|MB|GBit|Gbit|Gbps|MBit|Mbit|Mbps)`)
+	lineBreak     = regexp.MustCompile(`(?i)<br\s*/?>|\n`)
+)
+
+// parseSpecs 解析「CPU: … / Memory: … / Hard Drive: … / Uplink: … / Location: …」形式的描述段落。
+func parseSpecs(description *goquery.Selection) domain.Specs {
+	specs := domain.Specs{Extra: map[string]string{}}
+	html, _ := description.Html()
+	for _, line := range lineBreak.Split(html, -1) {
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(line))
+		if err != nil {
+			continue
+		}
+		label, value, ok := strings.Cut(htmlutil.CleanText(doc.Text()), ":")
+		if !ok {
+			continue
+		}
+		label, value = strings.TrimSpace(label), strings.TrimSpace(value)
+		key := strings.ToLower(label)
+		switch {
+		case key == "cpu":
+			specs.CPU = value
+		case key == "memory" || key == "ram":
+			specs.RAMMB = sizeMB(value)
+		case strings.Contains(key, "drive") || key == "disk" || key == "storage":
+			specs.DiskGB = sizeMB(value) / 1024
+		case key == "uplink" || key == "port" || key == "bandwidth":
+			specs.BandwidthMbps = speedMbps(value)
+		case key == "location":
+			specs.Location = value
+		}
+		if value != "" {
+			specs.Extra[label] = value
+		}
+	}
+	if len(specs.Extra) == 0 {
+		specs.Extra = nil
+	}
+	return specs
+}
+
+func sizeMB(value string) int {
+	m := numberPattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	switch strings.ToUpper(m[2]) {
+	case "TB":
+		return int(n * 1024 * 1024)
+	case "GB":
+		return int(n * 1024)
+	case "MB":
+		return int(n)
+	}
+	return 0
+}
+
+func speedMbps(value string) int {
+	m := numberPattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	if strings.HasPrefix(strings.ToUpper(m[2]), "G") {
+		return int(n * 1000)
+	}
+	if strings.HasPrefix(strings.ToUpper(m[2]), "M") {
+		return int(n)
+	}
+	return 0
+}
+
+// usCities 规范化地区：Blesta 描述里的英文城市名 → 中文。未收录的原样保留英文。
+var usCities = map[string]string{
+	"houston": "休斯顿", "dallas": "达拉斯", "los angeles": "洛杉矶", "san jose": "圣何塞", "seattle": "西雅图",
+	"new york": "纽约", "chicago": "芝加哥", "miami": "迈阿密", "atlanta": "亚特兰大", "kansas city": "堪萨斯城",
+	"phoenix": "凤凰城", "las vegas": "拉斯维加斯", "ashburn": "阿什本", "buffalo": "布法罗",
+}
+
+var usStates = map[string]bool{
+	"texas": true, "tx": true, "california": true, "ca": true, "washington": true, "wa": true, "new york": true, "ny": true,
+	"illinois": true, "il": true, "florida": true, "fl": true, "georgia": true, "ga": true, "missouri": true, "mo": true,
+	"arizona": true, "az": true, "nevada": true, "nv": true, "virginia": true, "va": true, "new jersey": true, "nj": true,
+}
+
+func region(location string) string {
+	city, state, ok := strings.Cut(location, ",")
+	if !ok {
+		return ""
+	}
+	city, state = strings.TrimSpace(city), strings.ToLower(strings.TrimSpace(state))
+	if !usStates[state] && state != "usa" && state != "us" {
+		return ""
+	}
+	return "美国 " + cmp.Or(usCities[strings.ToLower(city)], city)
+}
+
+func nonEmpty(values ...string) []string {
+	var out []string
+	for _, value := range values {
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}

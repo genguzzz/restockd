@@ -20,6 +20,7 @@ import (
 	"github.com/genguzzz/restockd/internal/api"
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/engine"
+	_ "github.com/genguzzz/restockd/internal/provider/blesta"
 	_ "github.com/genguzzz/restockd/internal/provider/blossom"
 	_ "github.com/genguzzz/restockd/internal/provider/dmit"
 	_ "github.com/genguzzz/restockd/internal/provider/usvps24"

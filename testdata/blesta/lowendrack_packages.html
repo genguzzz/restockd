@@ -1,0 +1,427 @@
+<html dir="ltr" lang="en" xml:lang="en"><head>
+        <meta http-equiv="content-type" content="text/html">
+        <meta name="referrer" content="never">
+        <meta charset="UTF-8">
+        <title>Dedicated and Virtual Private Servers | LowEndRack</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+                <link rel="shortcut icon" href="/uploads/themes/asset/client_icon_image.png">
+        
+        <link href="/app/views/client/bootstrap/css/application.min.css" rel="stylesheet" type="text/css">
+                <link href="/client/theme/theme.css?dir=&amp;hash=20d6cacc0af327d907c3975d4e819af9" rel="stylesheet" type="text/css" media="screen">
+                <link href="/app/views/client/bootstrap/css/font-awesome.min.css" rel="stylesheet" type="text/css">
+        <link href="/app/views/client/bootstrap/css/font-awesome-shims.min.css" rel="stylesheet" type="text/css">
+
+        <script type="text/javascript" src="/app/views/client/bootstrap/javascript/jquery.min.js"></script>
+        <script type="text/javascript" src="/app/views/client/bootstrap/javascript/jquery-migrate.min.js"></script>
+        <!--[if lt IE 10]>
+            <script type="text/javascript" src="/app/views/client/bootstrap/javascript/history/json2.js"></script>
+        <![endif]-->
+        <script type="text/javascript" src="/app/views/client/bootstrap/javascript/history/history.adapter.jquery.js"></script>
+        <script type="text/javascript" src="/app/views/client/bootstrap/javascript/history/history.js"></script>
+        <!--[if lt IE 10]>
+            <script type="text/javascript" src="/app/views/client/bootstrap/javascript/history/history.html4.js"></script>
+        <![endif]-->
+        <script type="text/javascript" src="/app/views/client/bootstrap/javascript/app.min.js?v=f314d2f25555461baeb1437ca6e9b78238d86e0ec3151f28bbe0920b8a2791e5"></script><style>@charset "UTF-8";
+.simple-resize {
+  position: relative; }
+  .simple-resize-top, .simple-resize-bottom {
+    position: absolute;
+    width: 100%;
+    height: 6px;
+    cursor: s-resize; }
+  .simple-resize-top {
+    top: -3px;
+    left: 0; }
+  .simple-resize-bottom {
+    left: 0;
+    bottom: -3px; }
+  .simple-resize-left, .simple-resize-right {
+    position: absolute;
+    width: 6px;
+    height: 100%;
+    cursor: e-resize; }
+  .simple-resize-left {
+    top: 0;
+    left: -3px; }
+  .simple-resize-right {
+    top: 0;
+    right: -3px; }
+  .simple-resize-top-left, .simple-resize-top-right, .simple-resize-bottom-left, .simple-resize-bottom-right {
+    position: absolute;
+    width: 1em;
+    height: 1em;
+    color: #ddd;
+    text-align: center; }
+    .simple-resize-top-left:after, .simple-resize-top-right:after, .simple-resize-bottom-left:after, .simple-resize-bottom-right:after {
+      content: '\2877'; }
+  .simple-resize-top-left {
+    left: -.36em;
+    top: .08em;
+    transform: rotate(225deg);
+    cursor: se-resize; }
+  .simple-resize-top-right {
+    right: .08em;
+    top: -.36em;
+    transform: rotate(-45deg);
+    cursor: sw-resize; }
+  .simple-resize-bottom-left {
+    left: .08em;
+    bottom: -.36em;
+    transform: rotate(135deg);
+    cursor: ne-resize; }
+  .simple-resize-bottom-right {
+    right: -.36em;
+    bottom: .08em;
+    transform: rotate(45deg);
+    cursor: nw-resize; }
+  .simple-resize-outer-top, .simple-resize-outer-bottom {
+    border: 1px solid #ccc;
+    background-color: #d3d3d3;
+    height: 3px;
+    cursor: s-resize; }
+  .simple-resize-outer-left, .simple-resize-outer-right {
+    border: 1px solid #ccc;
+    background-color: #d3d3d3;
+    width: 3px;
+    cursor: e-resize; }
+</style>
+
+        <link href="/plugins/order/views/templates/wizard/css/order.css" rel="stylesheet" type="text/css">
+        <!--[if lt IE 9]>
+            <script src="/app/views/client/bootstrap/javascript/html5shiv.js" type="text/javascript"></script>
+            <script src="/app/views/client/bootstrap/javascript/respond.min.js" type="text/javascript"></script>
+        <![endif]-->
+            </head>
+    <body class="plugin-orderclient-main-packages">
+        
+                <div class="header">
+            <div class="container-md">
+                <div class="logo">
+                    <a href="/">
+                                                    <img style="height: 59px;" src="/uploads/themes/asset/client_logo.png" alt="LowEndRack">
+                                            </a>
+                </div>
+                            </div>
+        </div>
+        <div class="nav-content">
+            <nav class="navbar navbar-expand-md navbar-dark">
+                <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#main-navbar">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+                <div class="collapse navbar-collapse pb-2 pb-md-0" id="main-navbar">
+                    <div class="container-md flex-column flex-md-row align-items-start">
+                                                <ul class="navbar-nav">
+                                                        <li class="nav-item">
+                                <a href="/" class="nav-link">
+                                    <i class="bi bi-gear"></i>
+                                    Home                                </a>
+                                                            </li>
+                                                        <li class="nav-item active">
+                                <a href="/order/" class="nav-link">
+                                    <i class="bi bi-gear"></i>
+                                    Order                                </a>
+                                                            </li>
+                                                        <li class="nav-item dropdown">
+                                <a href="/plugin/support_manager/client_main/" class="nav-link dropdown-toggle" data-toggle="dropdown">
+                                    <i class="bi bi-gear"></i>
+                                    Support                                </a>
+                                                                <div class="dropdown-menu">
+                                                                        <a class="dropdown-item" href="/plugin/support_manager/client_tickets/"><i class="bi bi-gear"></i> Tickets</a>
+                                                                        <a class="dropdown-item" href="/plugin/support_manager/knowledgebase/"><i class="bi bi-gear"></i> Knowledge Base</a>
+                                                                    </div>
+                                                            </li>
+                                                        <li class="nav-item">
+                                <a href="https://uptime.lowendrack.com" class="nav-link">
+                                    <i class="bi-gear"></i>
+                                    UpTime Monitor                                </a>
+                                                            </li>
+                                                    </ul>
+                        <ul class="navbar-nav">
+                                                        <li class="nav-item">
+                                <a class="nav-link" href="/client/login/">
+                                    Log In                                </a>
+                            </li>
+                                                    </ul>
+                    </div>
+                </div>
+            </nav>
+        </div>
+        <div class="title">
+            <div class="container-md">
+                <h3>Dedicated and Virtual Private Servers</h3>
+            </div>
+        </div>
+        
+        <!-- Begin Content -->
+        <div class="container-md">
+            <div class="row">
+                                <div class="col-md-10">
+                    <div class="section-title">
+                        <h3>Please Make a Selection</h3>
+                                                <p class="format">Select a package and configure it on the next step.</p>
+                                            </div>
+                </div>
+
+                <div class="col-md-2">
+                                    </div>
+
+                <div class="col-md-12">
+                                            <form method="post" action="/order/main/packages/order/?group_id=5" class="disable-on-submit" role="form">
+<input type="hidden" name="_csrf_token" value="x">
+<input type="hidden" name="group_id" value="5">
+                            <div class="row">
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>2TB VPS</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$3.99" value="12" selected="selected">1 Month @ $3.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 1 vCore E5-2670v1<br>
+Memory: 2GB ECC<br>
+Hard Drive: 2TB ZFS RAIDZ2<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>3TB VPS</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$5.99" value="14" selected="selected">1 Month @ $5.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 2 vCore E5-2670v1<br>
+Memory: 4GB ECC<br>
+Hard Drive: 3TB ZFS RAIDZ2<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>4TB VPS</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$7.99" value="16" selected="selected">1 Month @ $7.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 3 vCore E5-2670v1<br>
+Memory: 6GB ECC<br>
+Hard Drive: 4TB ZFS RAIDZ2<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>5TB VPS</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$9.99" value="18" selected="selected">1 Month @ $9.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 4 vCore E5-2670v1<br>
+Memory: 8GB ECC<br>
+Hard Drive: 5TB ZFS RAIDZ2<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>265K-8GB</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$9.99" value="20" selected="selected">1 Month @ $9.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 4 vCore Ultra 7 265K<br>
+Memory: 8GB DDR5<br>
+Hard Drive: 200GB NVME RAID10<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>265K-12GB</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$14.99" value="22" selected="selected">1 Month @ $14.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 6 vCore Ultra 7 265K<br>
+Memory: 12GB DDR5<br>
+Hard Drive: 300GB NVME RAID10<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                    <div class="col-md-3 package-boxes">
+                                                                                <div class="package card card-blesta">
+                                                                                    <div class="package-name card-header">
+                                                <h4>E5v2 VPS</h4>
+                                            </div>
+                                            <div class="price-box card-body p-2">
+                                                <div class="instructions">Choose your billing cycle. <i class="fas fa-share fa-rotate-90"></i></div>
+                                                <select name="pricing_id" class="form-control" disabled="disabled">
+<option data-period="1 Month @ " data-display-price="$9.99" value="26" selected="selected">1 Month @ $9.99</option>
+</select>
+                                            </div>
+                                                                                            <p>CPU: 1 vCore E5-2690v2<br>
+Memory: 2GB ECC<br>
+Hard Drive: 25GB SSD<br>
+Virtualization: KVM<br>
+Uplink: 1GBit/s Unmetered<br>
+Remote Management: Console<br>
+IP Address: 1 IPv4 &amp; 1 IPv6<br>
+Location: Houston, Texas</p>                                                                                        <div class="order sold-btn card-footer">
+                                                <div disabled="disabled" class="btn btn-danger btn-lg btn-block">Out of Stock</div>
+                                            </div>
+                                                                                    </div>
+                                    </div>
+                                                                <div class="col-md-12">
+                                    <div class="float-right">
+                                        <div class="btn-group" role="group">
+                                            <a href="/order/cart/index/order" class="btn btn-lg btn-secondary">
+                                                <i class="fas fa-shopping-cart"></i> Show Cart                                            </a>
+                                            <button type="submit" class="btn btn-lg btn-success" disabled="">
+                                                Continue <i class="fas fa-angle-double-right"></i>
+                                            </button>
+                                        </div>
+                                        <div class="clearfix"></div>
+                                        <small>Continue to configuration and checkout.</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                                    </div>
+
+    <script type="text/javascript">
+        var base_uri = '/';
+        var order_label = 'order';
+    </script>
+    <script type="text/javascript" src="/plugins/order/views/templates/wizard/javascript/order.js"></script>
+    <script type="text/javascript">
+        $(document).ready(function() {
+            // Initialize package selection
+            initPackages([]);
+
+                    });
+
+        // Process change currency request
+        $("#change_currency").change(function() {
+            $(this).closest("form").attr('action', window.location.href);
+            $(this).closest("form").submit();
+        });
+    </script>
+            </div>
+
+            
+            <div class="container-fluid">
+                <div class="row footer">
+                    <div class="col-md-12">
+                        <hr>
+                        <p class="text-center m-3">Powered by <a href="http://www.blesta.com/">Blesta</a>, © Phillips Data, Inc.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="global_modal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="global_modal_title"></h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">×</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <i class="fas fa-spinner fa-spin"></i>
+                    </div>
+                    <div class="modal-footer">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+                <script type="text/javascript">
+                window.controller = "main";
+                window.action = "packages";
+
+                window.public_uri = "\/";
+                window.base_uri = "\/";
+                window.client_uri = "\/client\/";
+                window.base_url = "https:\/\/lowendrack.com\/";
+            </script>
+        <script type="text/javascript">
+            maxmind_user_id = "471915";
+            (function() {
+                var loadDeviceJs = function() {
+                    var element = document.createElement('script');
+                    element.src = 'https://device.maxmind.com/js/device.js';
+                    document.body.appendChild(element);
+                };
+                if (window.addEventListener) {
+                    window.addEventListener('load', loadDeviceJs, false);
+                } else if (window.attachEvent) {
+                    window.attachEvent('onload', loadDeviceJs);
+                }
+            })();
+        </script>    <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a67937df0dc539e6',t:'MTc5Njg3MzkyMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a67937df0dc539e6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><iframe height="1" width="1" style="position: absolute; top: 0px; left: 0px; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; visibility: hidden;"></iframe><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon="{&quot;version&quot;:&quot;2024.11.0&quot;,&quot;token&quot;:&quot;f78153b3b2c9401c8fc157604f2de8ff&quot;,&quot;r&quot;:1,&quot;spa&quot;:2}" crossorigin="anonymous"></script>
+
+
+<script src="https://device.maxmind.com/js/device.js"></script></body></html>
