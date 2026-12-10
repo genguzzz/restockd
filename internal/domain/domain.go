@@ -253,14 +253,17 @@ type Account struct {
 	CheckedAt           time.Time     `json:"checked_at,omitempty"`
 	LastError           string        `json:"last_error,omitempty"`
 	Defaults            OrderDefaults `json:"defaults"`
+	// ActionRequired 站点要求账号先完成手动步骤（如短信验证手机号）才能下单：期间不用它自动锁单、移出号池；
+	// 校验 / 登录成功或修改账号后清除（巡检会每隔一段时间自动重试一次）。
+	ActionRequired string `json:"action_required,omitempty"`
 	// Priority 号池顺序：数字小的优先，相同按创建时间。
 	Priority  int       `json:"priority"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// PoolUsable 账号能否参与号池：密码被拒的不能；没有托管密码的需要会话未失效。
+// PoolUsable 账号能否参与号池：密码被拒或待手动处理的不能；没有托管密码的需要会话未失效。
 func (a Account) PoolUsable() bool {
-	if a.CredentialsRejected {
+	if a.CredentialsRejected || a.ActionRequired != "" {
 		return false
 	}
 	return a.Credentials.Usable() || a.Status != AccountExpired
@@ -281,26 +284,26 @@ type OrderDefaults struct {
 
 // Watch 关注规则：关注某站点某商品，可选择有货时自动锁单。
 type Watch struct {
-	ID            string            `json:"id"`
-	SiteID        string            `json:"site_id"`
-	ProductID     string            `json:"product_id"`
-	ProductName   string            `json:"product_name,omitempty"`
-	Cycle         BillingCycle      `json:"cycle"`
-	Options       map[string]string `json:"options,omitempty"`
-	OS            string            `json:"os,omitempty"`
-	Hostname      string            `json:"hostname,omitempty"`
-	Coupon        string            `json:"coupon,omitempty"`
-	Gateway       string            `json:"gateway,omitempty"`
-	Qty           int               `json:"qty"`
-	AccountID     string            `json:"account_id,omitempty"`
+	ID          string            `json:"id"`
+	SiteID      string            `json:"site_id"`
+	ProductID   string            `json:"product_id"`
+	ProductName string            `json:"product_name,omitempty"`
+	Cycle       BillingCycle      `json:"cycle"`
+	Options     map[string]string `json:"options,omitempty"`
+	OS          string            `json:"os,omitempty"`
+	Hostname    string            `json:"hostname,omitempty"`
+	Coupon      string            `json:"coupon,omitempty"`
+	Gateway     string            `json:"gateway,omitempty"`
+	Qty         int               `json:"qty"`
+	AccountID   string            `json:"account_id,omitempty"`
 	// AccountIDs 并行锁单号池（多选；每个账号独立并发抢单）。空时回落 AccountID；保存时 AccountID 同步为首账号以保持兼容。
 	AccountIDs []string `json:"account_ids,omitempty"`
 	// Egress 可选的下单出口代理池（从设置里的出口选择，如 ["p1","p2","p3"]）；多号并行时 1 对 1 分配、代理少于账号时均分；空则继承站点 / 全局出口。
-	Egress           []string `json:"egress,omitempty"`
-	AutoOrder        bool     `json:"auto_order"`
-	MaxPriceCents    int64    `json:"max_price_cents,omitempty"`
-	MaxOrders        int      `json:"max_orders"`
-	OrdersPlaced     int      `json:"orders_placed"`
+	Egress        []string `json:"egress,omitempty"`
+	AutoOrder     bool     `json:"auto_order"`
+	MaxPriceCents int64    `json:"max_price_cents,omitempty"`
+	MaxOrders     int      `json:"max_orders"`
+	OrdersPlaced  int      `json:"orders_placed"`
 	// OrderCooldownMin 成功自动锁单后多少分钟内不再自动锁这条关注；0 为不冷却（有货就继续锁）。
 	OrderCooldownMin int       `json:"order_cooldown_min,omitempty"`
 	Notify           bool      `json:"notify"`

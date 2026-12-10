@@ -745,6 +745,10 @@ func parseCompletion(done *page, baseURL string, quote domain.Quote, solvedBy st
 			if outOfStockPattern.MatchString(message) {
 				return result, provider.ErrOutOfStock
 			}
+			if phoneVerificationPattern.MatchString(message) {
+				// 优先于验证码判断：站点同时报验证码失败时，重解验证码也过不了手机验证。
+				return result, fmt.Errorf("%w: %w: %s", provider.ErrOrderRejected, provider.ErrAccountAction, message)
+			}
 			if captchaMessagePattern.MatchString(message) {
 				return result, &captchaRejection{base: provider.ErrOrderRejected, solvedBy: solvedBy, message: message}
 			}

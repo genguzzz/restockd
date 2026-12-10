@@ -62,7 +62,7 @@ func (e *Engine) watchAccounts(ctx context.Context, watch domain.Watch) ([]strin
 
 // accountFailure 错误出在账号本身（换个账号可能就成功），号池据此轮换。
 func accountFailure(err error) bool {
-	for _, target := range []error{errAutoLogin, provider.ErrLoginFailed, provider.ErrSessionExpired, ErrNoCredentials} {
+	for _, target := range []error{errAutoLogin, provider.ErrLoginFailed, provider.ErrSessionExpired, provider.ErrAccountAction, ErrNoCredentials} {
 		if errors.Is(err, target) {
 			return true
 		}
@@ -194,4 +194,23 @@ func (e *Engine) checkAccounts(ctx context.Context) {
 			e.log.Info("account check", "account", account.ID, "site", account.SiteID, "status", checked.Status, "err", checked.LastError)
 		}
 	}
+}
+
+// markActionRequired 下单被站点以「账号需手动处理」拒绝：记在账号上（停用它自动锁单、移出号池），只在新出现时通知。
+func (e *Engine) markActionRequired(ctx context.Context, accountID string, cause error) {
+	if accountID == "" || !errors.Is(cause, provider.ErrAccountAction) {
+		return
+	}
+	var fresh bool
+	account, err := e.updateAccount(ctx, accountID, func(stored *domain.Account) error {
+		fresh = stored.ActionRequired == ""
+		stored.ActionRequired = cause.Error()
+		return nil
+	})
+	if err != nil || !fresh {
+		return
+	}
+	title := "账号需要在站点上处理: " + account.Label
+	body := "站点 " + account.SiteID + " 拒绝了这个账号的订单：" + cause.Error() + "\n在站点上完成后，到账号页点「校验」恢复（巡检也会定期自动重试）；期间不再用它自动锁单。"
+	e.recordEvent(ctx, domain.Event{Type: domain.EventAccount, SiteID: account.SiteID, Title: title, Detail: cause.Error()}, &notify.Message{Title: title, Body: body})
 }

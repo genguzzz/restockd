@@ -6,7 +6,7 @@ export const POOL_LABEL = '号池'
 
 /** 与后端 PoolUsable 一致：密码被拒的不可用；没有托管密码的需要会话未失效 */
 export function poolUsable(account: Account): boolean {
-  if (account.credentials_rejected) return false
+  if (account.credentials_rejected || account.action_required) return false
   return Boolean(account.username && account.has_password) || account.status !== 'expired'
 }
 

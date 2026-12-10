@@ -180,6 +180,7 @@ func (e *Engine) login(ctx context.Context, c *call, manual bool) error {
 		stored.Status = domain.AccountActive
 		stored.LastError = ""
 		stored.CredentialsRejected = false
+		stored.ActionRequired = ""
 		stored.LoginAt = time.Now().UTC()
 		if info.Identity != "" {
 			stored.Identity = info.Identity
@@ -253,6 +254,7 @@ func (e *Engine) CheckAccount(ctx context.Context, accountID string) (domain.Acc
 		}
 		stored.Status = domain.AccountActive
 		stored.LastError = ""
+		stored.ActionRequired = ""
 		stored.Identity = info.Identity
 		stored.Balance = info.Balance
 		return nil

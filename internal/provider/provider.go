@@ -26,6 +26,10 @@ var ErrSessionExpired = errors.New("session expired")
 // ErrOrderRejected 站点明确拒绝了这笔订单（邀请制、配置校验不过、结算页报错等），重试也不会成功。
 var ErrOrderRejected = errors.New("order rejected by site")
 
+// ErrAccountAction 账号要先在站点上完成某个手动步骤才能下单（如短信验证手机号），换账号可能成功，重试本账号不会。
+// 包装时同时包装 ErrOrderRejected。
+var ErrAccountAction = errors.New("account needs action on the site")
+
 // ErrLoginFailed 站点明确拒绝了登录（账号或密码错误、账号被锁等），不应重试。
 var ErrLoginFailed = errors.New("login failed")
 

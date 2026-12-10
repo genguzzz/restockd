@@ -154,7 +154,11 @@ func (e *Engine) orderWatchPool(ctx context.Context, site domain.Site, watch dom
 }
 
 // orderWatchAccount 按关注规则为单个具体账号执行锁单；同一「关注+账号」不并发，routeIndex 决定其在出口池中的主代理。
+// 账号被标记为需在站点上手动处理（如验证手机号）时直接返回，不建订单、不去站点碰壁。
 func (e *Engine) orderWatchAccount(ctx context.Context, site domain.Site, watch domain.Watch, product domain.Product, accountID string, routeIndex int, dryRun, automatic, force bool) (domain.Order, error) {
+	if account, err := e.store.GetAccount(ctx, accountID); err == nil && account.ActionRequired != "" {
+		return domain.Order{}, fmt.Errorf("%w: %s: %s", provider.ErrAccountAction, account.Label, account.ActionRequired)
+	}
 	order := domain.Order{WatchID: watch.ID, AccountID: accountID, ProductID: product.ID, ProductName: cmp.Or(product.Name, watch.ProductName), Spec: watchSpec(watch, dryRun)}
 	return e.executeOrder(ctx, site, watchLockKey(watch.ID, accountID), order, nil, watch.Egress, routeIndex, automatic, !automatic && !force)
 }
@@ -219,6 +223,7 @@ func (e *Engine) placeOrder(ctx context.Context, site domain.Site, order *domain
 		if order.AccountID != "" && errors.Is(err, provider.ErrSessionExpired) {
 			e.markAccountStatus(ctx, order.AccountID, domain.AccountExpired, err.Error())
 		}
+		e.markActionRequired(ctx, order.AccountID, err)
 		order.AccountID, order.Spec = fallbacks[i], spec
 	}
 }
@@ -338,6 +343,7 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 		if errors.Is(err, provider.ErrSessionExpired) {
 			e.markAccountStatus(ctx, order.AccountID, domain.AccountExpired, err.Error())
 		}
+		e.markActionRequired(ctx, order.AccountID, err)
 	case order.Spec.DryRun:
 		order.Status = domain.OrderDryRun
 	default:

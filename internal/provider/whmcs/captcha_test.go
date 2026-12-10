@@ -79,3 +79,15 @@ func TestDetectFormCaptchaScopesSubmitAndPrefetchable(t *testing.T) {
 		t.Fatalf("widget invisible captcha must keep submit selector: %+v ok=%v", captcha, ok)
 	}
 }
+
+func TestPhoneVerificationMessage(t *testing.T) {
+	sixtynet := "Please correct the following errors before continuing: Please verify the same phone number shown on the checkout form before placing your order.Captcha verification failed. Contact support for more information."
+	if !phoneVerificationPattern.MatchString(sixtynet) {
+		t.Fatal("SixtyNet phone verification message not recognized")
+	}
+	for _, other := range []string{"Captcha verification failed.", "Please enter a valid phone number"} {
+		if phoneVerificationPattern.MatchString(other) {
+			t.Fatalf("false positive: %q", other)
+		}
+	}
+}

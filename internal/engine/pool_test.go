@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/provider"
 )
 
 func noticeTitles(capture *captureNotifier, contains string) []string {
@@ -123,5 +124,36 @@ func TestAccountCheckerFindsRejectedPassword(t *testing.T) {
 	engine.checkAccounts(ctx)
 	if logins, _ := authState.reset(); logins != 0 {
 		t.Fatalf("disabled checker must not log in, got %d", logins)
+	}
+}
+
+func TestAccountActionRequiredLeavesPoolUntilChecked(t *testing.T) {
+	ctx := context.Background()
+	engine, st, site, capture := newAuthEngine(t)
+	phone := poolAccount(t, engine, site, "needsphone", "right", 0)
+	good := poolAccount(t, engine, site, "good", "right", 1)
+	watch, _ := engine.SaveWatch(ctx, domain.Watch{SiteID: site.ID, ProductID: "1", AccountID: domain.PoolAccount, Enabled: true})
+	order, err := engine.OrderWatch(ctx, watch.ID, false, true)
+	if err != nil || order.AccountID != good.ID {
+		t.Fatalf("pool should move past the account that needs action: %v %+v", err, order)
+	}
+	stored, _ := st.GetAccount(ctx, phone.ID)
+	if stored.ActionRequired == "" || stored.PoolUsable() || stored.CredentialsRejected {
+		t.Fatalf("account must be flagged, out of the pool, password not rejected: %+v", stored)
+	}
+	waitFor(t, "action notice", func() bool { return len(noticeTitles(capture, "账号需要在站点上处理: needsphone")) == 1 })
+
+	// 固定账号的关注：被标记时直接不下单，不再去站点碰壁。
+	fixed, _ := engine.SaveWatch(ctx, domain.Watch{SiteID: site.ID, ProductID: "1", AccountID: phone.ID, Enabled: true})
+	authState.reset()
+	if _, err := engine.OrderWatch(ctx, fixed.ID, false, true); !errors.Is(err, provider.ErrAccountAction) {
+		t.Fatalf("want ErrAccountAction before ordering, got %v", err)
+	}
+	if _, orders := authState.reset(); orders != 0 {
+		t.Fatalf("flagged account must not reach the site, got %d orders", orders)
+	}
+	// 校验成功（用户在站点上处理完）后恢复。
+	if checked, err := engine.CheckAccount(ctx, phone.ID); err != nil || checked.ActionRequired != "" || !checked.PoolUsable() {
+		t.Fatalf("check should clear the flag: %v %+v", err, checked)
 	}
 }

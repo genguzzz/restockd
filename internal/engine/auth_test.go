@@ -52,6 +52,9 @@ func (f *authProvider) PlaceOrder(_ context.Context, env provider.Env, _ domain.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.orders++
+	if env.Account != nil && env.Account.Label == "needsphone" {
+		return domain.OrderResult{}, fmt.Errorf("%w: %w: Please verify the same phone number", provider.ErrOrderRejected, provider.ErrAccountAction)
+	}
 	if env.Session.Cookie("sid") != "fresh" {
 		return domain.OrderResult{}, provider.ErrSessionExpired
 	}

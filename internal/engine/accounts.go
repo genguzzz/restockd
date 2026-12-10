@@ -69,6 +69,7 @@ func (e *Engine) createAccount(ctx context.Context, input AccountInput) (domain.
 // applyAccountInput 调用方持有 docMu。
 func (e *Engine) applyAccountInput(account *domain.Account, input AccountInput) {
 	account.Label = input.Label
+	account.ActionRequired = "" // 用户改过账号，视为已处理
 	if input.Priority != nil {
 		account.Priority = *input.Priority
 	}

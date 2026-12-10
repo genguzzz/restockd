@@ -29,6 +29,10 @@ const (
 	captchaAttempts = 3
 )
 
+// phoneVerificationPattern 结算页要求先验证手机号（如 SixtyNet 的 PhoneVerification 插件：
+// 「Please verify the same phone number shown on the checkout form before placing your order.」），只能由用户收短信完成。
+var phoneVerificationPattern = regexp.MustCompile(`(?i)verify\b.{0,40}\bphone|phone\b.{0,40}\bverif|验证手机|驗證手機|手机号.{0,10}验证`)
+
 // captchaMessagePattern 登录或结算页的验证码报错（如 WHMCS「Complete the captcha and try again.」「驗證碼驗證失敗」）。
 var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|人机验证|人機驗證`)
 

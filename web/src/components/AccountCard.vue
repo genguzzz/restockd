@@ -62,6 +62,7 @@ const remove = async () => {
     <div class="head">
       <n-text strong class="wrap">{{ account.label || account.id }}</n-text>
       <n-tag :type="status.type" size="small" :bordered="false">{{ status.label }}</n-tag>
+      <n-tag v-if="account.action_required" type="warning" size="small" :bordered="false" :title="account.action_required">需在站点处理</n-tag>
       <n-tag v-if="poolRank === 1" type="success" size="small" :bordered="false">号池首选</n-tag>
       <n-tag v-else-if="poolRank" size="small" :bordered="false">号池 #{{ poolRank }}</n-tag>
       <n-tag v-else-if="poolRank === null" type="error" size="small" :bordered="false">已移出号池</n-tag>

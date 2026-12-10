@@ -252,6 +252,8 @@ export interface Account {
   credentials_rejected?: boolean
   /** 号池顺序：小的优先，相同按创建时间 */
   priority?: number
+  /** 站点要求账号先手动处理（如验证手机号）：暂停用它自动锁单，校验 / 登录成功后清除 */
+  action_required?: string
 }
 
 export interface AccountInput {
