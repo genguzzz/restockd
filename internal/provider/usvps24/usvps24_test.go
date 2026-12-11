@@ -2,11 +2,17 @@ package usvps24
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/provider"
 )
 
 func loadProps(t *testing.T, path string) (*pageData, *checkoutProps) {
@@ -158,5 +164,51 @@ func TestStockCatalogMapping(t *testing.T) {
 		if got := planStock(stockPlan{Status: status, Stock: 3}).Status; got != want {
 			t.Fatalf("%s: want %s, got %s", status, want, got)
 		}
+	}
+}
+
+func TestChooseGatewayPrefersBalance(t *testing.T) {
+	props := &checkoutProps{Gateways: []string{"stripe", "qianjimiao"}, BalanceCents: 5000}
+	cny := func(cents int64) domain.Quote {
+		return domain.Quote{Total: domain.Money{Cents: cents, Currency: "CNY"}}
+	}
+	for name, c := range map[string]struct {
+		requested string
+		balance   int64
+		quote     domain.Quote
+		want      string
+	}{
+		"balance covers the order":              {"qianjimiao", 5000, cny(4990), "balance"},
+		"exactly enough":                        {"", 5000, cny(5000), "balance"},
+		"not enough, requested gateway":         {"qianjimiao", 5000, cny(5001), "qianjimiao"},
+		"not enough, site default":              {"", 0, cny(1000), "stripe"},
+		"balance requested but too low":         {"balance", 100, cny(1000), "stripe"},
+		"other currency never uses CNY balance": {"", 5000, domain.Quote{Total: domain.Money{Cents: 100, Currency: "USD"}}, "stripe"},
+		"unknown total keeps the choice":        {"qianjimiao", 5000, domain.Quote{}, "qianjimiao"},
+	} {
+		props.BalanceCents = c.balance
+		if got := chooseGateway(c.requested, props, c.quote); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestBalanceOutcome(t *testing.T) {
+	base := "https://usvps24.com"
+	redirect := func(location string) *fetch.Response {
+		return &fetch.Response{StatusCode: 409, URL: base + "/cart/checkout", Header: http.Header{"X-Inertia-Location": {location}}}
+	}
+	if result, err := balanceOutcome(redirect("/services/77"), base, domain.OrderResult{}, fmt.Errorf("%w: x", errUnrecognizedResult)); err != nil || !strings.Contains(result.Message, "paid from balance") || result.PayURL != base+"/services/77" {
+		t.Fatalf("landing on a service page after paying from balance is a success: %+v %v", result, err)
+	}
+	if _, err := balanceOutcome(redirect("/login"), base, domain.OrderResult{}, fmt.Errorf("%w: x", errUnrecognizedResult)); err == nil {
+		t.Fatal("bounced to login must stay a failure")
+	}
+	rejected := fmt.Errorf("%w: checkout rejected: 余额不足", provider.ErrOrderRejected)
+	if _, err := balanceOutcome(redirect("/services/77"), base, domain.OrderResult{}, rejected); !errors.Is(err, provider.ErrOrderRejected) {
+		t.Fatal("explicit rejection must stay a failure")
+	}
+	if result, err := balanceOutcome(redirect("/invoices/9"), base, domain.OrderResult{InvoiceID: "9"}, nil); err != nil || result.Message != "order placed, paid from balance" {
+		t.Fatalf("invoice landing: %+v %v", result, err)
 	}
 }

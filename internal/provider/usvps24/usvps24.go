@@ -754,10 +754,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
 	}
 	spec.Coupon = effectiveCoupon
-	gateway := spec.Gateway
-	if gateway == "" && len(props.Gateways) > 0 {
-		gateway = props.Gateways[0]
-	}
+	gateway := chooseGateway(spec.Gateway, props, quote)
 	timings.Lap("prepare")
 	if spec.DryRun {
 		imageNote := ""
@@ -812,6 +809,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		}
 		timings.Lap("submit")
 		result, err = parseCheckoutResult(resp, p.baseURL, quote)
+		if gateway == gatewayBalance {
+			result, err = balanceOutcome(resp, p.baseURL, result, err)
+		}
 		logOf(env).Info("usvps24 checkout",
 			"product", spec.ProductID,
 			"cycle", spec.Cycle,
@@ -950,7 +950,7 @@ func parseCheckoutResult(resp *fetch.Response, baseURL string, quote domain.Quot
 		case resp.StatusCode == http.StatusConflict:
 			return result, fmt.Errorf("checkout: inertia version mismatch (http 409, location %s)", location)
 		default:
-			return result, fmt.Errorf("checkout: unexpected redirect to %s", location)
+			return result, fmt.Errorf("%w: checkout redirected to %s", errUnrecognizedResult, location)
 		}
 	}
 	if resp.StatusCode >= http.StatusBadRequest {
@@ -983,7 +983,7 @@ func parseCheckoutResult(resp *fetch.Response, baseURL string, quote domain.Quot
 			return result, nil
 		}
 	}
-	return result, fmt.Errorf("unrecognized checkout result: component=%s url=%s", data.Component, data.URL)
+	return result, fmt.Errorf("%w: component=%s url=%s", errUnrecognizedResult, data.Component, data.URL)
 }
 
 // snippet 响应正文开头（去掉多余空白），用于在错误与日志里定位站点返回了什么。
@@ -996,4 +996,52 @@ func snippet(body []byte) string {
 		text = text[:300] + "…"
 	}
 	return text
+}
+
+// gatewayBalance 用账户余额支付：站点结算页在余额不少于应付总额时才提供这个选项，提交后直接从余额扣款。
+const gatewayBalance = "balance"
+
+// chooseGateway 余额够付这一单（同币种）就用余额，否则用指定的支付方式，未指定时用站点列表里的第一个。
+func chooseGateway(requested string, props *checkoutProps, quote domain.Quote) string {
+	if total := quote.Total; total.Cents > 0 && (total.Currency == "" || strings.EqualFold(total.Currency, "CNY")) && props.BalanceCents >= total.Cents {
+		return gatewayBalance
+	}
+	if requested != "" && requested != gatewayBalance {
+		return requested
+	}
+	if len(props.Gateways) > 0 {
+		return props.Gateways[0]
+	}
+	return requested
+}
+
+// errUnrecognizedResult 提交后既没有报错也没落到账单页。
+var errUnrecognizedResult = errors.New("unrecognized checkout result")
+
+// balanceOutcome 余额支付后站点可能直接落到已支付的订单 / 服务页而不是账单页：只要没报错、也没被打回
+// 购物车 / 结算 / 登录页，就算下单成功（钱已扣，不能当失败重试，否则会重复下单）。
+func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderResult, err error) (domain.OrderResult, error) {
+	if err == nil {
+		result.Message = "order placed, paid from balance"
+		return result, nil
+	}
+	if !errors.Is(err, errUnrecognizedResult) {
+		return result, err
+	}
+	landed := resp.Header.Get("X-Inertia-Location")
+	if landed == "" {
+		landed = resp.URL
+	}
+	base, _ := url.Parse(baseURL)
+	target, parseErr := url.Parse(landed)
+	if parseErr != nil || base == nil {
+		return result, err
+	}
+	target = base.ResolveReference(target)
+	path := strings.TrimRight(target.Path, "/")
+	if target.Host != base.Host || path == "" || path == "/cart" || path == "/login" || strings.HasPrefix(path, "/orders/create") || strings.HasPrefix(path, "/checkout") {
+		return result, err
+	}
+	result.PayURL, result.Message = target.String(), "order placed, paid from balance (landed on "+path+")"
+	return result, nil
 }
