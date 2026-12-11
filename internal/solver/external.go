@@ -52,6 +52,9 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	if challenge.Invisible {
 		payload["invisible"] = true
 	}
+	if challenge.CData != "" {
+		payload["cdata"] = challenge.CData
+	}
 	if challenge.Click != "" {
 		payload["click"] = challenge.Click
 		if challenge.SessionCookies != "" {

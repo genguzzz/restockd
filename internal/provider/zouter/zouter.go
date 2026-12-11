@@ -1,4 +1,4 @@
-// Package zouter 适配 Zouter（console.zouter.io）：自研控制台的云服务器商品接口，只做目录监控。
+// Package zouter 适配 Zouter（console.zouter.io）：自研控制台的云服务器商品接口，监控目录、自动登录与锁单（见 auth.go、order.go）。
 //
 //   - 目录：GET /api/console/v1/idc_product_management/cloud_server_products?country=XX&type_id=N&billing_method=M，
 //     匿名可访问。每次响应带该国家可选的 types / billing_methods 与全部 countries：
@@ -26,6 +26,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -48,7 +49,8 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "Zouter",
 		Description:     "console.zouter.io（自研控制台 JSON 接口，Cloudflare 保护）：按国家 × 机型抓取云服务器的有货标记与人民币月付起步价",
-		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true},
+		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
 		MinInterval:     60 * time.Second,
 		DefaultInterval: 2 * time.Minute,
 		DefaultFetch:    domain.FetchFlareSolverr,
@@ -66,7 +68,12 @@ type Provider struct {
 	types     map[string]bool
 }
 
-var _ provider.ProductRefresher = (*Provider)(nil)
+var (
+	_ provider.ProductRefresher = (*Provider)(nil)
+	_ provider.Orderer          = (*Provider)(nil)
+	_ provider.SessionChecker   = (*Provider)(nil)
+	_ provider.Authenticator    = (*Provider)(nil)
+)
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {

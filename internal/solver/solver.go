@@ -35,6 +35,8 @@ type Challenge struct {
 	SiteKey string `json:"site_key,omitempty"`
 	PageURL string `json:"page_url"`
 	Action  string `json:"action,omitempty"`
+	// CData Turnstile 的 cData 参数（站点把一次性校验数据绑进 token，如 panstar 等级库存下单）。
+	CData string `json:"cdata,omitempty"`
 	// Invisible 隐形 reCAPTCHA v2（无勾选框，提交时 grecaptcha.execute）：打码服务需按 invisible 求解，否则 token 会被站点拒绝。
 	Invisible bool `json:"invisible,omitempty"`
 	// Click 页面自己提交按钮的 CSS 选择器：求解服务打开真实页面、点这个按钮，触发页面控件生成 token 后返回。

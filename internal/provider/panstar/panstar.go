@@ -1,4 +1,4 @@
-// Package panstar 适配派大星云 PanstarCloud（panstar.ai）：自研 Next.js 前端 + JSON 接口，只做目录监控。
+// Package panstar 适配派大星云 PanstarCloud（panstar.ai）：自研 Next.js 前端 + JSON 接口，监控目录、自动登录与锁单（见 auth.go、order.go）。
 //
 //   - 目录：GET /api/ecs/catalog/regions → /catalog/products-by-region?regionId=N → /catalog/plans?productId=N，
 //     公开接口、无需登录；可用 regions 配置只看部分地区以减少请求量（全站一次约 50 个请求）。
@@ -26,12 +26,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -55,7 +57,8 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "PanstarCloud 派大星",
 		Description:     "panstar.ai（自研 JSON 接口，响应 AES-GCM 加密）：按地区 → 商品 → 套餐抓取经典云服务器的库存与月 / 季 / 半年 / 年付价格",
-		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true},
+		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     2 * time.Minute,
 		DefaultInterval: 3 * time.Minute,
 		DefaultFetch:    domain.FetchDirect,
@@ -71,9 +74,18 @@ type Provider struct {
 	baseURL string
 	regions map[string]bool
 	aead    cipher.AEAD
+
+	// plans 目录里见过的套餐（planId → 所属商品与可购周期），下单时据此取镜像列表与默认周期。
+	mu    sync.Mutex
+	plans map[int]planRef
 }
 
-var _ provider.ProductRefresher = (*Provider)(nil)
+var (
+	_ provider.ProductRefresher = (*Provider)(nil)
+	_ provider.Orderer          = (*Provider)(nil)
+	_ provider.SessionChecker   = (*Provider)(nil)
+	_ provider.Authenticator    = (*Provider)(nil)
+)
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {
@@ -93,7 +105,7 @@ func New(site domain.Site) (provider.Provider, error) {
 	for _, region := range provider.SplitList(site.Config[configRegions]) {
 		regions[strings.ToLower(region)] = true
 	}
-	return &Provider{baseURL: strings.TrimRight(cmp.Or(site.BaseURL, defaultBaseURL), "/"), regions: regions, aead: aead}, nil
+	return &Provider{baseURL: strings.TrimRight(cmp.Or(site.BaseURL, defaultBaseURL), "/"), regions: regions, aead: aead, plans: map[int]planRef{}}, nil
 }
 
 // Meta 实现 provider.Provider。
@@ -262,6 +274,7 @@ func (p *Provider) fetchPlans(ctx context.Context, env provider.Env, region rawR
 		if !active(plan.Status) || plan.Archived != 0 {
 			continue
 		}
+		p.rememberPlan(product.ID, plan)
 		items = append(items, p.product(region, product, plan, now))
 	}
 	return items, nil
@@ -345,16 +358,9 @@ func prices(plan rawPlan) []domain.Price {
 	if monthly <= 0 {
 		return nil
 	}
-	base := plan.Cycle
-	if _, ok := monthCycles[base]; !ok {
-		base = 1
-	}
-	cycles := []int{1, 3, 6, 12}
+	base := baseMonths(plan)
 	serviceMonths, billableMonths, yearlyDiscount := 12, 10, true
 	if policy := plan.BillingCyclePolicy; policy != nil {
-		if len(policy.SupportedPurchaseCycles) > 0 {
-			cycles = policy.SupportedPurchaseCycles
-		}
 		if policy.YearlyServiceMonths > 0 {
 			serviceMonths = policy.YearlyServiceMonths
 		}
@@ -365,14 +371,9 @@ func prices(plan rawPlan) []domain.Price {
 			yearlyDiscount = *policy.YearlyDiscountEnabled
 		}
 	}
-	cycles = slices.Clone(cycles)
-	slices.Sort(cycles)
 	var out []domain.Price
-	for _, months := range slices.Compact(cycles) {
-		cycle, ok := monthCycles[months]
-		if !ok || months < base || months%base != 0 {
-			continue
-		}
+	for _, months := range purchasableMonths(plan) {
+		cycle := monthCycles[months]
 		var total float64
 		switch {
 		case months == 12 && annualOnly:
@@ -383,6 +384,31 @@ func prices(plan rawPlan) []domain.Price {
 			total = monthly * float64(months)
 		}
 		out = append(out, domain.Price{Cycle: cycle, Amount: domain.Money{Cents: int64(math.Round(total)), Currency: currency}, RefID: strconv.Itoa(months)})
+	}
+	return out
+}
+
+// baseMonths 套餐起购周期（月）：plan.cycle 不是 1/3/6/12 时按月付。
+func baseMonths(plan rawPlan) int {
+	if _, ok := monthCycles[plan.Cycle]; ok {
+		return plan.Cycle
+	}
+	return 1
+}
+
+// purchasableMonths 可购周期（月，升序）：supportedPurchaseCycles 中不短于起购周期且能整除的值。
+func purchasableMonths(plan rawPlan) []int {
+	cycles := []int{1, 3, 6, 12}
+	if policy := plan.BillingCyclePolicy; policy != nil && len(policy.SupportedPurchaseCycles) > 0 {
+		cycles = slices.Clone(policy.SupportedPurchaseCycles)
+	}
+	slices.Sort(cycles)
+	base := baseMonths(plan)
+	var out []int
+	for _, months := range slices.Compact(cycles) {
+		if _, ok := monthCycles[months]; ok && months >= base && months%base == 0 {
+			out = append(out, months)
+		}
 	}
 	return out
 }
@@ -458,32 +484,97 @@ func stock(plan rawPlan, now time.Time) domain.Stock {
 // ---- transport ----
 
 type envelope struct {
-	Code *int            `json:"code"`
-	Msg  string          `json:"msg"`
-	Data json.RawMessage `json:"data"`
+	Code       *int            `json:"code"`
+	Msg        string          `json:"msg"`
+	MessageKey string          `json:"messageKey"`
+	Data       json.RawMessage `json:"data"`
 }
 
-// get 请求 /api/ecs 下的接口，按需解密并解出 data。
+// codeTokenExpired 登录过期或未登录（messageKey Token_Expired）。
+const codeTokenExpired = 10
+
+// get 请求 /api/ecs 下的公开接口，按需解密并解出 data。
 func (p *Provider) get(ctx context.Context, env provider.Env, path string, out any) error {
+	return p.call(ctx, env, http.MethodGet, path, nil, out, false, nil)
+}
+
+// apiError 接口返回的业务错误（code 非 0）。
+type apiError struct {
+	httpStatus int
+	code       int
+	key        string
+	msg        string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("http %d code %d %s: %s", e.httpStatus, e.code, e.key, e.msg)
+}
+
+// call 请求 /api/ecs 接口：body 非 nil 时按 JSON 发送；auth 为真时带会话里的 Bearer token。
+// 站点对写接口校验「可信浏览器请求」（缺 Sec-Fetch-* 等头返回 code 741），这里按浏览器 fetch 的样子补齐。
+func (p *Provider) call(ctx context.Context, env provider.Env, method, path string, body, out any, auth bool, extra http.Header) error {
 	pageURL := p.baseURL + "/api/ecs" + path
-	header := http.Header{"Accept": {"application/json, text/plain, */*"}, "Referer": {p.baseURL + "/servers"}}
-	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL, Header: header})
+	header := http.Header{
+		"Accept":           {"application/json, text/plain, */*"},
+		"Referer":          {p.baseURL + "/servers"},
+		"X-Requested-With": {"XMLHttpRequest"},
+		"X-Locale":         {"zh"},
+		"Sec-Fetch-Site":   {"same-origin"},
+		"Sec-Fetch-Mode":   {"cors"},
+		"Sec-Fetch-Dest":   {"empty"},
+	}
+	if method != http.MethodGet {
+		header.Set("Origin", p.baseURL)
+	}
+	for key, values := range extra {
+		header[key] = values
+	}
+	if auth {
+		token := sessionToken(env.Session)
+		if token == "" {
+			return provider.ErrSessionExpired
+		}
+		header.Set("Authorization", "Bearer "+token)
+	}
+	req := &fetch.Request{Method: method, URL: pageURL, Header: header}
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		req.JSON = encoded
+	}
+	resp, err := env.Client.Do(ctx, env.Session, req)
 	if err != nil {
 		return err
+	}
+	plain, err := p.decrypt(resp)
+	if err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+		}
+		return fmt.Errorf("panstar %s: %w", path, err)
+	}
+	var env2 envelope
+	if err := json.Unmarshal(plain, &env2); err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+		}
+		return fmt.Errorf("panstar %s: decode: %w (body %q)", path, err, snippet(plain))
+	}
+	if resp.StatusCode == http.StatusUnauthorized || (env2.Code != nil && *env2.Code == codeTokenExpired) {
+		if auth {
+			return provider.ErrSessionExpired
+		}
+	}
+	if env2.Code != nil && *env2.Code != 0 {
+		return &apiError{httpStatus: resp.StatusCode, code: *env2.Code, key: env2.MessageKey, msg: env2.Msg}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
 	}
-	body, err := p.decrypt(resp)
-	if err != nil {
-		return fmt.Errorf("panstar %s: %w", path, err)
-	}
-	var env2 envelope
-	if err := json.Unmarshal(body, &env2); err != nil {
-		return fmt.Errorf("panstar %s: decode: %w (body %q)", path, err, snippet(body))
-	}
-	if env2.Code != nil && *env2.Code != 0 {
-		return fmt.Errorf("panstar %s: code %d: %s", path, *env2.Code, env2.Msg)
+	if out == nil || len(env2.Data) == 0 || string(env2.Data) == "null" {
+		return nil
 	}
 	if err := json.Unmarshal(env2.Data, out); err != nil {
 		return fmt.Errorf("panstar %s: decode data: %w", path, err)

@@ -16,7 +16,7 @@ import (
 )
 
 func TestEncryptPassword(t *testing.T) {
-	enc, err := encryptPassword("test123456")
+	enc, err := EncryptPassword("test123456")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestCatalogLoginQuoteAndOrder(t *testing.T) {
 	stockQty := 0
 	var lastSettle map[string]any
 
-	expectedPass, err := encryptPassword("Secret!99")
+	expectedPass, err := EncryptPassword("Secret!99")
 	if err != nil {
 		t.Fatal(err)
 	}

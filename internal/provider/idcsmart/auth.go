@@ -44,8 +44,8 @@ func saveSessionJWT(session *fetch.Session, jwt string) {
 	session.SetCookies([]*http.Cookie{{Name: jwtCookieName, Value: jwt, Path: "/"}})
 }
 
-// encryptPassword 智简魔方 v10 前端 AES-128-CBC + PKCS7 加密。
-func encryptPassword(plain string) (string, error) {
+// EncryptPassword 智简魔方 v10 前端 AES-128-CBC + PKCS7 加密（login.js encrypt()），自研前端的 v10 站点（如 zouter）同样使用。
+func EncryptPassword(plain string) (string, error) {
 	block, err := aes.NewCipher([]byte(aesKey))
 	if err != nil {
 		return "", err
@@ -90,7 +90,7 @@ var (
 
 // Login 实现 provider.Authenticator：POST /console/v1/login，需要图形验证码时交 env.Solve(KindImage)。
 func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
-	encPass, err := encryptPassword(creds.Password)
+	encPass, err := EncryptPassword(creds.Password)
 	if err != nil {
 		return provider.SessionInfo{}, fmt.Errorf("encrypt password: %w", err)
 	}
