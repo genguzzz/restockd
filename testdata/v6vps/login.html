@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>登录 - v6vps</title>
+<link rel="stylesheet" href="/static/my.css?v=20261201">
+</head><body>
+<header class="top"><div class="top-in">
+  <a class="brand" href="/my"><b>v6</b>vps<small>客户中心</small></a>
+  
+  <nav class="topnav"><a href="/store" class="">购买</a><a href="/group" class="">拼团</a><a href="/announcements" class="">公告</a></nav>
+  <div class="top-r"><a href="/store" class="m-only">购买</a><span class="m-only"> · </span><a href="/group" class="m-only">拼团</a><span class="m-only"> · </span><a href="/login">登录</a> · <a href="/register">注册</a> · <span class="lang-sw"><a href="/lang?l=en&amp;next=%2flogin">EN</a></span></div>
+  
+</div></header>
+
+
+<main class="wrap">
+<div class="login">
+  <h1>登录 v6vps</h1>
+  
+  
+  <form method="post" action="/login" class="card" autocomplete="on">
+    <input type="hidden" name="csrf" value="bFR7VdZMenhP4uk_ZraQ29P2MbzHo3-mvd41y_OqpmE">
+    <div class="field"><label for="em">邮箱</label><input id="em" class="inp" type="email" name="email" value="" required maxlength="254" autocomplete="username" placeholder="you@example.com"></div>
+    <div class="field"><label for="pw">密码</label><input id="pw" class="inp" type="password" name="password" required maxlength="200" autocomplete="current-password"></div>
+    <label class="check mb14"><input type="checkbox" name="remember" value="1"> 30 天内记住我（公共电脑请勿勾选）</label>
+    <div class="cf-turnstile mb14" data-sitekey="0x4AAAAAAGLNGO7jyeTQWIr-"></div>
+    <button class="btn pri block">登录</button>
+    <p class="tip"><a href="/forgot">忘记密码？</a> · 还没有账户？<a href="/register">注册</a></p>
+  </form>
+</div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</main>
+
+<script src="/static/my.js?v=20261211" defer></script>
+</body></html>

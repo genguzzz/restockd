@@ -1,0 +1,1 @@
+{"code":200,"msg":"OK","data":{"active_count":0,"balance":{"raw":0,"yuan":"0.00"},"checkout_min":{"raw":30000,"yuan":"3.00"},"hourly_burn":{"raw":0,"yuan":"0.00"},"hours_left":-1,"topup_enabled":true,"topup_max":{"raw":100000000,"yuan":"10000.00"},"topup_methods":[{"id":"aggpay","label":""},{"id":"epay","label":"USDT"}],"topup_min":{"raw":100000,"yuan":"10.00"}}}

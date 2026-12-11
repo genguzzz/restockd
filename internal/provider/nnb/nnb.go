@@ -1,4 +1,4 @@
-// Package nnb 适配 NoBrand / NewNB Cloud（nnb.ltd）：自研 Nuxt 前端 + 公开 REST 接口，只做目录监控。
+// Package nnb 适配 NoBrand / NewNB Cloud（nnb.ltd）：自研 Nuxt 前端 + REST 接口；目录监控、登录（auth.go）与锁单（order.go）。
 //
 //   - 目录：GET https://api.nnb.ltd/api/v1/nodes，不需要登录。每个节点（node）是一个自选配置的机型：
 //     CPU / 内存 / 硬盘在 limits 范围内自选，月价 = base + 超出最低配置的部分 × 单价（与站点前端算法一致），
@@ -6,7 +6,7 @@
 //   - 金额单位：raw 为 1/10000 元（CNY）。
 //   - 长周期：discounts 给出 3/6/12 个月的折扣百分比，价格 = floor(月价 × 月数 × (100 - 折扣) / 100)。
 //   - 库存：status=active 且 orderable、provisionable、monthly_available 都为真才可下单。
-//   - 下单页：https://nnb.ltd/dashboard/create?node=<id>（需登录，这里只给链接）。
+//   - 下单页：https://nnb.ltd/dashboard/create?node=<id>（需登录）。
 package nnb
 
 import (
@@ -25,6 +25,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -47,7 +48,8 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "NoBrand (NewNB)",
 		Description:     "nnb.ltd（自研面板）：公开 /api/v1/nodes 监控各节点可售状态与最低配置起价（CNY）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, Login: true, SessionCheck: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
@@ -87,14 +89,24 @@ type limit struct {
 }
 
 type nic struct {
-	ID           int    `json:"id"`
-	Label        string `json:"label"`
-	Hint         string `json:"hint"`
-	MonthlyPrice money  `json:"monthly_price"`
-	CMCCNAT      bool   `json:"cmcc_nat"`
-	Traffic      *struct {
-		MinGB int `json:"min_gb"`
-	} `json:"traffic"`
+	ID           int      `json:"id"`
+	Label        string   `json:"label"`
+	Hint         string   `json:"hint"`
+	MonthlyPrice money    `json:"monthly_price"`
+	CMCCNAT      bool     `json:"cmcc_nat"`
+	Traffic      *traffic `json:"traffic"`
+}
+
+// traffic 主网卡月流量：min_gb 起步（含在价内），每多 step_gb 加 price，tiers 按用量给折扣。
+type traffic struct {
+	MinGB  int   `json:"min_gb"`
+	MaxGB  int   `json:"max_gb"`
+	StepGB int   `json:"step_gb"`
+	Price  money `json:"price"`
+	Tiers  []struct {
+		UpToGB   int     `json:"up_to_gb"`
+		Discount float64 `json:"discount"`
+	} `json:"tiers"`
 }
 
 type node struct {
@@ -118,6 +130,9 @@ type node struct {
 	} `json:"limits"`
 	MonthlyPrices struct {
 		Base      money `json:"base"`
+		CPU       money `json:"cpu"`
+		MemoryGB  money `json:"memory_gb"`
+		DiskGB    money `json:"disk_gb"`
 		Bandwidth money `json:"bandwidth"`
 	} `json:"monthly_prices"`
 	// Discounts 长周期折扣百分比，键为月数（"3"、"6"、"12"）。

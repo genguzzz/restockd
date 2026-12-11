@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>账户 · hkcloudx 客户中心</title>
+  <link rel="stylesheet" href="/static/app.css?v=20">
+  <link rel="stylesheet" href="/static/ai.css?v=1">
+</head>
+<body class="has-side">
+  <header class="topbar">
+    <a class="brand" href="/">hkcloudx<span>客户中心</span></a>
+    
+    <nav class="nav">
+      <a class="nav__link" href="/services">服务</a>
+      <a class="nav__link" href="/order">购买</a>
+      <a class="nav__link" href="/invoices">账单</a>
+      <a class="nav__link" href="/tickets">工单</a>
+      <a class="nav__link" href="/attack">攻击查询</a>
+      <a class="nav__link is-active" href="/account">账户</a>
+      <a class="nav__link" href="/announcements">公告</a>
+      <span class="nav__user" title="user&#43;hk01@example.com">user&#43;<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="422a29727302273a232f322e276c212d2f">[email&#160;protected]</a></span>
+      <form method="post" action="/logout" class="nav__logout">
+        <input type="hidden" name="csrf" value="testcsrftoken0123456789abcdef">
+        <button class="btn btn--ghost btn--sm" type="submit">退出</button>
+      </form>
+    </nav>
+    
+  </header>
+
+  <main class="container">
+    <div class="alert alert--warn notice" role="status"><strong>【重要】MiniV6 用户请于 12 月 12 日前申请免费迁移到 v6vps</strong> · <a href="/announcements#a3">查看详情</a></div>
+    
+    
+    
+    
+
+
+<section class="page-head"><h1 class="page-head__title">账户</h1>
+  <p class="page-head__sub">user&#43;<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="422a29727302273a232f322e276c212d2f">[email&#160;protected]</a></p></section>
+
+<section class="card card--narrow">
+  <h2 class="card__h">子账号</h2>
+  <p class="small">给员工开独立的登录账号，按需勾选能做的操作（开关机、控制台、重置密码、重装、快照 / 防火墙、工单、账单），并指定能管理哪几台服务。取消服务、退款、转移、充值和余额付款始终只有主账号能做。</p>
+  <a class="btn btn--ghost" href="/account/subusers">管理子账号</a>
+</section>
+
+
+<section class="card card--narrow">
+  <h2 class="card__h">账户余额 <span class="badge">$0.00</span></h2>
+  <p class="small muted">余额可在账单页选择「账户余额」整单支付；不能提现、不能转给他人。续费默认不会自动从余额扣款；如需自动续费，可在每台服务的详情页单独开启「余额自动续费」。</p>
+  <form method="post" action="/account/topup" class="form">
+    <input type="hidden" name="csrf" value="testcsrftoken0123456789abcdef">
+    <label class="field"><span class="field__label">充值金额（美元，单次 $1–$10,000，余额上限 $10,000）</span>
+      <input class="field__input mono" name="amount" inputmode="decimal" maxlength="10" placeholder="例如 100" required autocomplete="off"></label>
+    <p class="small muted">提交后生成充值账单，用 USDT 或支付宝付款，到账后按面额充入余额。充值款只能用于支付账单，<strong>不能提现、不能退款</strong>。</p>
+    <button class="btn btn--primary" type="submit">充值</button>
+  </form>
+  
+</section>
+
+
+<section class="card card--narrow">
+  <h2 class="card__h">两步验证（MFA）
+    <span class="badge badge--warn">未开启</span></h2>
+
+  
+
+  
+  <p class="small">开启后，即使密码泄露，没有您的手机也无法登录。强烈建议开启。</p>
+  <form method="post" action="/account/mfa/setup" class="inline">
+    <input type="hidden" name="csrf" value="testcsrftoken0123456789abcdef">
+    <button class="btn btn--primary" type="submit">开启两步验证</button>
+  </form>
+  
+</section>
+
+<section class="card card--narrow">
+  <h2 class="card__h">登录邮箱</h2>
+  <p class="small">当前：<strong>user&#43;<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="422a29727302273a232f322e276c212d2f">[email&#160;protected]</a></strong>。登录邮箱不支持修改。</p>
+</section>
+
+<section class="card card--narrow">
+  <h2 class="card__h">修改登录密码</h2>
+  <form method="post" action="/account/password" class="form">
+    <input type="hidden" name="csrf" value="testcsrftoken0123456789abcdef">
+    <label class="field"><span class="field__label">当前密码</span>
+      <input class="field__input" type="password" name="current" autocomplete="current-password" required></label>
+    <label class="field"><span class="field__label">新密码（至少 10 位，含字母和数字）</span>
+      <input class="field__input" type="password" name="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+    <label class="field"><span class="field__label">确认新密码</span>
+      <input class="field__input" type="password" name="password2" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+    <button class="btn btn--primary" type="submit">修改密码</button>
+  </form>
+  <p class="muted small">修改后其他设备上的登录会全部失效。</p>
+</section>
+
+
+  </main>
+
+  <footer class="footer">&copy; <span data-year>2026</span> hkcloudx · <a href="/terms">服务条款</a> · <a href="/terms?doc=privacy">隐私政策</a></footer>
+  
+  <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script src="/static/app.js?v=4" defer></script>
+  <script src="/static/ai.js?v=3" data-endpoint="https://ai.hkcloudx.com/chat.php" defer></script>
+</body>
+</html>

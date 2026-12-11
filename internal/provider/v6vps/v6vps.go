@@ -1,4 +1,4 @@
-// Package v6vps 适配 V6VPS（my.v6vps.com）：自研客户中心，香港 IPv6 VPS，只做目录监控。
+// Package v6vps 适配 V6VPS（my.v6vps.com）：自研客户中心，香港 IPv6 VPS；目录监控 + 账号密码登录（Turnstile）+ 锁单（见 login.go / order.go）。
 //
 //   - 目录：GET /store 一页列出全部套餐（div.card.prod），不需要登录。
 //   - 库存：span.pill.warn「仅剩 N 台」为有货且给出数量；span.pill.bad「缺货」或购买按钮 disabled 为无货；
@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -23,6 +24,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -39,7 +41,8 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "V6VPS",
 		Description:     "my.v6vps.com（自研客户中心）：公开 /store 页监控香港 IPv6 / 独立 IPv4 VPS 库存与月付价（USD）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, Login: true, SessionCheck: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
@@ -49,11 +52,15 @@ func meta() provider.Meta {
 // Provider V6VPS 实现。
 type Provider struct {
 	baseURL string
+
+	mu sync.Mutex
+	// pids 商品 ID（套餐名）-> 下单页 pid，目录解析时记下，锁单直接用。
+	pids map[string]string
 }
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {
-	return &Provider{baseURL: cmp.Or(strings.TrimRight(site.BaseURL, "/"), defaultBaseURL)}, nil
+	return &Provider{baseURL: cmp.Or(strings.TrimRight(site.BaseURL, "/"), defaultBaseURL), pids: map[string]string{}}, nil
 }
 
 // Meta 实现 provider.Provider。
@@ -131,6 +138,15 @@ func (p *Provider) parseStore(body []byte) ([]domain.Product, error) {
 	if len(products) == 0 {
 		return nil, errors.New("store: no products found (page layout changed?)")
 	}
+	p.mu.Lock()
+	for _, product := range products {
+		if pid := product.Specs.Extra["order_id"]; pid != "" {
+			p.pids[product.ID] = pid
+		} else {
+			delete(p.pids, product.ID)
+		}
+	}
+	p.mu.Unlock()
 	return products, nil
 }
 

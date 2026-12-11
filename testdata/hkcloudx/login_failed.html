@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>登录 · hkcloudx 客户中心</title>
+  <link rel="stylesheet" href="/static/app.css?v=20">
+  <link rel="stylesheet" href="/static/ai.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">hkcloudx<span>客户中心</span></a>
+    
+  </header>
+
+  <main class="container">
+    <div class="alert alert--warn notice" role="status"><strong>【重要】MiniV6 用户请于 12 月 12 日前申请免费迁移到 v6vps</strong> · <a href="/announcements#a3">查看详情</a></div>
+    
+    
+    <div class="alert alert--error" role="alert">邮箱或密码不正确。</div>
+    
+<section class="card card--auth">
+  <h1 class="card__title">登录客户中心</h1>
+  <p class="card__sub">管理您的云服务器、续费与账单。</p>
+  <form method="post" action="/login" class="form">
+    <label class="field"><span class="field__label">邮箱</span>
+      <input class="field__input" type="email" name="email" value="nobody-x@example.com" inputmode="email" autocomplete="username" required autofocus></label>
+    <label class="field"><span class="field__label">密码</span>
+      <input class="field__input" type="password" name="password" autocomplete="current-password" required></label>
+    
+    <button class="btn btn--primary" type="submit">登录</button>
+  </form>
+  <p class="card__foot muted"><a href="/forgot">忘记密码？</a> · 还没有账户？<a href="/register">立即注册</a></p>
+</section>
+
+
+  </main>
+
+  <footer class="footer">&copy; <span data-year>2026</span> hkcloudx · <a href="/terms">服务条款</a> · <a href="/terms?doc=privacy">隐私政策</a></footer>
+  
+  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/ai.js?v=3" data-endpoint="https://ai.hkcloudx.com/chat.php" defer></script>
+</body>
+</html>

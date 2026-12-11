@@ -1,0 +1,1 @@
+{"code":200,"msg":"OK","data":{"items":[{"id":17,"name":"Debian-13","group":"Debian","os_type":"linux","description":"Debian13-JP2","cloud_init":true},{"id":18,"name":"AOSC OS-13.3.1","group":"AOSC OS","os_type":"linux","description":"AOSC OS-13.3.1","cloud_init":true}],"provisionable":true}}

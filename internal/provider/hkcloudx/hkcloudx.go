@@ -1,4 +1,4 @@
-// Package hkcloudx 适配奔驰云 HKCloudX（my.hkcloudx.com）：自研客户中心，只做目录监控。
+// Package hkcloudx 适配奔驰云 HKCloudX（my.hkcloudx.com）：自研客户中心，目录监控 + 账号密码登录 + 锁单（见 login.go / order.go）。
 //
 //   - 目录：GET /order 一页按分类（section.catsec，标题 h2.catsec__title）列出全部套餐（li.plan），不需要登录。
 //   - 价格：p.plan__price「$4.00 / 月付」与 p.plan__alt「年付 $40.00」，USD。
@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -44,7 +45,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "HKCloudX 奔驰云",
 		Description:     "my.hkcloudx.com（自研客户中心）：公开 /order 页监控香港 / 美国 / CloudFlare 云主机库存与月付、年付价（USD）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Login: true, SessionCheck: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
@@ -60,6 +61,10 @@ type Provider struct {
 	baseURL    string
 	categories map[string]bool
 	skip       map[string]bool
+
+	mu sync.Mutex
+	// pids 商品 ID（套餐名）-> 下单页 pid，目录解析时记下，锁单直接用。
+	pids map[string]string
 }
 
 // New 构造实例。
@@ -72,6 +77,7 @@ func New(site domain.Site) (provider.Provider, error) {
 		baseURL:    cmp.Or(strings.TrimRight(site.BaseURL, "/"), defaultBaseURL),
 		categories: listSet(site.Config[configCategories]),
 		skip:       listSet(skipValue),
+		pids:       map[string]string{},
 	}, nil
 }
 
@@ -129,6 +135,7 @@ func (p *Provider) parseOrder(body []byte) ([]domain.Product, error) {
 		category := htmlutil.CleanText(section.Find(".catsec__title").First().Text())
 		plans := section.Find("li.plan")
 		found += plans.Length()
+		p.rememberPIDs(plans)
 		key := categoryKey(category)
 		if p.skip[key] || (len(p.categories) > 0 && !p.categories[key]) {
 			return
@@ -150,6 +157,25 @@ func (p *Provider) parseOrder(body []byte) ([]domain.Product, error) {
 		return nil, errors.New("order: no plans found (page layout changed?)")
 	}
 	return products, nil
+}
+
+// rememberPIDs 记下分类下各套餐的下单页 pid（含被跳过的分类，锁单按商品 ID 查）。
+func (p *Provider) rememberPIDs(plans *goquery.Selection) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	plans.Each(func(_ int, plan *goquery.Selection) {
+		name := htmlutil.CleanText(plan.Find(".plan__name").First().Text())
+		match := pidPattern.FindStringSubmatch(plan.Find("a.plan__buy[href]").First().AttrOr("href", ""))
+		if name == "" {
+			return
+		}
+		id := strings.Join(strings.Fields(name), "-")
+		if match == nil {
+			delete(p.pids, id)
+			return
+		}
+		p.pids[id] = match[1]
+	})
 }
 
 func (p *Provider) product(plan *goquery.Selection, category, name, id string) domain.Product {
