@@ -1,0 +1,295 @@
+{
+ "code": 0,
+ "message": "success",
+ "data": [
+  {
+   "id": 159,
+   "name": "HK BGP Core",
+   "slug": "hkbgpcore",
+   "hidden": false,
+   "stock": 0,
+   "category_id": 47,
+   "category": {
+    "id": 47,
+    "name": "HK BGP",
+    "slug": "hkbgp",
+    "parent_id": 24,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 315,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 299,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 314,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 29,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "500"
+    },
+    {
+     "key": "cores",
+     "value": "2"
+    },
+    {
+     "key": "disk",
+     "value": "15"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "1024"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "37.5"
+    }
+   ]
+  },
+  {
+   "id": 160,
+   "name": "HK BGP Standard",
+   "slug": "hkbgpstandard",
+   "hidden": false,
+   "stock": 3,
+   "category_id": 47,
+   "category": {
+    "id": 47,
+    "name": "HK BGP",
+    "slug": "hkbgp",
+    "parent_id": 24,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 316,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 59,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 317,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 590,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 999,
+     "type": "recurring",
+     "billing_period": 3,
+     "billing_unit": "month",
+     "hidden": true,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 1,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "1024"
+    },
+    {
+     "key": "cores",
+     "value": "2"
+    },
+    {
+     "key": "disk",
+     "value": "20"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "2048"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "62.5"
+    }
+   ]
+  },
+  {
+   "id": 166,
+   "name": "香港物理机lite",
+   "slug": "hkdedicatedlite",
+   "hidden": false,
+   "stock": 2,
+   "category_id": 48,
+   "category": {
+    "id": 48,
+    "name": "物理机",
+    "slug": "Dedicated",
+    "parent_id": null,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 327,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 300,
+       "setup_fee": 50
+      }
+     ]
+    }
+   ],
+   "settings": []
+  },
+  {
+   "id": 181,
+   "name": "USLA PR Core",
+   "slug": "uslarpcore",
+   "hidden": false,
+   "stock": 0,
+   "category_id": 45,
+   "category": {
+    "id": 45,
+    "name": "USLAPR",
+    "slug": "uslapr",
+    "parent_id": 35,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 346,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 34.9,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 349,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 349,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "512"
+    },
+    {
+     "key": "cores",
+     "value": "1"
+    },
+    {
+     "key": "disk",
+     "value": "10"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "1024"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "25"
+    }
+   ]
+  }
+ ],
+ "meta": {
+  "total": 7,
+  "page": 1,
+  "per_page": 4,
+  "total_pages": 2
+ }
+}

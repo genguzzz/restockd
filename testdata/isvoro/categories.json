@@ -1,0 +1,102 @@
+{
+ "code": 0,
+ "message": "success",
+ "data": [
+  {
+   "id": 24,
+   "name": "中国香港",
+   "slug": "cnhk",
+   "parent_id": null,
+   "hidden": false,
+   "children": [
+    {
+     "id": 60,
+     "name": "HK‑Apex",
+     "slug": "HK‑Apex",
+     "parent_id": 24,
+     "hidden": false
+    },
+    {
+     "id": 56,
+     "name": "HK Lite",
+     "slug": "hklite",
+     "parent_id": 24,
+     "hidden": false
+    },
+    {
+     "id": 27,
+     "name": "HK PROD",
+     "slug": "HK-prod",
+     "parent_id": 24,
+     "hidden": false
+    },
+    {
+     "id": 47,
+     "name": "HK BGP",
+     "slug": "hkbgp",
+     "parent_id": 24,
+     "hidden": false
+    },
+    {
+     "id": 57,
+     "name": "HKT",
+     "slug": "hkt",
+     "parent_id": 24,
+     "hidden": false
+    }
+   ]
+  },
+  {
+   "id": 35,
+   "name": "美国",
+   "slug": "us",
+   "parent_id": null,
+   "hidden": false,
+   "children": [
+    {
+     "id": 38,
+     "name": "USLAPro",
+     "slug": "USLAPro",
+     "parent_id": 35,
+     "hidden": false
+    },
+    {
+     "id": 53,
+     "name": "US9929",
+     "slug": "us9929",
+     "parent_id": 35,
+     "hidden": false
+    },
+    {
+     "id": 45,
+     "name": "USLAPR",
+     "slug": "uslapr",
+     "parent_id": 35,
+     "hidden": false
+    },
+    {
+     "id": 36,
+     "name": "USLACA",
+     "slug": "USLACA",
+     "parent_id": 35,
+     "hidden": false
+    },
+    {
+     "id": 61,
+     "name": "USLACA2",
+     "slug": "uslaca2",
+     "parent_id": 35,
+     "hidden": false
+    }
+   ]
+  },
+  {
+   "id": 48,
+   "name": "物理机",
+   "slug": "Dedicated",
+   "parent_id": null,
+   "hidden": false,
+   "children": []
+  }
+ ]
+}

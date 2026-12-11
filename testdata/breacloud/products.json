@@ -1,0 +1,403 @@
+{
+ "code": "OK",
+ "data": {
+  "products": [
+   {
+    "id": 89,
+    "gid": 2,
+    "group_name": "洛杉矶Pro",
+    "name": "intel.1c1g",
+    "slug": "intel-1c1g",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "usage",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 256,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": false,
+    "traffic_mode": "overage",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 14000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 16,
+      "name": "洛杉矶 Pro 大陆优化",
+      "location": "洛杉矶",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 91,
+    "gid": 2,
+    "group_name": "洛杉矶Pro",
+    "name": "intel.1c1g",
+    "slug": "intel-1c1g-fra-csco",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "usage",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 256,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": false,
+    "traffic_mode": "overage",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 14000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 17,
+      "name": "法兰克福 Pro 大陆优化",
+      "location": "法兰克福",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 112,
+    "gid": 2,
+    "group_name": "洛杉矶Pro",
+    "name": "intel.2c4g",
+    "slug": "intel-2c4g-fra-csco",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "usage",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 2,
+    "memory_mb": 4096,
+    "disk_gb": 20,
+    "bandwidth_mbps": 512,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": false,
+    "traffic_mode": "overage",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 48000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 17,
+      "name": "法兰克福 Pro 大陆优化",
+      "location": "法兰克福",
+      "enabled": true,
+      "online": true,
+      "available": false
+     }
+    ]
+   },
+   {
+    "id": 83,
+    "gid": 3,
+    "group_name": "特惠主机",
+    "name": "Standard-V1",
+    "slug": "standard-v1",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "periodic",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 256,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": true,
+    "traffic_mode": "included",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 16500000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "quarterly",
+      "price": 49500000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "semiannually",
+      "price": 99000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "annually",
+      "price": 198000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "biennially",
+      "price": 396000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "triennially",
+      "price": 594000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 14,
+      "name": "伦敦 Pro",
+      "location": "伦敦",
+      "enabled": true,
+      "online": true,
+      "available": true
+     },
+     {
+      "pool_id": 13,
+      "name": "巴黎 Pro",
+      "location": "巴黎",
+      "enabled": true,
+      "online": true,
+      "available": true
+     },
+     {
+      "pool_id": 12,
+      "name": "法兰克福 Pro",
+      "location": "法兰克福",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 80,
+    "gid": 3,
+    "group_name": "特惠主机",
+    "name": "Enterprise-V1",
+    "slug": "enterprise-v1-gia",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "periodic",
+    "stock_limited": true,
+    "stock_count": 2,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 200,
+    "traffic_quota_gb": 900,
+    "traffic_unlimited": false,
+    "traffic_mode": "included",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 80000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "quarterly",
+      "price": 240000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "semiannually",
+      "price": 480000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "annually",
+      "price": 960000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "biennially",
+      "price": 1920000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "triennially",
+      "price": 2880000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 18,
+      "name": "洛杉矶 Pro CN2GIA",
+      "location": "洛杉矶",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 118,
+    "gid": null,
+    "group_name": "",
+    "name": "定制主机",
+    "slug": "custom-vps",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "periodic",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 4,
+    "memory_mb": 8192,
+    "disk_gb": 20,
+    "bandwidth_mbps": 500,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": true,
+    "traffic_mode": "included",
+    "free_ipv4_count": 10,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 5360000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 16,
+      "name": "洛杉矶 Pro 大陆优化",
+      "location": "洛杉矶",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 700,
+    "gid": 3,
+    "group_name": "特惠主机",
+    "name": "Limited Zero",
+    "slug": "limited-zero",
+    "status": "active",
+    "product_type": "vps",
+    "billing_mode": "periodic",
+    "stock_limited": true,
+    "stock_count": 0,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 200,
+    "traffic_quota_gb": 900,
+    "traffic_unlimited": false,
+    "traffic_mode": "included",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 80000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "quarterly",
+      "price": 240000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "semiannually",
+      "price": 480000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "annually",
+      "price": 960000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "biennially",
+      "price": 1920000000,
+      "setup_fee": 0
+     },
+     {
+      "cycle": "triennially",
+      "price": 2880000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 18,
+      "name": "洛杉矶 Pro CN2GIA",
+      "location": "洛杉矶",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   },
+   {
+    "id": 701,
+    "gid": 2,
+    "group_name": "洛杉矶Pro",
+    "name": "intel.1c1g",
+    "slug": "intel-1c1g",
+    "status": "inactive",
+    "product_type": "vps",
+    "billing_mode": "usage",
+    "stock_limited": false,
+    "stock_count": 0,
+    "cpu_cores": 1,
+    "memory_mb": 1024,
+    "disk_gb": 20,
+    "bandwidth_mbps": 256,
+    "traffic_quota_gb": 0,
+    "traffic_unlimited": false,
+    "traffic_mode": "overage",
+    "free_ipv4_count": 1,
+    "free_ipv6_count": 1,
+    "pricing": [
+     {
+      "cycle": "monthly",
+      "price": 14000000,
+      "setup_fee": 0
+     }
+    ],
+    "pve_pools": [
+     {
+      "pool_id": 16,
+      "name": "洛杉矶 Pro 大陆优化",
+      "location": "洛杉矶",
+      "enabled": true,
+      "online": true,
+      "available": true
+     }
+    ]
+   }
+  ]
+ },
+ "message": "ok"
+}

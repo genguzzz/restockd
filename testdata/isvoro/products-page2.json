@@ -1,0 +1,249 @@
+{
+ "code": 0,
+ "message": "success",
+ "data": [
+  {
+   "id": 182,
+   "name": "USLA PR Standard",
+   "slug": "uslaprstandard",
+   "hidden": false,
+   "stock": 89,
+   "category_id": 45,
+   "category": {
+    "id": 45,
+    "name": "USLAPR",
+    "slug": "uslapr",
+    "parent_id": 35,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 347,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 59.9,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 348,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 599,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "1024"
+    },
+    {
+     "key": "cores",
+     "value": "1"
+    },
+    {
+     "key": "disk",
+     "value": "10"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "1024"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "37.5"
+    }
+   ]
+  },
+  {
+   "id": 188,
+   "name": "HK PROD MiNi",
+   "slug": "hkpordmini",
+   "hidden": false,
+   "stock": 0,
+   "category_id": 27,
+   "category": {
+    "id": 27,
+    "name": "HK PROD",
+    "slug": "HK-prod",
+    "parent_id": 24,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 361,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 25,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 362,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 249,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "300"
+    },
+    {
+     "key": "cores",
+     "value": "2"
+    },
+    {
+     "key": "disk",
+     "value": "20"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "2048"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "2.5"
+    }
+   ]
+  },
+  {
+   "id": 900,
+   "name": "Hidden One",
+   "slug": "hkbgpcore",
+   "hidden": true,
+   "stock": 0,
+   "category_id": 47,
+   "category": {
+    "id": 47,
+    "name": "HK BGP",
+    "slug": "hkbgp",
+    "parent_id": 24,
+    "hidden": false
+   },
+   "plans": [
+    {
+     "id": 315,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "year",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 299,
+       "setup_fee": null
+      }
+     ]
+    },
+    {
+     "id": 314,
+     "type": "recurring",
+     "billing_period": 1,
+     "billing_unit": "month",
+     "hidden": false,
+     "prices": [
+      {
+       "currency_code": "CNY",
+       "price": 29,
+       "setup_fee": null
+      }
+     ]
+    }
+   ],
+   "settings": [
+    {
+     "key": "bandwidth_limit",
+     "value": "500"
+    },
+    {
+     "key": "cores",
+     "value": "2"
+    },
+    {
+     "key": "disk",
+     "value": "15"
+    },
+    {
+     "key": "include_ipv4",
+     "value": "1"
+    },
+    {
+     "key": "include_ipv6",
+     "value": "0"
+    },
+    {
+     "key": "memory",
+     "value": "1024"
+    },
+    {
+     "key": "nat_port_count",
+     "value": "0"
+    },
+    {
+     "key": "ratelimit",
+     "value": "37.5"
+    }
+   ]
+  }
+ ],
+ "meta": {
+  "total": 7,
+  "page": 2,
+  "per_page": 4,
+  "total_pages": 2
+ }
+}
