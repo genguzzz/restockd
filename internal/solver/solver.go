@@ -40,6 +40,10 @@ type Challenge struct {
 	// Click 页面自己提交按钮的 CSS 选择器：求解服务打开真实页面、点这个按钮，触发页面控件生成 token 后返回。
 	// 有的站点只认自家控件经真实点击生成、并在约 1 秒内提交的 token（sixtynet 登录），拿到后必须立即提交。
 	Click string `json:"click,omitempty"`
+	// SessionCookies / UserAgent 点击模式下调用方会话的 Cookie 头与 UA（provider.Env.Solve 填）：要登录态的页面（带购物车的结算页）
+	// 由求解服务在同一会话、同一浏览器身份里打开。含会话凭据，不回传界面。
+	SessionCookies string `json:"-"`
+	UserAgent      string `json:"-"`
 	// Image KindImage 的图片原始字节（JSON 里是 base64，界面据此显示图片）。
 	Image []byte `json:"image,omitempty"`
 	// Proxy 站点当前出口的代理地址（直连为空）：求解服务应经同一出口生成 token，站点会拒绝换了 IP 或被拉黑出口的 token。

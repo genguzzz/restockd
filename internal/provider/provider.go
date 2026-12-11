@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -147,6 +148,13 @@ func (env Env) Solve(ctx context.Context, challenge solver.Challenge) (solver.So
 	challenge.AccountID = env.AccountID()
 	if hint, ok := env.Client.(proxyHinter); ok && challenge.Proxy == "" {
 		challenge.Proxy = hint.ProxyFor(challenge.PageURL)
+	}
+	if challenge.Click != "" && env.Session != nil {
+		// 点击模式在真实页面上生成 token：带上本会话（购物车、登录态）与 UA，提交表单的也是这个会话。
+		if pageURL, err := url.Parse(challenge.PageURL); err == nil {
+			challenge.SessionCookies = fetch.CookieHeader(env.Session.Jar().Cookies(pageURL))
+		}
+		challenge.UserAgent = env.Session.UserAgent()
 	}
 	solution, err := env.Solver.Solve(ctx, challenge)
 	if err != nil {

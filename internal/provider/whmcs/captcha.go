@@ -255,10 +255,9 @@ func solveCaptcha(ctx context.Context, env provider.Env, page *page, form *goque
 		return solution.SolvedBy, false, nil
 	}
 	challenge := captcha.challenge(pageURL, purpose)
-	if context == captchaLogin {
-		// 登录页是公开的，求解服务能打开同一页面真实点击；结算页依赖购物车会话，待求解服务支持带 Cookie 后才能走点击模式。
-		challenge.Click = captcha.submit
-	}
+	// 隐形 reCAPTCHA（有 submit）一律走点击模式：sixtynet 只认自家页面真实点击生成的 token。
+	// 结算页依赖购物车会话，env.Solve 会把本会话 Cookie 与 UA 交给求解服务。
+	challenge.Click = captcha.submit
 	solution, err := pre.Solve(ctx, env, challenge)
 	if err != nil {
 		return "", false, err

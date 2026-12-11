@@ -19,7 +19,8 @@ import (
 //	POST <endpoint>  Authorization: Bearer <token>
 //	请求 {"kind":"turnstile","site_key":"...","page_url":"...","action":"..."}，隐形 reCAPTCHA v2 另带 "invisible":true；
 //	图片验证码 {"kind":"image","image":"<base64>","page_url":"..."}，响应的 token 即识别出的字符；
-//	站点走代理出口时另带 "proxy":"socks5://host:port"，求解服务应经该代理生成 token
+//	站点走代理出口时另带 "proxy":"socks5://host:port"，求解服务应经该代理生成 token；
+//	点击模式另带 "click":"#btn"，以及会话的 "cookies":"a=1; b=2" 与 "user_agent"（求解服务在该会话里打开真实页面点击）
 //	响应 {"token":"...","cookies":"a=1; b=2","user_agent":"..."}，失败时 {"error":"..."}
 //
 // 用户可以把它接到自己的服务上（自建浏览器农场、第三方打码平台的转换层等），本程序不内置任何打码实现。
@@ -53,6 +54,12 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	}
 	if challenge.Click != "" {
 		payload["click"] = challenge.Click
+		if challenge.SessionCookies != "" {
+			payload["cookies"] = challenge.SessionCookies
+		}
+		if challenge.UserAgent != "" {
+			payload["user_agent"] = challenge.UserAgent
+		}
 	}
 	if challenge.Proxy != "" {
 		payload["proxy"] = challenge.Proxy
