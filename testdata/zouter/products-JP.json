@@ -1,0 +1,132 @@
+{
+ "status": 200,
+ "msg": "请求成功",
+ "data": {
+  "countries": [
+   {
+    "code": "HK",
+    "name": "中国香港"
+   },
+   {
+    "code": "JP",
+    "name": "日本"
+   },
+   {
+    "code": "DE",
+    "name": "德国"
+   },
+   {
+    "code": "US",
+    "name": "美国"
+   },
+   {
+    "code": "SG",
+    "name": "新加坡"
+   }
+  ],
+  "locations": [
+   {
+    "id": 4,
+    "name": "东京",
+    "country": "JP"
+   }
+  ],
+  "types": [
+   {
+    "id": 1,
+    "name": "经典通用型",
+    "description": "高性价比，适合大多数业务场景"
+   },
+   {
+    "id": 2,
+    "name": "大盘存储型",
+    "description": "可靠HDD阵列，超大空间"
+   }
+  ],
+  "billing_methods": [
+   {
+    "method": "flow",
+    "name": "按流量配额计费"
+   }
+  ],
+  "selected": {
+   "country": "JP",
+   "type_id": 1,
+   "billing_method": "flow"
+  },
+  "products": [
+   {
+    "id": 13,
+    "billing_method": "flow",
+    "product_name": "JP BGP Global - Standard",
+    "description": "包含Softbank/IIJ/BBIX/JPNAP/EIE TYO/GSL等国际精品路由，不承诺大陆连接质量",
+    "right_bottom_text": "免费包含1TB流量，额外增购15元/TB",
+    "bandwidth": null,
+    "flow": 1024,
+    "min_disk_capacity": 0,
+    "product_id": 30,
+    "is_recommend": 0,
+    "location": {
+     "name": "东京",
+     "country": "日本",
+     "country_code": "JP"
+    },
+    "operator": null,
+    "promotion": null,
+    "cloudServerType": {
+     "name": "经典通用型",
+     "description": "高性价比，适合大多数业务场景"
+    },
+    "cpu": {
+     "cpu_model": "AMD EPYC Milan Series / Intel Xeon 2nd&3rd Gen Platinum",
+     "details": "",
+     "cores": 1,
+     "threads": 1,
+     "base_frequency": "1.00",
+     "boost_frequency": "1.00",
+     "series": "1",
+     "brand": "1"
+    },
+    "bandwidthMapping": [],
+    "stock": 1,
+    "price": "28.00"
+   },
+   {
+    "id": 17,
+    "billing_method": "flow",
+    "product_name": "JP BGP Global - Plus",
+    "description": "大配置实例，包含Softbank/IIJ/BBIX/JPNAP/EIE TYO/GSL等国际精品路由，不承诺大陆连接质量",
+    "right_bottom_text": "免费包含1TB流量，额外增购15元/TB",
+    "bandwidth": null,
+    "flow": 1024,
+    "min_disk_capacity": 0,
+    "product_id": 41,
+    "is_recommend": 0,
+    "location": {
+     "name": "东京",
+     "country": "日本",
+     "country_code": "JP"
+    },
+    "operator": null,
+    "promotion": null,
+    "cloudServerType": {
+     "name": "经典通用型",
+     "description": "高性价比，适合大多数业务场景"
+    },
+    "cpu": {
+     "cpu_model": "Intel Xeon CascadeLake Platinum with DCPMM",
+     "details": "1",
+     "cores": 1,
+     "threads": 1,
+     "base_frequency": "1.00",
+     "boost_frequency": "1.00",
+     "series": "1",
+     "brand": "1"
+    },
+    "bandwidthMapping": [],
+    "stock": 0,
+    "price": "46.66"
+   }
+  ]
+ }
+}

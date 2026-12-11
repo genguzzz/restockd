@@ -1,0 +1,210 @@
+{
+ "code": 0,
+ "msg": "ok",
+ "data": [
+  {
+   "id": 393,
+   "productId": 15,
+   "name": "LAXPre Nano",
+   "originalName": "LAXPre Nano",
+   "planGroupName": "流量优化型",
+   "cpu": 1,
+   "cpuServiceMode": "SHARED",
+   "memory": 1024,
+   "disk": 10,
+   "traffic": 512,
+   "bindwidth": 500,
+   "ipNum": 1,
+   "ip6Num": 1,
+   "networkDeliveryDisplay": {
+    "summary": "独立 IPv4 + IPv6"
+   },
+   "originalPrice": 0,
+   "price": 699,
+   "annualPrice": null,
+   "levelStockEnabled": 0,
+   "levelStockPaused": 0,
+   "levelStockResumeAt": null,
+   "levelStockBenefit": {
+    "enabled": false,
+    "paused": false,
+    "stockState": "SOLD_OUT"
+   },
+   "stockAvailable": false,
+   "stockCheckPending": false,
+   "status": 0,
+   "archived": 0,
+   "type": 0,
+   "saleMode": 0,
+   "cycle": 1,
+   "billingMode": "CLASSIC",
+   "billingCyclePolicy": {
+    "supportedPurchaseCycles": [
+     1,
+     3,
+     6,
+     12
+    ],
+    "yearlyServiceMonths": 12,
+    "yearlyBillableMonths": 10,
+    "yearlyDiscountEnabled": true
+   },
+   "presaleStartTime": null,
+   "presaleEndTime": null
+  },
+  {
+   "id": 144,
+   "productId": 15,
+   "name": "LAXPre Mini",
+   "originalName": "LAXPre Mini",
+   "planGroupName": "流量优化型",
+   "cpu": 2,
+   "cpuServiceMode": "SHARED",
+   "memory": 2048,
+   "disk": 20,
+   "traffic": 1024,
+   "bindwidth": 500,
+   "ipNum": 1,
+   "ip6Num": 1,
+   "networkDeliveryDisplay": {
+    "summary": "独立 IPv4 + IPv6"
+   },
+   "originalPrice": 0,
+   "price": 1299,
+   "annualPrice": null,
+   "levelStockEnabled": 0,
+   "levelStockPaused": 0,
+   "levelStockResumeAt": null,
+   "levelStockBenefit": {
+    "enabled": true,
+    "paused": false,
+    "stockState": "IN_STOCK",
+    "publicStock": 3
+   },
+   "stockAvailable": true,
+   "stockCheckPending": false,
+   "status": 0,
+   "archived": 0,
+   "type": 0,
+   "saleMode": 0,
+   "cycle": 1,
+   "billingMode": "CLASSIC",
+   "billingCyclePolicy": {
+    "supportedPurchaseCycles": [
+     1,
+     3,
+     6,
+     12
+    ],
+    "yearlyServiceMonths": 12,
+    "yearlyBillableMonths": 10,
+    "yearlyDiscountEnabled": true
+   },
+   "presaleStartTime": null,
+   "presaleEndTime": null
+  },
+  {
+   "id": 149,
+   "productId": 15,
+   "name": "LAXPre Starter",
+   "originalName": "LAXPre Starter",
+   "planGroupName": "流量优化型",
+   "cpu": 2,
+   "cpuServiceMode": "SHARED",
+   "memory": 4096,
+   "disk": 40,
+   "traffic": 2048,
+   "bindwidth": 500,
+   "ipNum": 1,
+   "ip6Num": 1,
+   "networkDeliveryDisplay": {
+    "summary": "独立 IPv4 + IPv6"
+   },
+   "originalPrice": 0,
+   "price": 2799,
+   "annualPrice": 26000,
+   "levelStockEnabled": 0,
+   "levelStockPaused": 0,
+   "levelStockResumeAt": null,
+   "levelStockBenefit": {
+    "enabled": false,
+    "paused": false,
+    "stockState": "IN_STOCK"
+   },
+   "stockAvailable": true,
+   "stockCheckPending": false,
+   "status": 0,
+   "archived": 0,
+   "type": 0,
+   "saleMode": 0,
+   "cycle": 12,
+   "billingMode": "CLASSIC",
+   "billingCyclePolicy": {
+    "supportedPurchaseCycles": [
+     1,
+     3,
+     6,
+     12
+    ],
+    "yearlyServiceMonths": 12,
+    "yearlyBillableMonths": 10,
+    "yearlyDiscountEnabled": true
+   },
+   "presaleStartTime": null,
+   "presaleEndTime": null
+  },
+  {
+   "id": 999,
+   "productId": 15,
+   "name": "LAXPre Nano",
+   "originalName": "LAXPre Nano",
+   "planGroupName": "流量优化型",
+   "cpu": 1,
+   "cpuServiceMode": "SHARED",
+   "memory": 1024,
+   "disk": 10,
+   "traffic": 512,
+   "bindwidth": 500,
+   "ipNum": 1,
+   "ip6Num": 1,
+   "networkDeliveryDisplay": {
+    "summary": "独立 IPv4 + IPv6"
+   },
+   "originalPrice": 0,
+   "price": 699,
+   "annualPrice": null,
+   "levelStockEnabled": 0,
+   "levelStockPaused": 0,
+   "levelStockResumeAt": null,
+   "levelStockBenefit": {
+    "enabled": false,
+    "paused": false,
+    "stockState": "SOLD_OUT"
+   },
+   "stockAvailable": false,
+   "stockCheckPending": false,
+   "status": 0,
+   "archived": 1,
+   "type": 0,
+   "saleMode": 0,
+   "cycle": 1,
+   "billingMode": "CLASSIC",
+   "billingCyclePolicy": {
+    "supportedPurchaseCycles": [
+     1,
+     3,
+     6,
+     12
+    ],
+    "yearlyServiceMonths": 12,
+    "yearlyBillableMonths": 10,
+    "yearlyDiscountEnabled": true
+   },
+   "presaleStartTime": null,
+   "presaleEndTime": null
+  }
+ ],
+ "messageKey": null,
+ "messageLocale": null,
+ "messageParams": null
+}

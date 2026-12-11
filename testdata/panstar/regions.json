@@ -1,0 +1,47 @@
+{
+ "code": 0,
+ "msg": "ok",
+ "data": [
+  {
+   "id": 6,
+   "productTypeId": 2,
+   "productType": {
+    "id": 2,
+    "name": "经典云服务器",
+    "productLine": null,
+    "icon": "Cloud",
+    "sort": 0,
+    "status": 0
+   },
+   "name": "洛杉矶",
+   "placeName": "美国西部",
+   "icon": "US",
+   "sort": 0,
+   "status": 0,
+   "visibilityMode": "PUBLIC",
+   "visibilityUserCount": 0
+  },
+  {
+   "id": 10,
+   "productTypeId": 2,
+   "productType": {
+    "id": 2,
+    "name": "经典云服务器",
+    "productLine": null,
+    "icon": "Cloud",
+    "sort": 0,
+    "status": 0
+   },
+   "name": "香港",
+   "placeName": "亚太东部",
+   "icon": "HK",
+   "sort": 0,
+   "status": 0,
+   "visibilityMode": "PUBLIC",
+   "visibilityUserCount": 0
+  }
+ ],
+ "messageKey": null,
+ "messageLocale": null,
+ "messageParams": null
+}

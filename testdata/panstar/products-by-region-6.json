@@ -1,0 +1,84 @@
+{
+ "code": 0,
+ "msg": "ok",
+ "data": [
+  {
+   "id": 15,
+   "productNodeId": 12,
+   "displayGroupName": "LAX Premium",
+   "dcLabel": "DC1",
+   "displayBadge": "HOT",
+   "productRegionId": 6,
+   "productTypeId": 2,
+   "productNodeName": "洛杉矶 LAX-1",
+   "productLine": "CLASSIC_CLOUD_SERVER",
+   "productRegionName": "洛杉矶",
+   "productTypeName": "经典云服务器",
+   "productRegion": {
+    "id": 6,
+    "productTypeId": 2,
+    "name": "洛杉矶",
+    "placeName": "美国西部",
+    "icon": "US",
+    "sort": 0,
+    "status": 0,
+    "visibilityMode": "PUBLIC"
+   },
+   "name": "LAX Premium",
+   "description": "三网优化 精品线路 原生IP CN2 9929 CMI2",
+   "networkLineProfile": {
+    "id": 2,
+    "code": "LAX_PREMIUM_CN2_9929_CMI2",
+    "name": "洛杉矶 CN2+9929+CMI2 精品优化",
+    "technicalRoute": "CN2 + 9929 + CMI2"
+   },
+   "memoryType": null,
+   "diskType": null,
+   "status": 0
+  },
+  {
+   "id": 30,
+   "productNodeId": 12,
+   "displayGroupName": null,
+   "dcLabel": null,
+   "displayBadge": null,
+   "productRegionId": 6,
+   "productTypeId": 2,
+   "productNodeName": "洛杉矶 LAX-1",
+   "productLine": "CLASSIC_CLOUD_SERVER",
+   "productRegionName": "洛杉矶",
+   "productTypeName": "经典云服务器",
+   "productRegion": {
+    "id": 6,
+    "productTypeId": 2,
+    "name": "洛杉矶",
+    "placeName": "美国西部",
+    "icon": "US",
+    "sort": 0,
+    "status": 0,
+    "visibilityMode": "PUBLIC"
+   },
+   "name": "LAX ISP",
+   "description": "美国洛杉矶 ISP IPv4；共享国际带宽，整机 2Gbps 保底 / 5Gbps 突发；非住宅或大陆优化承诺。",
+   "networkLineProfile": {
+    "id": 14,
+    "code": "US_LAX_ISP_INTERNATIONAL",
+    "name": "US ISP",
+    "technicalRoute": "NTT AS2914 covering IPv"
+   },
+   "memoryType": "DDR4",
+   "diskType": "U2_NVME_SSD",
+   "status": 0
+  },
+  {
+   "id": 99,
+   "name": "Hidden",
+   "status": 1,
+   "productRegionId": 6,
+   "productRegionName": "洛杉矶"
+  }
+ ],
+ "messageKey": null,
+ "messageLocale": null,
+ "messageParams": null
+}

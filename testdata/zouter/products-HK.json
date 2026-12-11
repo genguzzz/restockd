@@ -1,0 +1,155 @@
+{
+ "status": 200,
+ "msg": "请求成功",
+ "data": {
+  "countries": [
+   {
+    "code": "HK",
+    "name": "中国香港"
+   },
+   {
+    "code": "JP",
+    "name": "日本"
+   },
+   {
+    "code": "DE",
+    "name": "德国"
+   },
+   {
+    "code": "US",
+    "name": "美国"
+   },
+   {
+    "code": "SG",
+    "name": "新加坡"
+   }
+  ],
+  "locations": [
+   {
+    "id": 1,
+    "name": "香港",
+    "country": "HK"
+   }
+  ],
+  "types": [
+   {
+    "id": 1,
+    "name": "经典通用型",
+    "description": "高性价比，适合大多数业务场景"
+   },
+   {
+    "id": 2,
+    "name": "大盘存储型",
+    "description": "可靠HDD阵列，超大空间"
+   },
+   {
+    "id": 3,
+    "name": "高频性能型",
+    "description": "I9 / R9 高频处理器，单核性能强劲"
+   }
+  ],
+  "billing_methods": [
+   {
+    "method": "flow",
+    "name": "按流量配额计费"
+   }
+  ],
+  "selected": {
+   "country": "HK",
+   "type_id": 1,
+   "billing_method": "flow"
+  },
+  "products": [
+   {
+    "id": 1,
+    "billing_method": "flow",
+    "product_name": "HK BGP Global - Standard",
+    "description": "包含NTT/EIE/Lumen/GSL/Zenlayer等国际精品路由，不承诺大陆连接质量",
+    "right_bottom_text": "免费包含2TB流量，额外增购10元/TB",
+    "bandwidth": 2700,
+    "flow": 2048,
+    "min_disk_capacity": 0,
+    "product_id": 45,
+    "is_recommend": 0,
+    "location": {
+     "name": "香港",
+     "country": "中国香港",
+     "country_code": "HK"
+    },
+    "operator": null,
+    "promotion": null,
+    "cloudServerType": {
+     "name": "经典通用型",
+     "description": "高性价比，适合大多数业务场景"
+    },
+    "cpu": {
+     "cpu_model": "AMD EPYC Milan Series / Intel Xeon CascadeLake Platinum",
+     "details": "",
+     "cores": 1,
+     "threads": 1,
+     "base_frequency": "1.00",
+     "boost_frequency": "1.00",
+     "series": "1",
+     "brand": "1"
+    },
+    "bandwidthMapping": [
+     {
+      "id": 82,
+      "product_id": 45,
+      "bandwidth": 1070,
+      "display_bandwidth": 1000,
+      "create_time": 1796056899,
+      "update_time": 1796056899
+     }
+    ],
+    "stock": 1,
+    "price": "19.80"
+   },
+   {
+    "id": 12,
+    "billing_method": "flow",
+    "product_name": "HK BGP Global - Lite",
+    "description": "包含NTT/EIE/Lumen/GSL/Zenlayer等国际精品路由，不承诺大陆连接质量",
+    "right_bottom_text": "免费包含1TB流量，额外增购10元/TB",
+    "bandwidth": null,
+    "flow": 1024,
+    "min_disk_capacity": 0,
+    "product_id": 42,
+    "is_recommend": 0,
+    "location": {
+     "name": "香港",
+     "country": "中国香港",
+     "country_code": "HK"
+    },
+    "operator": null,
+    "promotion": null,
+    "cloudServerType": {
+     "name": "经典通用型",
+     "description": "高性价比，适合大多数业务场景"
+    },
+    "cpu": {
+     "cpu_model": "AMD EPYC Milan Series / Intel Xeon CascadeLake Platinum",
+     "details": "",
+     "cores": 1,
+     "threads": 1,
+     "base_frequency": "1.00",
+     "boost_frequency": "1.00",
+     "series": "1",
+     "brand": "1"
+    },
+    "bandwidthMapping": [
+     {
+      "id": 85,
+      "product_id": 42,
+      "bandwidth": 520,
+      "display_bandwidth": 520,
+      "create_time": 1796056986,
+      "update_time": 1796056986
+     }
+    ],
+    "stock": 0,
+    "price": "9.98"
+   }
+  ]
+ }
+}
