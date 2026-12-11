@@ -6,6 +6,7 @@
 //     页面写出「N available / N in stock」时记数量。HostBill 默认不披露数量。
 //   - 价格：span.product-price.cycle-{m,q,s,a,b,t} 与同 class 的 span.product-cycle 周期名配对。
 //   - 商品链接：/?cmd=cart&action=add&id=<pid>（加入购物车入口，不登录不下单）。
+//   - 登录与锁单见 login.go / order.go。
 package hostbill
 
 import (
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -25,6 +27,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -44,11 +47,13 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "HostBill",
-		Description:     "HostBill 计费系统购物车（如 Cloudnium）：按 cart/<分类> 抓商品卡片的有货状态与各周期价格，仅库存监控",
-		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true},
+		Description:     "HostBill 计费系统购物车（如 Cloudnium）：按 cart/<分类> 抓商品卡片的有货状态与各周期价格；账号密码登录，按默认配置加购物车、套优惠码并结算成未付款账单",
+		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
+		// 登录失败多次后 HostBill 加图片验证码（装了插件的站点换成 hCaptcha）。
+		Captcha: []solver.Kind{solver.KindHCaptcha, solver.KindImage},
 		ConfigFields: []provider.Field{
 			{Key: configCategories, Label: "只看这些分类", Type: provider.FieldList, Placeholder: "los-angeles---kvm-vps, seattle-ipv6-vps", Help: "cart/<分类>/ 中的 slug；留空则从 /cart/ 页面上的分类链接自动发现全部分类（含托管 / 独服）"},
 			{Key: configCurrency, Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Placeholder: defaultCurrency, Help: "价格没有币种标记时按这个币种记"},
@@ -61,6 +66,10 @@ type Provider struct {
 	baseURL    string
 	categories []string
 	currency   string
+
+	mu sync.Mutex
+	// groups 商品 ID → 所在分类 slug（下单要在分类页上提交）。
+	groups map[string]string
 }
 
 var (
@@ -87,6 +96,7 @@ func New(site domain.Site) (provider.Provider, error) {
 		baseURL:    baseURL,
 		categories: categories,
 		currency:   strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
+		groups:     map[string]string{},
 	}, nil
 }
 
@@ -143,6 +153,7 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	if len(products) == 0 {
 		return domain.Catalog{}, fmt.Errorf("hostbill: no products found in %d categories", len(categories))
 	}
+	p.rememberGroups(products)
 	return domain.Catalog{Products: products}, nil
 }
 
@@ -155,6 +166,7 @@ func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current
 	if err != nil {
 		return domain.Product{}, err
 	}
+	p.rememberGroups(page.Products)
 	for _, item := range page.Products {
 		if item.ID == current.ID {
 			return item, nil

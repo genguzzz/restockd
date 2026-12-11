@@ -1,0 +1,659 @@
+<!-- {"ERROR":[],"INFO":[],"STACK":0,"EVAL":["if(typeof $.fieldLogic == 'object') $.fieldLogic.setCartTotal('8.99');"]} --><div class="row">
+<div class="col-lg-6 col-xl-8">
+<form action="?cmd=cart" method="post" class="w-100" id="cartforms" name="cartforms">
+<input type="hidden" name="subproducts[0]" value="0" />
+<input type="hidden" name="addon[0]" value="0" />
+<input type="hidden" name="parent_account" value="" />
+<div class="row bindcart_js">
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-select ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">2</span> <h3>Location *</h3>
+</div>
+<script type="text/javascript" src="https://portal.cloudnium.net/includes/libs/configoptions/fieldlogic.js"></script>
+<select name="custom[1230]"
+style="width:99%"
+class="pconfig_ form-control styled custom_field_1230 cf_item_description_selector"
+data-copy_of="1230"
+id="custom_field_1230"
+onchange="$(document).trigger('hbcart.changeform', [this]);if(typeof (simulateCart)=='function') simulateCart('#cart3')">
+<option data-description="" data-val="5692" value="5692"
+selected="selected" >
+Los Angeles, CA.      </option>
+</select>
+<div class="mt-2 mb-3 text-secondary cf_item_description_value cf_1230_item_description_value"></div>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-select ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">3</span> <h3>OS Template </h3>
+</div>
+<select name="custom[1595]"
+style="width:99%"
+class="pconfig_ form-control styled custom_field_1595 cf_item_description_selector"
+data-copy_of="1595"
+id="custom_field_1595"
+onchange="$(document).trigger('hbcart.changeform', [this]);if(typeof (simulateCart)=='function') simulateCart('#cart3')">
+<option data-description="" data-val="6703" value="6703"
+selected="selected" >
+AlmaLinux 8.10      </option>
+<option data-description="" data-val="6694" value="6694"
+>
+AlmaLinux 9      </option>
+<option data-description="" data-val="6695" value="6695"
+>
+Debian 11 (Bullseye)      </option>
+<option data-description="" data-val="6700" value="6700"
+>
+Debian 12 (Bookworm)      </option>
+<option data-description="" data-val="6699" value="6699"
+>
+Ubuntu Server 20.04 LTS (Focal Fossa)      </option>
+<option data-description="" data-val="6697" value="6697"
+>
+Ubuntu 22.04 LTS (Jammy Jellyfish)      </option>
+<option data-description="" data-val="6698" value="6698"
+>
+Ubuntu 24.04 LTS (Noble Numbat)      </option>
+<option data-description="" data-val="6701" value="6701"
+>
+Rocky Linux 9      </option>
+<option data-description="" data-val="6696" value="6696"
+>
+FreeBSD 13 Minimal      </option>
+<option data-description="" data-val="6702" value="6702"
+>
+Fedora 41 Minimal      </option>
+</select>
+<div class="mt-2 mb-3 text-secondary cf_item_description_value cf_1595_item_description_value"></div>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-slider cf_ip cf_option">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">4</span> <h3>IP Address </h3>
+</div>
+<script type="text/javascript" src="https://portal.cloudnium.net/includes/libs/configoptions/slider/pips/jquery-ui-slider-pips.js"></script>
+<link rel="stylesheet" href="https://portal.cloudnium.net/includes/libs/configoptions/slider/pips/jquery-ui-slider-pips.css" />
+<div class="slider-group">
+<input name="custom[1232][5703]"
+value="1"
+type="text" style="display:none" id="custom_field_1232"
+onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+variable="ipamlimit" class="custom_field_1232"/>
+<div id="custom_slider_5703" class="slides left"
+style="margin:6px 20px 0px 20px !important;float:left !important;width:370px;">
+<div class="sl"></div>
+<div class="sr"></div>
+</div>
+<div id="custom_slider_5703_value_indicator" class="slider-value-indicator"
+style="font-weight:bold;font-size:14px;padding-top:3px;">
+1
+</div>
+</div>
+<script type="text/javascript">
+
+    setTimeout(function() {
+        var s = $('#custom_slider_5703');
+        var sval = $('#custom_field_1232');
+        var svalind = $('#custom_slider_5703_value_indicator');
+        var unit = '';
+        if (typeof($('#slider').slider) != 'function') {
+            s.hide();
+            sval.show();
+            svalind.hide();
+            return false;
+        }
+
+        var maxval = parseInt('10') || 100;
+        var minval = parseInt('1') || 0;
+        var stepval = parseInt('1') || 1;
+        var initialval = parseInt('1') || 0;
+        var showsteps =  true ;
+
+        
+
+        if ((maxval - minval) / stepval > 10) {
+            var pipstep = (maxval - minval) / 10;
+        }
+
+        var size = 12 * (maxval.toString().length + unit.length + 1);
+
+        s.width(s.parent().width() - (s.outerWidth(true) - s.width())).slider({
+            min: minval,
+            max: maxval,
+            value: sval.val() || initialval,
+            step: stepval,
+            range: "min",
+            values: [],
+            animate: true,
+            stop: function(e, ui) {
+                var x = Math.floor(s.slider("value"));
+                svalind.html(x + unit);
+                sval.val(x).trigger('change'); // trigger as last action
+            }
+        })
+
+        if (showsteps) {
+            s.slider("pips", {
+                rest: "label",
+                step: pipstep
+            }).slider("float", {
+                rest: 'label'
+            });
+        }
+
+        sval.data('getValue', function(){
+            return s.slider('value');
+        })
+        sval.data('setValue', function(value){
+            s.slider('value', value);
+            sval.val(value)
+            svalind.html(value + unit);
+        })
+
+    }, 200);
+</script>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-select cf_bandwidth cf_option">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">5</span> <h3>Port Speed </h3>
+</div>
+<select name="custom[1233]"
+style="width:99%"
+class="pconfig_ form-control styled custom_field_1233 cf_item_description_selector"
+data-copy_of="1233"
+id="custom_field_1233"
+onchange="$(document).trigger('hbcart.changeform', [this]);if(typeof (simulateCart)=='function') simulateCart('#cart3')">
+<option data-description="" data-val="5704" value="5704"
+selected="selected" >
+1 Gbps      </option>
+<option data-description="" data-val="5705" value="5705"
+>
+10 Gbps  (
+$10.00 USD Monthly                        )    </option>
+</select>
+<div class="mt-2 mb-3 text-secondary cf_item_description_value cf_1233_item_description_value"></div>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-select ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">6</span> <h3>High availability (Auto failover) </h3>
+</div>
+<select name="custom[1235]"
+style="width:99%"
+class="pconfig_ form-control styled custom_field_1235 cf_item_description_selector"
+data-copy_of="1235"
+id="custom_field_1235"
+onchange="$(document).trigger('hbcart.changeform', [this]);if(typeof (simulateCart)=='function') simulateCart('#cart3')">
+<option data-description="" data-val="5707" value="5707"
+selected="selected" >
+Disabled      </option>
+<option data-description="" data-val="5708" value="5708"
+>
+Enabled  (
+$1.00 USD Monthly                        )    </option>
+</select>
+<div class="mt-2 mb-3 text-secondary cf_item_description_value cf_1235_item_description_value"></div>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-sshkeyselect ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">7</span> <h3>SSH Key </h3>
+</div>
+<div class="ssh-key-control" data-single-mode="">
+<div class="ssh-key-new">
+Enter new key
+</div>
+<textarea
+                name="custom[1253][5774][new]"
+                id="custom_field_1253"
+                class="styled custom_field ssh_key_textarea custom_field_1253 textarea_1253"
+                placeholder="Enter your public SSH key in OpenSSH format"
+                            onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+        ></textarea>
+</div>
+<style>
+.ssh-key-control textarea {
+width: 100%;
+font-family: monospace;
+min-height: 90px;
+box-sizing: border-box;
+}
+.ssh-key-new, ssh-key-list-item {
+margin-bottom: 5px;
+}
+.ssh-key-list {
+margin-bottom: 10px;
+}
+</style>
+<script>
+        $(function () {
+            $('.ssh-key-new .ssh-textarea-input').on('change', function () {
+                $('.ssh-key-control .ssh-input').prop('checked', false);
+                let txtra = $(this).closest('.ssh-key-control').find('textarea');
+
+                txtra.prop('disabled', !this.checked);
+                if (txtra.val().length > 7) {
+                    txtra.trigger('change');
+                }
+            })
+            let singleMode = $('.ssh-key-control').data('single-mode');
+
+            if (singleMode) {
+                $('.ssh-key-list .ssh-input').on('change', function () {
+                    $(this).closest('.ssh-key-control').find('.ssh-key-new .ssh-textarea-input').prop('checked', false);
+                    $('.ssh-key-new .ssh-textarea-input').prop('checked', false);
+                    let txtra = $(this).closest('.ssh-key-control').find('textarea');
+                    txtra.prop('disabled', true);
+                    txtra.trigger('change');
+                });
+            }
+        });
+    </script>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-slider cf_hdd cf_option">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">8</span> <h3>Additional Storage [GB] -1 </h3>
+</div>
+<div class="slider-group">
+<input name="custom[1544][6463]"
+value="0"
+type="text" style="display:none" id="custom_field_1544"
+onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+variable="additional_storage" class="custom_field_1544"/>
+<div id="custom_slider_6463" class="slides left"
+style="margin:6px 20px 0px 20px !important;float:left !important;width:370px;">
+<div class="sl"></div>
+<div class="sr"></div>
+</div>
+<div id="custom_slider_6463_value_indicator" class="slider-value-indicator"
+style="font-weight:bold;font-size:14px;padding-top:3px;">
+0GB
+</div>
+</div>
+<script type="text/javascript">
+
+    setTimeout(function() {
+        var s = $('#custom_slider_6463');
+        var sval = $('#custom_field_1544');
+        var svalind = $('#custom_slider_6463_value_indicator');
+        var unit = 'GB';
+        if (typeof($('#slider').slider) != 'function') {
+            s.hide();
+            sval.show();
+            svalind.hide();
+            return false;
+        }
+
+        var maxval = parseInt('160') || 100;
+        var minval = parseInt('0') || 0;
+        var stepval = parseInt('10') || 1;
+        var initialval = parseInt('0') || 0;
+        var showsteps =  true ;
+
+        
+
+        if ((maxval - minval) / stepval > 10) {
+            var pipstep = (maxval - minval) / 10;
+        }
+
+        var size = 12 * (maxval.toString().length + unit.length + 1);
+
+        s.width(s.parent().width() - (s.outerWidth(true) - s.width())).slider({
+            min: minval,
+            max: maxval,
+            value: sval.val() || initialval,
+            step: stepval,
+            range: "min",
+            values: [],
+            animate: true,
+            stop: function(e, ui) {
+                var x = Math.floor(s.slider("value"));
+                svalind.html(x + unit);
+                sval.val(x).trigger('change'); // trigger as last action
+            }
+        })
+
+        if (showsteps) {
+            s.slider("pips", {
+                rest: "label",
+                step: pipstep
+            }).slider("float", {
+                rest: 'label'
+            });
+        }
+
+        sval.data('getValue', function(){
+            return s.slider('value');
+        })
+        sval.data('setValue', function(value){
+            s.slider('value', value);
+            sval.val(value)
+            svalind.html(value + unit);
+        })
+
+    }, 200);
+</script>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-slider ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">9</span> <h3>Additional Storage [GB] - 2 </h3>
+</div>
+<div class="slider-group">
+<input name="custom[1545][6464]"
+value="0"
+type="text" style="display:none" id="custom_field_1545"
+onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+variable="storage_36900cc7695cfe" class="custom_field_1545"/>
+<div id="custom_slider_6464" class="slides left"
+style="margin:6px 20px 0px 20px !important;float:left !important;width:370px;">
+<div class="sl"></div>
+<div class="sr"></div>
+</div>
+<div id="custom_slider_6464_value_indicator" class="slider-value-indicator"
+style="font-weight:bold;font-size:14px;padding-top:3px;">
+0GB
+</div>
+</div>
+<script type="text/javascript">
+
+    setTimeout(function() {
+        var s = $('#custom_slider_6464');
+        var sval = $('#custom_field_1545');
+        var svalind = $('#custom_slider_6464_value_indicator');
+        var unit = 'GB';
+        if (typeof($('#slider').slider) != 'function') {
+            s.hide();
+            sval.show();
+            svalind.hide();
+            return false;
+        }
+
+        var maxval = parseInt('160') || 100;
+        var minval = parseInt('0') || 0;
+        var stepval = parseInt('10') || 1;
+        var initialval = parseInt('0') || 0;
+        var showsteps =  true ;
+
+        
+
+        if ((maxval - minval) / stepval > 10) {
+            var pipstep = (maxval - minval) / 10;
+        }
+
+        var size = 12 * (maxval.toString().length + unit.length + 1);
+
+        s.width(s.parent().width() - (s.outerWidth(true) - s.width())).slider({
+            min: minval,
+            max: maxval,
+            value: sval.val() || initialval,
+            step: stepval,
+            range: "min",
+            values: [],
+            animate: true,
+            stop: function(e, ui) {
+                var x = Math.floor(s.slider("value"));
+                svalind.html(x + unit);
+                sval.val(x).trigger('change'); // trigger as last action
+            }
+        })
+
+        if (showsteps) {
+            s.slider("pips", {
+                rest: "label",
+                step: pipstep
+            }).slider("float", {
+                rest: 'label'
+            });
+        }
+
+        sval.data('getValue', function(){
+            return s.slider('value');
+        })
+        sval.data('setValue', function(value){
+            s.slider('value', value);
+            sval.val(value)
+            svalind.html(value + unit);
+        })
+
+    }, 200);
+</script>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-slider ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">10</span> <h3> Additional Storage [GB] - 3 </h3>
+</div>
+<div class="slider-group">
+<input name="custom[1546][6465]"
+value="0"
+type="text" style="display:none" id="custom_field_1546"
+onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+variable="storage_46900ccc05f452" class="custom_field_1546"/>
+<div id="custom_slider_6465" class="slides left"
+style="margin:6px 20px 0px 20px !important;float:left !important;width:370px;">
+<div class="sl"></div>
+<div class="sr"></div>
+</div>
+<div id="custom_slider_6465_value_indicator" class="slider-value-indicator"
+style="font-weight:bold;font-size:14px;padding-top:3px;">
+0GB
+</div>
+</div>
+<script type="text/javascript">
+
+    setTimeout(function() {
+        var s = $('#custom_slider_6465');
+        var sval = $('#custom_field_1546');
+        var svalind = $('#custom_slider_6465_value_indicator');
+        var unit = 'GB';
+        if (typeof($('#slider').slider) != 'function') {
+            s.hide();
+            sval.show();
+            svalind.hide();
+            return false;
+        }
+
+        var maxval = parseInt('160') || 100;
+        var minval = parseInt('0') || 0;
+        var stepval = parseInt('10') || 1;
+        var initialval = parseInt('0') || 0;
+        var showsteps =  true ;
+
+        
+
+        if ((maxval - minval) / stepval > 10) {
+            var pipstep = (maxval - minval) / 10;
+        }
+
+        var size = 12 * (maxval.toString().length + unit.length + 1);
+
+        s.width(s.parent().width() - (s.outerWidth(true) - s.width())).slider({
+            min: minval,
+            max: maxval,
+            value: sval.val() || initialval,
+            step: stepval,
+            range: "min",
+            values: [],
+            animate: true,
+            stop: function(e, ui) {
+                var x = Math.floor(s.slider("value"));
+                svalind.html(x + unit);
+                sval.val(x).trigger('change'); // trigger as last action
+            }
+        })
+
+        if (showsteps) {
+            s.slider("pips", {
+                rest: "label",
+                step: pipstep
+            }).slider("float", {
+                rest: 'label'
+            });
+        }
+
+        sval.data('getValue', function(){
+            return s.slider('value');
+        })
+        sval.data('setValue', function(value){
+            s.slider('value', value);
+            sval.val(value)
+            svalind.html(value + unit);
+        })
+
+    }, 200);
+</script>
+</div>
+<div class="form-group col-12 mb-5 mt-0 option-val cart-form cart-item cf-slider ">
+<div class="d-flex flex-row align-items-center mb-3">
+<span class="cart-products-scount cart-products-scount_js pb-2">11</span> <h3> Additional Storage [GB] - 4 </h3>
+</div>
+<div class="slider-group">
+<input name="custom[1547][6466]"
+value="0"
+type="text" style="display:none" id="custom_field_1547"
+onchange="$(document).trigger('hbcart.changeform', [this]);if (typeof(simulateCart)=='function')simulateCart('#cart3');"
+variable="storage_56900cced972fa" class="custom_field_1547"/>
+<div id="custom_slider_6466" class="slides left"
+style="margin:6px 20px 0px 20px !important;float:left !important;width:370px;">
+<div class="sl"></div>
+<div class="sr"></div>
+</div>
+<div id="custom_slider_6466_value_indicator" class="slider-value-indicator"
+style="font-weight:bold;font-size:14px;padding-top:3px;">
+0GB
+</div>
+</div>
+<script type="text/javascript">
+
+    setTimeout(function() {
+        var s = $('#custom_slider_6466');
+        var sval = $('#custom_field_1547');
+        var svalind = $('#custom_slider_6466_value_indicator');
+        var unit = 'GB';
+        if (typeof($('#slider').slider) != 'function') {
+            s.hide();
+            sval.show();
+            svalind.hide();
+            return false;
+        }
+
+        var maxval = parseInt('160') || 100;
+        var minval = parseInt('0') || 0;
+        var stepval = parseInt('10') || 1;
+        var initialval = parseInt('0') || 0;
+        var showsteps =  true ;
+
+        
+
+        if ((maxval - minval) / stepval > 10) {
+            var pipstep = (maxval - minval) / 10;
+        }
+
+        var size = 12 * (maxval.toString().length + unit.length + 1);
+
+        s.width(s.parent().width() - (s.outerWidth(true) - s.width())).slider({
+            min: minval,
+            max: maxval,
+            value: sval.val() || initialval,
+            step: stepval,
+            range: "min",
+            values: [],
+            animate: true,
+            stop: function(e, ui) {
+                var x = Math.floor(s.slider("value"));
+                svalind.html(x + unit);
+                sval.val(x).trigger('change'); // trigger as last action
+            }
+        })
+
+        if (showsteps) {
+            s.slider("pips", {
+                rest: "label",
+                step: pipstep
+            }).slider("float", {
+                rest: 'label'
+            });
+        }
+
+        sval.data('getValue', function(){
+            return s.slider('value');
+        })
+        sval.data('setValue', function(value){
+            s.slider('value', value);
+            sval.val(value)
+            svalind.html(value + unit);
+        })
+
+    }, 200);
+</script>
+</div>
+</div>
+</form>
+<form action="" method="post" class="w-100" id="cartdetails" name="cartdetails">
+<input type='hidden' name='make' value='order' />
+</form>
+</div>
+<div class="col-lg-6 col-xl-4">
+<div id="orderpage-lastblock"></div>                      <section class="orderpage-summary body-bg border-top" id="orderpage-summary">
+<h3 class="mb-4 text-primary pb-3 border-bottom">Cart summary </h3>
+<div class="orderpage-summary-details">
+<table border="0" cellpadding="0" cellspacing="1" width="100%">
+<tr>
+<td colspan="2">
+Los Angeles - KVM VPS - <strong>LA-4</strong>
+</td>
+</tr>
+<tr>
+<td>
+Setup Fee
+</td>
+<td align="right">
+$0.00 USD
+</td>
+</tr>
+<tr>
+<td>
+Monthly
+</td>
+<td align="right">
+$8.99 USD
+</td>
+</tr>
+</table>
+<hr>
+</div>
+<div class="orderpage-summary-content border-bottom">
+<div class="d-flex w-100 flex-column">
+<div class="form-group orderpage-summary_bcycle bindcart_js" >
+<div class="d-flex flex-row align-items-center mb-1 mb-md-3 orderpage-summary_title">
+<h3>Change billing cycle</h3>
+</div>
+<div class="w-100">
+<select name="cycle"><option value="m" selected="selected">$8.99 USD Monthly</option><option value="q" >$18.00 USD Quarterly</option><option value="s" >$36.00 USD Semi-Annually</option><option value="a" >$72.00 USD Annually</option></select>                                </div>
+</div>
+</div>
+<form action="" method="post" class="d-flex flex-row justify-content-between align-items-center" id="promoform"
+onsubmit="return applyCoupon();">
+<input type="hidden" name="step" value="0"/>
+<input type="text" class="form-control form-control-sm mr-2 py-3" name="promocode"
+placeholder="Promotional code" aria-label="Promotional code">
+<button type="submit" class="btn btn-sm btn-outline-success py-2 btn-border1px">Submit</button>
+</form>
+<div class="d-flex justify-content-between mt-2">
+<h5>Total Recurring:</h5>
+<div class="d-flex flex-column">
+</div>
+</div>
+<div class="form-group orderpage-summary_total d-flex justify-content-between mt-2 align-items-end">
+<h3>Total Due Today:</h3>
+<div class="text-primary h1">
+<span>
+$8.99 USD
+</span>
+<span class="d-inline-block vtip_description orderpage-summary_recurring" title="Total Recurring:" data-content="
+"></span>
+<script>$('.popover').popover('dispose');$('.orderpage-summary_recurring').popover({trigger: 'hover', placement:'top', html: true});</script>
+</div>
+</div>
+</div>
+<div class="orderpage-summary_submit flex-grow-1">
+<button type="submit" class="btn btn-success btn-lg w-100" onclick="submitOrder();return false;">Order</button>
+</div>
+</section>
+</div>
+</div>
