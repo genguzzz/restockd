@@ -3,11 +3,12 @@
 //   - 商品：GET /api/v1/products?currency=HKD → data.products[]。每个商品带 pricing[]（cycle + 微单位价格，
 //     14000000 = 14.00）、stock_limited / stock_count（限量库存）与 pve_pools[]（可开通的地区资源池，
 //     available=false 时前端显示「该地区已满」）。
-//   - 同一商品可在多个资源池开通，库存按池区分，所以按「商品 × 资源池」各出一个条目。
+//   - 同一商品可在多个资源池开通，库存与价格都按池区分（pve_pools[].pricing 覆盖商品级 pricing），
+//     所以按「商品 × 资源池」各出一个条目，ID 为 {product_id}-{pool_id}。
 //   - 币种：/api/v1/meta/currencies 列出可选币种（目前只有 HKD）。
 //   - 购买页：/products?mode=periodic|hourly&region={pool_id}&product={slug}（SPA 路由）。
-//
-// 只做目录监控（库存 + 价格），不登录、不下单。
+//   - 登录与下单见 auth.go / order.go：Bearer token 登录（无验证码），下单 POST /api/v1/orders，
+//     默认支付方式 invoice 只生成待付账单（锁单），不扣余额。
 package breacloud
 
 import (
@@ -49,13 +50,14 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "BreaCloud 破云",
 		Description:     "brea.cloud（自研面板）：公开 /api/v1/products 监控各地区资源池库存与各周期价格",
-		Caps:            provider.Capabilities{Catalog: true},
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{
 			{Key: "groups", Label: "只看这些商品组", Type: provider.FieldList, Placeholder: "特惠主机", Help: "商品组名称（group_name）或组 ID，留空表示全部"},
 			{Key: "currency", Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Help: "接口 currency 参数，可选值见 /api/v1/meta/currencies"},
+			{Key: "gateway", Label: "下单支付方式", Type: provider.FieldText, Default: defaultGateway, Help: "invoice 只生成待付账单（推荐）；也可填 alipay_page / usdt / stripe，同样只建单不付款。账号默认支付方式优先"},
 		},
 	}
 }
@@ -84,32 +86,35 @@ func New(site domain.Site) (provider.Provider, error) {
 func (p *Provider) Meta() provider.Meta { return meta() }
 
 type rawProduct struct {
-	ID           int    `json:"id"`
-	GID          *int   `json:"gid"`
-	GroupName    string `json:"group_name"`
-	Name         string `json:"name"`
-	Slug         string `json:"slug"`
-	Description  string `json:"description"`
-	Status       string `json:"status"`
-	ProductType  string `json:"product_type"`
-	BillingMode  string `json:"billing_mode"`
-	StockLimited bool   `json:"stock_limited"`
-	StockCount   int    `json:"stock_count"`
-	CPUCores     int    `json:"cpu_cores"`
-	MemoryMB     int    `json:"memory_mb"`
-	DiskGB       int    `json:"disk_gb"`
-	Bandwidth    int    `json:"bandwidth_mbps"`
-	TrafficGB    int    `json:"traffic_quota_gb"`
-	TrafficUnltd bool   `json:"traffic_unlimited"`
-	TrafficMode  string `json:"traffic_mode"`
-	FreeIPv4     int    `json:"free_ipv4_count"`
-	FreeIPv6     int    `json:"free_ipv6_count"`
-	Pricing      []struct {
-		Cycle    string `json:"cycle"`
-		Price    int64  `json:"price"`
-		SetupFee int64  `json:"setup_fee"`
-	} `json:"pricing"`
-	Pools []rawPool `json:"pve_pools"`
+	ID           int          `json:"id"`
+	GID          *int         `json:"gid"`
+	GroupName    string       `json:"group_name"`
+	Name         string       `json:"name"`
+	Slug         string       `json:"slug"`
+	Description  string       `json:"description"`
+	Status       string       `json:"status"`
+	ProductType  string       `json:"product_type"`
+	BillingMode  string       `json:"billing_mode"`
+	StockLimited bool         `json:"stock_limited"`
+	StockCount   int          `json:"stock_count"`
+	MaxPerClient int          `json:"max_per_client"`
+	CPUCores     int          `json:"cpu_cores"`
+	MemoryMB     int          `json:"memory_mb"`
+	DiskGB       int          `json:"disk_gb"`
+	Bandwidth    int          `json:"bandwidth_mbps"`
+	TrafficGB    int          `json:"traffic_quota_gb"`
+	TrafficUnltd bool         `json:"traffic_unlimited"`
+	TrafficMode  string       `json:"traffic_mode"`
+	FreeIPv4     int          `json:"free_ipv4_count"`
+	FreeIPv6     int          `json:"free_ipv6_count"`
+	Pricing      []rawPricing `json:"pricing"`
+	Pools        []rawPool    `json:"pve_pools"`
+}
+
+type rawPricing struct {
+	Cycle    string `json:"cycle"`
+	Price    int64  `json:"price"`
+	SetupFee int64  `json:"setup_fee"`
 }
 
 type rawPool struct {
@@ -119,6 +124,10 @@ type rawPool struct {
 	Enabled   *bool  `json:"enabled"`
 	Online    *bool  `json:"online"`
 	Available *bool  `json:"available"`
+	// BillingMode 池支持的计费方式，如 "periodic" 或 "hourly,periodic"。
+	BillingMode string `json:"billing_mode"`
+	// Pricing 该池的价格（各池不同）；缺省时用商品级 pricing。
+	Pricing []rawPricing `json:"pricing"`
 }
 
 var cycles = map[string]domain.BillingCycle{
@@ -213,14 +222,7 @@ func (p *Provider) products(raw rawProduct) []domain.Product {
 	if raw.BillingMode != "" {
 		base.Specs.Extra["billing_mode"] = raw.BillingMode
 	}
-	for _, pricing := range raw.Pricing {
-		cycle, ok := cycles[strings.ToLower(pricing.Cycle)]
-		if !ok {
-			continue
-		}
-		base.Prices = append(base.Prices, domain.Price{Cycle: cycle, Amount: p.money(pricing.Price), Setup: p.money(pricing.SetupFee), RefID: pricing.Cycle})
-	}
-	base.SortPrices()
+	base.Prices = p.prices(raw.Pricing)
 
 	var pools []rawPool
 	for _, pool := range raw.Pools {
@@ -249,9 +251,29 @@ func (p *Provider) products(raw rawProduct) []domain.Product {
 		product.Specs.Location = pool.Location
 		product.URL = p.productURL(raw, pool.PoolID)
 		product.Stock = stock(raw, pool)
+		if len(pool.Pricing) > 0 {
+			product.Prices = p.prices(pool.Pricing)
+		}
 		out = append(out, product)
 	}
 	return out
+}
+
+// prices 站点周期价格 → domain.Price；同一周期重复出现时取第一条（池价格表里常见重复项）。
+func (p *Provider) prices(list []rawPricing) []domain.Price {
+	var out []domain.Price
+	seen := map[domain.BillingCycle]bool{}
+	for _, pricing := range list {
+		cycle, ok := cycles[strings.ToLower(pricing.Cycle)]
+		if !ok || seen[cycle] {
+			continue
+		}
+		seen[cycle] = true
+		out = append(out, domain.Price{Cycle: cycle, Amount: p.money(pricing.Price), Setup: p.money(pricing.SetupFee), RefID: pricing.Cycle})
+	}
+	product := domain.Product{Prices: out}
+	product.SortPrices()
+	return product.Prices
 }
 
 // stock 资源池可开通（available 且在线）且商品未限量或限量有余时有货；限量时给出剩余数。

@@ -175,7 +175,25 @@
       "location": "伦敦",
       "enabled": true,
       "online": true,
-      "available": true
+      "available": true,
+      "billing_mode": "periodic",
+      "pricing": [
+       {
+        "cycle": "monthly",
+        "price": 60500000,
+        "setup_fee": 0
+       },
+       {
+        "cycle": "annually",
+        "price": 726000000,
+        "setup_fee": 0
+       },
+       {
+        "cycle": "monthly",
+        "price": 60500000,
+        "setup_fee": 0
+       }
+      ]
      },
      {
       "pool_id": 13,

@@ -92,9 +92,13 @@ func TestCatalog(t *testing.T) {
 		t.Fatalf("unavailable pool should be out of stock: %+v", full.Stock)
 	}
 
+	if paris := got["83-13"]; len(paris.Prices) != 6 || paris.Prices[5].Cycle != domain.CycleTriennially || paris.Prices[5].Amount.Cents != 59400 {
+		t.Fatalf("multi-cycle prices wrong: %+v", paris.Prices)
+	}
+	// 伦敦池有自己的价格表（含重复周期），覆盖商品级价格。
 	standard := got["83-14"]
-	if len(standard.Prices) != 6 || standard.Prices[5].Cycle != domain.CycleTriennially || standard.Prices[5].Amount.Cents != 59400 {
-		t.Fatalf("multi-cycle prices wrong: %+v", standard.Prices)
+	if len(standard.Prices) != 2 || standard.Prices[0].Amount.Cents != 6050 || standard.Prices[1].Cycle != domain.CycleAnnually || standard.Prices[1].Amount.Cents != 72600 {
+		t.Fatalf("pool prices wrong: %+v", standard.Prices)
 	}
 	if standard.Region != "英国 伦敦" || !standard.Stock.Status.Orderable() {
 		t.Fatalf("london pool wrong: %+v", standard)
