@@ -5,8 +5,8 @@
 //   - 分类：GET /api/v1/categories 返回一级分类（地区，如「中国香港」）及其 children（线路，如「HK BGP」），
 //     商品只带二级分类，地区要从一级分类反查；分类变化很少，缓存一段时间。
 //   - 购买页：/buy/{二级分类 slug}（SPA 路由）。
-//
-// 只做目录监控（库存 + 价格），不登录、不下单。
+//   - 登录与下单见 auth.go / order.go：Cookie 会话（pmt_access 15 分钟 + pmt_refresh 30 天滚动），登录要过 hCaptcha；
+//     下单走购物车 → POST /api/v1/checkout，只生成待付账单。
 package isvoro
 
 import (
@@ -28,6 +28,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -52,7 +53,8 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "Isvoro",
 		Description:     "isvoro.com（自研面板）：公开 /api/v1/products 监控库存（剩余台数）与各周期价格",
-		Caps:            provider.Capabilities{Catalog: true},
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, SessionCheck: true, Login: true, Cancel: true},
+		Captcha:         []solver.Kind{solver.KindHCaptcha},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
@@ -60,6 +62,7 @@ func meta() provider.Meta {
 			{Key: "categories", Label: "只看这些分类", Type: provider.FieldList, Placeholder: "中国香港,US9929", Help: "一级（地区）或二级（线路）分类的名称或 slug，留空表示全部"},
 			{Key: "exclude_categories", Label: "排除分类", Type: provider.FieldList, Default: defaultExclude, Help: "分类名称或 slug；默认排除物理机（人工交付，库存数不可信）"},
 			{Key: "currency", Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Help: "取该币种的价格，站点未给该币种时用第一个币种"},
+			{Key: "gateway", Label: "下单支付方式", Type: provider.FieldText, Placeholder: "支付宝", Help: "结算网关的 ID、名称或扩展名（如 65 / 支付宝 / USDT_TRC20），留空用站点列出的第一个；只建账单不付款。账号默认支付方式优先"},
 		},
 	}
 }
@@ -74,6 +77,8 @@ type Provider struct {
 	mu         sync.Mutex
 	categories map[int]rawCategory
 	catFetched time.Time
+	// slugs 商品 ID → slug（下单时按 slug 取商品详情），目录轮询时顺带更新。
+	slugs map[int]string
 }
 
 // New 构造实例。
@@ -172,20 +177,9 @@ func (n *flexNumber) UnmarshalJSON(data []byte) error {
 // Catalog 实现 provider.Provider。
 func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
 	categories := p.loadCategories(ctx, env)
-	var products []rawProduct
-	for page := 1; page <= maxPages; page++ {
-		var resp envelope[[]rawProduct]
-		path := fmt.Sprintf("/api/v1/products?per_page=%d&page=%d", perPage, page)
-		if err := p.get(ctx, env, path, &resp); err != nil {
-			return domain.Catalog{}, fmt.Errorf("products page %d: %w", page, err)
-		}
-		products = append(products, resp.Data...)
-		if resp.Meta == nil || page >= resp.Meta.TotalPages {
-			break
-		}
-	}
-	if len(products) == 0 {
-		return domain.Catalog{}, errors.New("products: empty response")
+	products, err := p.listProducts(ctx, env)
+	if err != nil {
+		return domain.Catalog{}, err
 	}
 	out := domain.Catalog{}
 	for _, raw := range products {
@@ -194,6 +188,35 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 		}
 	}
 	return out, nil
+}
+
+// listProducts 分页取全部商品，并更新 ID → slug 缓存。
+func (p *Provider) listProducts(ctx context.Context, env provider.Env) ([]rawProduct, error) {
+	var products []rawProduct
+	for page := 1; page <= maxPages; page++ {
+		var resp envelope[[]rawProduct]
+		path := fmt.Sprintf("/api/v1/products?per_page=%d&page=%d", perPage, page)
+		if err := p.get(ctx, env, path, &resp); err != nil {
+			return nil, fmt.Errorf("products page %d: %w", page, err)
+		}
+		products = append(products, resp.Data...)
+		if resp.Meta == nil || page >= resp.Meta.TotalPages {
+			break
+		}
+	}
+	if len(products) == 0 {
+		return nil, errors.New("products: empty response")
+	}
+	slugs := make(map[int]string, len(products))
+	for _, raw := range products {
+		if raw.Slug != "" {
+			slugs[raw.ID] = raw.Slug
+		}
+	}
+	p.mu.Lock()
+	p.slugs = slugs
+	p.mu.Unlock()
+	return products, nil
 }
 
 // loadCategories 取分类树（id → 分类，含父级），带缓存；失败时沿用旧缓存，再不行返回空表（地区退回从名称推断）。

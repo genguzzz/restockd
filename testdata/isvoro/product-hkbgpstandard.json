@@ -1,0 +1,117 @@
+{
+ "code": 0,
+ "message": "success",
+ "data": {
+  "category": {
+   "id": 47,
+   "slug": "hkbgp",
+   "name": "HK BGP",
+   "image": "1",
+   "parent_id": 24,
+   "full_slug": null,
+   "sort": 4,
+   "hidden": false,
+   "created_at": "2026-05-27T10:03:21+08:00",
+   "updated_at": "2026-09-21T06:19:56+08:00"
+  },
+  "checkout_fields": [
+   {
+    "label": "操作系统",
+    "name": "os",
+    "options": [
+     {
+      "label": "Centos 7",
+      "value": 34
+     },
+     {
+      "label": "Debian 12",
+      "value": 22
+     },
+     {
+      "label": "Debian 13",
+      "value": 33
+     },
+     {
+      "label": "Ubuntu 22",
+      "value": 24
+     },
+     {
+      "label": "Ubuntu 24.04",
+      "value": 32
+     }
+    ],
+    "required": true,
+    "type": "select"
+   }
+  ],
+  "description": "",
+  "extension": "Proxmox",
+  "hidden": false,
+  "id": 160,
+  "ip_available": true,
+  "name": "HK BGP Standard",
+  "per_user_limit": null,
+  "plans": [
+   {
+    "id": 316,
+    "name": "月",
+    "priceable_type": "App\\Models\\Product",
+    "priceable_id": 160,
+    "type": "recurring",
+    "billing_period": 1,
+    "billing_unit": "month",
+    "sort": null,
+    "hidden": false,
+    "prices": [
+     {
+      "id": 309,
+      "price": 59,
+      "setup_fee": null,
+      "currency_code": "CNY",
+      "plan_id": 316
+     }
+    ]
+   },
+   {
+    "id": 317,
+    "name": "年",
+    "priceable_type": "App\\Models\\Product",
+    "priceable_id": 160,
+    "type": "recurring",
+    "billing_period": 1,
+    "billing_unit": "year",
+    "sort": null,
+    "hidden": false,
+    "prices": [
+     {
+      "id": 310,
+      "price": 590,
+      "setup_fee": null,
+      "currency_code": "CNY",
+      "plan_id": 317
+     }
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "key": "bandwidth_limit",
+    "value": "1024"
+   },
+   {
+    "key": "cores",
+    "value": "2"
+   },
+   {
+    "key": "disk",
+    "value": "20"
+   },
+   {
+    "key": "memory",
+    "value": "2048"
+   }
+  ],
+  "slug": "hkbgpstandard",
+  "stock": 3
+ }
+}
