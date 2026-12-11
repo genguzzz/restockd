@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -291,9 +292,14 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 		return 0, err
 	}
 	started := time.Now()
+	watches, err := e.store.ListWatches(ctx, site.ID)
+	if err != nil {
+		return 0, err
+	}
 	var catalog domain.Catalog
 	c, err := e.prepare(ctx, site, site.MonitorAccount)
 	if err == nil {
+		c.env.Watched = watchedProducts(watches)
 		// 只有声明「库存需登录」的站点才在无 Cookie 时预先登录；公开库存先直接拉。
 		err = e.run(ctx, c, runner.provider.Meta().Caps.StockNeedsLogin, func() error {
 			var catalogErr error
@@ -330,10 +336,6 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 		e.recordEvent(ctx, event, message)
 	}
 	e.log.Debug("polled", "site", site.ID, "products", len(catalog.Products), "promo", promoCode(catalog.Promo), "elapsed", time.Since(started))
-	watches, err := e.store.ListWatches(ctx, site.ID)
-	if err != nil {
-		return len(catalog.Products), err
-	}
 	watched := watchIndex(watches)
 	if idSchemeChanged(previous, catalog.Products) {
 		// 商品 ID 与上次完全不重合：适配器换了 ID 体系（如 usvps24 数字 ID → slug），按首次抓取处理，
@@ -390,6 +392,17 @@ func idSchemeChanged(previous, current []domain.Product) bool {
 		}
 	}
 	return true
+}
+
+// watchedProducts 启用中的关注规则（通知或自动锁单）所指的商品 ID，去重。
+func watchedProducts(watches []domain.Watch) []string {
+	var ids []string
+	for _, watch := range watches {
+		if watch.Enabled && watch.ProductID != "" && !slices.Contains(ids, watch.ProductID) {
+			ids = append(ids, watch.ProductID)
+		}
+	}
+	return ids
 }
 
 // watchIndex 商品 ID → 是否有启用的通知型关注。

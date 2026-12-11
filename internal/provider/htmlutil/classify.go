@@ -32,6 +32,7 @@ var regionRules = []classifyRule{
 	{regexp.MustCompile(`(?i)taiwan|taipei|台[湾灣]|台北`), "中国台湾"},
 	{regexp.MustCompile(`(?i)korea|seoul|韩国|首尔`), "韩国 首尔"},
 	{regexp.MustCompile(`(?i)london|united\s*kingdom|\buk\b|英国|伦敦`), "英国 伦敦"},
+	{regexp.MustCompile(`(?i)dubai|\buae\b|迪拜`), "阿联酋 迪拜"},
 	{regexp.MustCompile(`(?i)united\s*states|\busa\b|\bus\b|美国`), "美国"},
 }
 

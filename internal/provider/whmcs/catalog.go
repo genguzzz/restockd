@@ -1,4 +1,5 @@
-// Package whmcs 通用 WHMCS 适配器：解析商品组页面（Lagom / standard_cart / twenty-one 主题）获取库存与价格，
+// Package whmcs 通用 WHMCS 适配器：解析商品组页面（Lagom / standard_cart / twenty-one 主题，以及 v5 时代的
+// cartbox 旧版模板）获取库存与价格，
 // 按标准购物车流程（add → confproduct → 优惠码 → checkout）锁单，生成未支付订单与账单。
 package whmcs
 
@@ -40,7 +41,7 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "WHMCS",
-		Description:     "通用 WHMCS 站点（Lagom / standard_cart / twenty-one 主题），按商品组页面监控，购物车流程锁单",
+		Description:     "通用 WHMCS 站点（Lagom / standard_cart / twenty-one 主题及旧版 cartbox 模板），按商品组页面监控，购物车流程锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, ProductRefresh: true},
 		MinInterval:     20 * time.Second,
 		DefaultInterval: 60 * time.Second,
@@ -50,6 +51,9 @@ func meta() provider.Meta {
 			{Key: configGroups, Label: "商品组", Type: provider.FieldList, Required: true, Placeholder: "cox-isp-vps", Help: "store/<组名> 中的组名或 cart.php?gid=<数字>，逗号或换行分隔"},
 			{Key: configCurrency, Label: "默认货币", Type: provider.FieldText, Default: "USD", Help: "价格只写 $ 时按此货币解析"},
 			{Key: configLocation, Label: "机房位置", Type: provider.FieldText, Help: "页面未标注时显示的位置"},
+			{Key: configProbeAddStock, Label: "加购探测库存", Type: provider.FieldBool, Default: "false", Help: "商品组页不显示库存时（旧版 cartbox 模板），逐个请求 cart.php?a=add&pid=N 判断有无货；只探测关注中的商品和下方固定列表，其余显示未知"},
+			{Key: configProbeProducts, Label: "固定探测商品", Type: provider.FieldList, Placeholder: "46, 108", Help: "无论是否关注都探测的商品 ID（pid），逗号分隔"},
+			{Key: configProbeDelay, Label: "探测间隔（秒）", Type: provider.FieldText, Default: "3", Help: "两次加购探测之间的等待，站点对频繁请求敏感时调大"},
 		},
 	}
 }
@@ -60,12 +64,16 @@ type Provider struct {
 	groups   []string
 	currency string
 	location string
+	// probe 加购探测库存（页面不显示库存的旧版模板用）。
+	probe probeConfig
 
 	mu sync.Mutex
 	// checkoutCaptcha 最近见到的结算页验证码，锁单时据此提前求解。
 	checkoutCaptcha *pageCaptcha
 	// routeParam 站点未开 WHMCS 短网址（/store/... 404），改用 index.php?rp=/store/...。
 	routeParam bool
+	// lastProbe 最近的加购探测结果（pid → 结果），见 applyRecentProbes。
+	lastProbe map[string]probeResult
 	// loginPath 最近一次找到登录表单的路径，避免未开短网址的站点每次登录与重试都先吃一次 /login 404。
 	loginPath string
 }
@@ -80,7 +88,11 @@ func New(site domain.Site) (provider.Provider, error) {
 	if currency == "" {
 		currency = "USD"
 	}
-	return &Provider{baseURL: strings.TrimRight(site.BaseURL, "/"), groups: groups, currency: currency, location: site.Config[configLocation]}, nil
+	probe, err := parseProbeConfig(site.Config)
+	if err != nil {
+		return nil, err
+	}
+	return &Provider{baseURL: strings.TrimRight(site.BaseURL, "/"), groups: groups, currency: currency, location: site.Config[configLocation], probe: probe}, nil
 }
 
 // Meta 实现 provider.Provider。
@@ -124,6 +136,9 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 		}
 		catalog.Products = append(catalog.Products, products...)
 	}
+	if p.probe.enabled {
+		p.probeStocks(ctx, env, catalog.Products, p.probeTargets(catalog.Products, env.Watched))
+	}
 	return catalog, nil
 }
 
@@ -131,6 +146,7 @@ var _ provider.ProductRefresher = (*Provider)(nil)
 
 // RefreshProduct 实现 provider.ProductRefresher：仅抓取该商品所属分组页面，
 // 多分组 WHMCS 站点可避免拉取其余分组，同时保留卡片上的精确库存数、价格与规格。
+// 开了加购探测且页面看不出库存时，再对这一个商品做一次加购探测。
 func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current domain.Product) (domain.Product, error) {
 	group := strings.TrimSpace(current.Group)
 	if group == "" && len(p.groups) == 1 {
@@ -143,9 +159,12 @@ func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current
 	if err != nil {
 		return domain.Product{}, err
 	}
-	for _, prod := range products {
+	for i, prod := range products {
 		if prod.ID == current.ID {
-			return prod, nil
+			if p.probe.enabled && prod.Stock.Status == domain.StockUnknown {
+				p.probeStocks(ctx, env, products, []int{i})
+			}
+			return products[i], nil
 		}
 	}
 	return domain.Product{}, provider.ErrNotSupported
@@ -215,6 +234,9 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 			products = append(products, product)
 		}
 	})
+	if len(products) == 0 && hasLegacyCart(doc) {
+		products = p.parseLegacyGroup(doc, group, pageURL, now)
+	}
 	if len(products) == 0 && doc.Find("form#frmProductDomain, #order-standard_cart, .products, .packages").Length() == 0 {
 		return nil, fmt.Errorf("no products found on page")
 	}
@@ -283,6 +305,10 @@ var (
 	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
 	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:]\s*|\s+)(.+)$`)
 	ipLabelPattern       = regexp.MustCompile(`(?i)^(?:IPv4|IP)\s*[：:]\s*(.+)$`)
+	// 旧版模板「SSD: 40 GB RAID-10」「CPU: 3x Intel Xeon」「Link speed: 1 Gigabit」。
+	diskLabelPattern      = regexp.MustCompile(`(?i)^(?:SSD|NVMe|HDD|Disk|Storage|硬盘|磁盘)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
+	cpuLabelPattern       = regexp.MustCompile(`(?i)^(?:CPU|vCPU|Cores?|处理器)\s*[：:]\s*(\d{1,3})\s*(?:x\b|vCPU|cores?|核|$)`)
+	bandwidthLabelPattern = regexp.MustCompile(`(?i)^(?:Link\s*speed|Port(?:\s*speed)?|Uplink|带宽|端口)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(Gigabit|Gbps|Gbit|G|Megabit|Mbps|Mbit|M)\b`)
 )
 
 // specRule 一个规格字段的识别规则：字段未设置时依次试 patterns，第一个命中的交给 set 写入。
@@ -314,21 +340,21 @@ var specRules = []specRule{
 		set:      func(s *domain.Specs, m []string) { s.TrafficGB = sizeGB(m[1], m[2]) },
 	},
 	{
-		patterns: []*regexp.Regexp{diskPattern},
+		patterns: []*regexp.Regexp{diskLabelPattern, diskPattern},
 		unset:    func(s *domain.Specs) bool { return s.DiskGB == 0 },
 		set:      func(s *domain.Specs, m []string) { s.DiskGB = sizeGB(m[1], m[2]) },
 	},
 	{
-		patterns: []*regexp.Regexp{cpuPattern},
+		patterns: []*regexp.Regexp{cpuLabelPattern, cpuPattern},
 		unset:    func(s *domain.Specs) bool { return s.CPU == "" },
 		set:      func(s *domain.Specs, m []string) { s.CPU = m[1] },
 	},
 	{
-		patterns: []*regexp.Regexp{bandwidthPattern},
+		patterns: []*regexp.Regexp{bandwidthLabelPattern, bandwidthPattern},
 		unset:    func(s *domain.Specs) bool { return s.BandwidthMbps == 0 },
 		set: func(s *domain.Specs, m []string) {
 			value, _ := strconv.ParseFloat(m[1], 64)
-			if strings.EqualFold(m[2], "Gbps") {
+			if strings.HasPrefix(strings.ToUpper(m[2]), "G") {
 				value *= 1000
 			}
 			s.BandwidthMbps = int(value)
@@ -343,8 +369,13 @@ var specRules = []specRule{
 
 // parseSpecs 从特性列表逐行识别规格：每行跑一遍所有未设置字段的规则（一行可含多项），都没命中的行进入 Extra。
 func parseSpecs(node *goquery.Selection) domain.Specs {
-	specs := domain.Specs{Extra: map[string]string{}}
 	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs").First().Html()
+	return parseSpecsHTML(content)
+}
+
+// parseSpecsHTML 按行识别一段特性 HTML（<br> / li / p 分行）。
+func parseSpecsHTML(content string) domain.Specs {
+	specs := domain.Specs{Extra: map[string]string{}}
 	extraIndex := 0
 	for _, block := range linePattern.Split(content, -1) {
 		for _, line := range strings.Split(stripTags(block), "\n") {

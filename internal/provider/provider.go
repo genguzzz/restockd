@@ -116,6 +116,9 @@ type Env struct {
 	// SMS 收短信验证码（smshub）；未配置为 nil。
 	SMS sms.Receiver
 	Log *slog.Logger
+	// Watched 本站启用中的关注规则所指的商品 ID（整站轮询时由引擎填入，其余调用可能为空）。
+	// 库存需要逐个商品额外请求才能确定的适配器据此只探测关注中的商品。
+	Watched []string
 }
 
 // AccountID 当前账号 ID，匿名为空。
