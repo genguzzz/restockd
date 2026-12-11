@@ -14,20 +14,30 @@ import (
 	"time"
 )
 
-// ErrNoCode no SMS with a code reached the number before the timeout.
-var ErrNoCode = errors.New("no SMS code received")
+// ErrNoCode no message with a code reached the number (or mailbox) before the timeout.
+var ErrNoCode = errors.New("no verification code received")
 
 // Receiver waits for the verification code sent to a phone number after `since`.
 type Receiver interface {
 	WaitCode(ctx context.Context, to string, since time.Time) (string, error)
 }
 
-// Client talks to smshub's /api/wait.
+// Client talks to smshub's /api/wait. mailhub serves the same /api/wait contract for email codes,
+// so the same client waits for those too (set Service for error messages).
 type Client struct {
 	URL     string
 	Token   string
 	Timeout time.Duration
 	HTTP    *http.Client
+	// Service names the hub in error messages; empty means smshub.
+	Service string
+}
+
+func (c *Client) service() string {
+	if c.Service == "" {
+		return "smshub"
+	}
+	return c.Service
 }
 
 // WaitCode blocks until smshub reports a message with a code for `to` received after since (minus a
@@ -55,7 +65,7 @@ func (c *Client) WaitCode(ctx context.Context, to string, since time.Time) (stri
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("smshub: %w", err)
+		return "", fmt.Errorf("%s: %w", c.service(), err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
@@ -64,14 +74,14 @@ func (c *Client) WaitCode(ctx context.Context, to string, since time.Time) (stri
 	case http.StatusNotFound:
 		return "", fmt.Errorf("%w for %s within %s", ErrNoCode, to, timeout)
 	default:
-		return "", fmt.Errorf("smshub: HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return "", fmt.Errorf("%s: HTTP %d %s", c.service(), resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var message struct {
 		Code string `json:"code"`
 		From string `json:"from"`
 	}
 	if err := json.Unmarshal(body, &message); err != nil {
-		return "", fmt.Errorf("smshub: %w", err)
+		return "", fmt.Errorf("%s: %w", c.service(), err)
 	}
 	if message.Code == "" {
 		return "", fmt.Errorf("%w: message from %s has no code", ErrNoCode, message.From)

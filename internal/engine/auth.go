@@ -53,6 +53,7 @@ func (e *Engine) prepareWithEgress(ctx context.Context, site domain.Site, accoun
 	c.env.Client = client
 	c.env.Solver = e.currentSolver()
 	c.env.SMS = e.smsReceiver()
+	c.env.Mail = e.mailReceiver()
 	if primaryEgress != "" {
 		c.env.Log = e.log.With("site", site.ID, "egress", primaryEgress)
 	} else {

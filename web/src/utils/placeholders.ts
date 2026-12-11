@@ -12,4 +12,5 @@ export const URL_TEXT = {
   flaresolverr: 'http://127.0.0.1:8191',
   externalSolver: 'https://solver.example.com/solve',
   smshub: 'http://127.0.0.1:8099',
+  mailhub: 'http://127.0.0.1:8096',
 } as const

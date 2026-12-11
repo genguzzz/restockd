@@ -115,7 +115,9 @@ type Env struct {
 	Solver  solver.Solver
 	// SMS 收短信验证码（smshub）；未配置为 nil。
 	SMS sms.Receiver
-	Log *slog.Logger
+	// Mail 收邮件验证码（mailhub），发往账号登录邮箱；未配置为 nil。
+	Mail sms.Receiver
+	Log  *slog.Logger
 	// Watched 本站启用中的关注规则所指的商品 ID（整站轮询时由引擎填入，其余调用可能为空）。
 	// 库存需要逐个商品额外请求才能确定的适配器据此只探测关注中的商品。
 	Watched []string

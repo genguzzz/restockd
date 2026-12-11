@@ -38,6 +38,7 @@ type Settings struct {
 	Orders       OrderSettings         `json:"orders"`
 	Accounts     AccountSettings       `json:"accounts"`
 	SMS          SMSSettings           `json:"sms"`
+	Mail         MailSettings          `json:"mail"`
 	NotifyEvents []string              `json:"notify_events"`
 }
 
@@ -114,6 +115,14 @@ type SMSSettings struct {
 	TimeoutSec int    `json:"timeout_sec"`
 }
 
+// MailSettings 邮件验证码来源（mailhub，/api/wait 与 smshub 同构）；URL 为空表示不启用，
+// 站点登录要邮件验证码（如搬瓦工新设备验证）时自动登录会失败，只能手动粘贴 Cookie。
+type MailSettings struct {
+	URL        string `json:"url"`
+	Token      string `json:"token"`
+	TimeoutSec int    `json:"timeout_sec"`
+}
+
 // AccountSettings 账号巡检。
 type AccountSettings struct {
 	// CheckIntervalMin 定期校验登录状态的间隔（分钟），0 关闭。会话失效时自动登录，密码被拒则移出号池并告警。
@@ -143,6 +152,7 @@ func (s Settings) Redacted() Settings {
 	s.Bark.DeviceURLs = mask(s.Bark.DeviceURLs)
 	s.Solver.ExternalToken = mask(s.Solver.ExternalToken)
 	s.SMS.Token = mask(s.SMS.Token)
+	s.Mail.Token = mask(s.Mail.Token)
 	proxies := make([]egress.Proxy, len(s.Egress.Proxies))
 	for i, proxy := range s.Egress.Proxies {
 		proxy.URL = redactProxyURL(proxy.URL)
@@ -161,6 +171,7 @@ func (s Settings) withSecretsFrom(current Settings) Settings {
 	s.Bark.DeviceURLs = keep(s.Bark.DeviceURLs, current.Bark.DeviceURLs)
 	s.Solver.ExternalToken = keep(s.Solver.ExternalToken, current.Solver.ExternalToken)
 	s.SMS.Token = keep(s.SMS.Token, current.SMS.Token)
+	s.Mail.Token = keep(s.Mail.Token, current.Mail.Token)
 	stored := map[string]string{}
 	for _, proxy := range current.Egress.Proxies {
 		stored[proxy.ID] = proxy.URL
@@ -302,4 +313,13 @@ func (e *Engine) smsReceiver() sms.Receiver {
 		return nil
 	}
 	return &sms.Client{URL: strings.TrimSpace(settings.URL), Token: settings.Token, Timeout: time.Duration(settings.TimeoutSec) * time.Second}
+}
+
+// mailReceiver 按当前设置构造 mailhub 客户端（接口与 smshub 相同：/api/wait?to=&since=&timeout=）；未配置返回 nil。
+func (e *Engine) mailReceiver() sms.Receiver {
+	settings := e.Settings().Mail
+	if strings.TrimSpace(settings.URL) == "" {
+		return nil
+	}
+	return &sms.Client{URL: strings.TrimSpace(settings.URL), Token: settings.Token, Timeout: time.Duration(settings.TimeoutSec) * time.Second, Service: "mailhub"}
 }

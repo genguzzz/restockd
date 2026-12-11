@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 
@@ -43,6 +44,13 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 
 func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
 	form, loginPage, err := p.findLoginForm(ctx, env)
+	if err == nil && form == nil && loginPage != nil && deviceAuthForm(loginPage.doc) != nil {
+		// 上次登录停在新设备验证页（验证码可能早已过期）：退出后重新走密码登录，让站点发新码。
+		if _, logoutErr := fetchPage(ctx, env, &fetch.Request{Method: http.MethodGet, URL: p.baseURL + "/logout.php"}); logoutErr != nil {
+			return provider.SessionInfo{}, fmt.Errorf("leave pending device verification: %w", logoutErr)
+		}
+		form, loginPage, err = p.findLoginForm(ctx, env)
+	}
 	if err != nil {
 		return provider.SessionInfo{}, err
 	}
@@ -76,11 +84,19 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 		return p.CheckSession(ctx, env)
 	}
 	action := htmlutil.Resolve(formURL, form.AttrOr("action", formURL))
+	submittedAt := time.Now()
 	submitted, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodPost, URL: action, Form: values})
 	if err != nil {
 		return provider.SessionInfo{}, err
 	}
 	result := submitted.doc
+	if deviceForm := deviceAuthForm(result); deviceForm != nil {
+		// 密码已通过，站点要求新设备邮件验证码。
+		if err := p.completeDeviceAuth(ctx, env, submitted, deviceForm, creds.Username, submittedAt); err != nil {
+			return provider.SessionInfo{}, err
+		}
+		return p.CheckSession(ctx, env)
+	}
 	if passwordForm(result) != nil {
 		message := errorMessage(result)
 		if message == "" {

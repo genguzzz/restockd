@@ -125,7 +125,7 @@ func maintenanceError(title string) error {
 }
 
 func isLoginPage(doc *goquery.Document, finalURL string) bool {
-	if strings.Contains(finalURL, "/login") || strings.Contains(finalURL, "login.php") {
+	if strings.Contains(finalURL, "/login") || strings.Contains(finalURL, "login.php") || strings.Contains(finalURL, "browser_auth.php") {
 		return true
 	}
 	return doc.Find(`form input[name="password"]`).Length() > 0 && doc.Find(`a[href*="logout"]`).Length() == 0 && doc.Find(`input[name="username"], input[name="email"]`).Length() > 0
@@ -461,6 +461,7 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, spec domain
 		values.Set("billingcycle", string(spec.Cycle))
 	}
 	applyServerFields(values, spec)
+	acknowledgeRequired(form, values)
 	applyOSSelection(form, values, spec.OS)
 	for key, value := range spec.Options {
 		values.Set(key, value)
@@ -545,6 +546,30 @@ func applyServerFields(values url.Values, spec domain.OrderSpec) {
 	if _, ok := values["ns2prefix"]; ok && values.Get("ns2prefix") == "" {
 		values.Set("ns2prefix", "ns2")
 	}
+}
+
+// acknowledgeRequired 勾选配置页上必填的自定义字段复选框：这类字段是「我已知晓 IPv6 Only」之类的确认项
+// （如 Ciallo 的 customfield[56]），不勾 AJAX 校验会报「… is required」。非必填的不动。
+func acknowledgeRequired(form *goquery.Selection, values url.Values) {
+	form.Find(`input[type="checkbox"][name^="customfield"]`).Each(func(_ int, box *goquery.Selection) {
+		name := box.AttrOr("name", "")
+		if values.Get(name) != "" || !requiredField(form, box) {
+			return
+		}
+		values.Set(name, box.AttrOr("value", "on"))
+	})
+}
+
+// requiredField 字段带 required 属性，或其 label（包裹它的或 for 指向它的）标了必填星号。
+func requiredField(form *goquery.Selection, field *goquery.Selection) bool {
+	if _, ok := field.Attr("required"); ok {
+		return true
+	}
+	labels := field.ParentsFiltered("label")
+	if id := field.AttrOr("id", ""); id != "" {
+		labels = labels.AddSelection(form.Find(`label[for="` + id + `"]`))
+	}
+	return labels.Find(".required").Length() > 0 || strings.Contains(labels.Text(), "*")
 }
 
 // applyOSSelection 若下单参数指定了系统（值或名称子串，如 "Debian 13" / "171"），在配置表单的下拉项里匹配并填入。
@@ -658,13 +683,14 @@ func isHidden(node *goquery.Selection) bool {
 }
 
 func fillTotals(doc *goquery.Document, currency string, quote *domain.Quote) {
-	if money, ok := htmlutil.ParseMoney(doc.Find("#totalDueToday, .total-due-today .amt, #totalCartPrice, .order-summary .total, .nhb-co-total strong, .nhb-co-sum-total strong").First().Text(), currency); ok {
+	// tr.due / tr.summary：WHMCS 5 旧版结算页（如搬瓦工）的表格行。
+	if money, ok := htmlutil.ParseMoney(doc.Find("#totalDueToday, .total-due-today .amt, #totalCartPrice, .order-summary .total, .nhb-co-total strong, .nhb-co-sum-total strong, tr.due td.textcenter").First().Text(), currency); ok {
 		quote.Total = money
 	}
 	if money, ok := htmlutil.ParseMoney(doc.Find("#discount, .bordered-totals .discount, .promo-discount, .nhb-co-sum-rows .is-discount span:last-child").First().Text(), currency); ok {
 		quote.Discount = money
 	}
-	if money, ok := htmlutil.ParseMoney(doc.Find("#subtotal, .subtotal span:last-child").First().Text(), currency); ok {
+	if money, ok := htmlutil.ParseMoney(doc.Find("#subtotal, .subtotal span:last-child, tr.summary td.textcenter").First().Text(), currency); ok {
 		quote.Subtotal = money
 	} else {
 		// 页面没有小计（如 Lagom 结算页）：应付 + 折扣，币种一致时才加折扣。

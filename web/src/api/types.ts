@@ -439,6 +439,8 @@ export interface Settings {
   accounts: { check_interval_min: number }
   /** smshub：站点要求短信验证手机号时收码；url 为空不启用 */
   sms: { url: string; token: string; timeout_sec: number }
+  /** mailhub：站点登录要邮件验证码（如搬瓦工新设备验证）时收码；url 为空不启用 */
+  mail: { url: string; token: string; timeout_sec: number }
   notify_events: EventType[]
 }
 

@@ -135,6 +135,7 @@ export function normalizeSettings(raw: Settings): Settings {
     egress: { proxies: egress.proxies ?? [], default: egress.default ?? [] },
     accounts: raw.accounts ?? { check_interval_min: 60 },
     sms: raw.sms ?? { url: '', token: '', timeout_sec: 0 },
+    mail: raw.mail ?? { url: '', token: '', timeout_sec: 0 },
     notify_events: raw.notify_events ?? [],
   }
 }
