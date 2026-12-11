@@ -1,0 +1,1021 @@
+<div wire:id="6Lj6FOAjMlFnx2B6x2Bp" wire:name="paymenter.extensions.others.aether-custom.livewire.products" class="container mt-14" data-store-root>
+    <style>
+        @media (max-width: 767px) {
+            /* Allow the layout's flex item to shrink around the order controls. */
+            div:has(> main > [data-store-root]),
+            main:has(> [data-store-root]) {
+                min-width: 0;
+                max-width: 100%;
+            }
+            .store-layout {
+                display: block !important;
+            }
+            .store-layout > aside {
+                position: static !important;
+                margin-top: 32px;
+                margin-left: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                flex: 1 1 auto !important;
+            }
+            .store-order-summary,
+            .store-order-summary[data-store-summary-container] {
+                position: static !important;
+            }
+            .store-order-summary [data-store-summary] {
+                position: static !important;
+                top: auto !important;
+                left: auto !important;
+                width: 100% !important;
+            }
+        }
+        @media (max-width: 767px) {
+            .store-layout {
+                overflow-x: hidden;
+                max-width: 100%;
+            }
+            .store-layout,
+            .store-layout > div,
+            .store-layout > aside,
+            .aether-plan-card,
+            .aether-plan-specs,
+            .aether-plan-specs-scroll {
+                min-width: 0 !important;
+                max-width: 100% !important;
+            }
+            .store-layout .aether-region {
+                width: 100%;
+                min-width: 0 !important;
+            }
+            .aether-hero {
+                padding: 24px !important;
+            }
+            .aether-hero h1 {
+                font-size: 1.9rem;
+                line-height: 1.2;
+            }
+            .aether-hero p {
+                font-size: 0.95rem;
+            }
+            .aether-plan-card {
+                padding: 18px;
+                min-width: 0;
+            }
+            .aether-plan-card .aether-plan-title {
+                font-size: 1rem;
+            }
+            .aether-plan-card .size-16 {
+                width: 3rem !important;
+                height: 3rem !important;
+            }
+            .aether-plan-specs {
+                overflow: hidden;
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+            }
+            .aether-plan-specs-scroll {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+                width: 100%;
+                max-width: 100%;
+                position: relative;
+                contain: inline-size;
+                touch-action: pan-x pan-y;
+            }
+            .aether-plan-specs-grid {
+                min-width: 360px;
+                width: max-content;
+                display: grid;
+                grid-template-columns: repeat(7, minmax(0, 1fr));
+                gap: 2px;
+            }
+            .aether-plan-specs-scroll {
+                scrollbar-gutter: stable both-edges;
+            }
+            .aether-plan-specs-grid > div {
+                width: 100%;
+            }
+            .aether-plan-specs {
+                font-size: 11px;
+            }
+            .aether-plan-specs .text-[11px] {
+                font-size: 9px !important;
+            }
+            .aether-plan-specs-scroll > div > div {
+                white-space: nowrap;
+            }
+            .store-order-summary input,
+            .store-order-summary select,
+            .store-order-summary textarea {
+                font-size: 16px !important;
+                line-height: 1.25rem;
+            }
+        }
+        @media (max-width: 640px) {
+            .store-layout {
+                gap: 16px !important;
+            }
+            .store-order-summary > div {
+                border-radius: 18px;
+                padding: 14px;
+            }
+            .aether-region {
+                padding: 12px 14px !important;
+                border-radius: 16px;
+            }
+            .aether-region-thumb {
+                width: 40px !important;
+                height: 32px !important;
+            }
+            .aether-region-title {
+                font-size: 0.85rem;
+            }
+            .aether-region-meta {
+                font-size: 0.7rem;
+            }
+        }
+        .store-order-summary .aether-card {
+            padding: 16px;
+        }
+        .store-order-summary .space-y-5 > :not([hidden]) ~ :not([hidden]) {
+            margin-top: 0.75rem;
+        }
+        .store-order-summary > div {
+            border-radius: 24px;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            background: linear-gradient(160deg, rgba(15, 118, 110, 0.08), rgba(14, 116, 144, 0.06) 40%, #ffffff 80%);
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+            padding: 18px;
+        }
+        .store-order-summary .aether-card {
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.86);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+        }
+        .store-choice-btn {
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            color: #334155;
+            font-weight: 700;
+            font-size: 0.85rem;
+            transition: all .15s ease;
+            cursor: pointer;
+        }
+        .store-choice-btn:hover {
+            border-color: #94a3b8;
+            background: #f1f5f9;
+        }
+        .store-choice-btn.is-active {
+            background: #334155;
+            color: #ffffff;
+            border-color: #334155;
+        }
+        .store-layout > .store-main { min-width: 0; }
+        @media (min-width: 1025px) {
+            .store-layout {
+                display: flex !important;
+                gap: 24px;
+                align-items: flex-start;
+            }
+            .store-layout > .store-main {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            .store-layout > aside.store-order-summary {
+                width: 360px;
+                max-width: 360px;
+                flex: 0 0 360px;
+                margin-top: 0 !important;
+                align-self: flex-start;
+            }
+        }
+        .aether-plan-specs-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 2px;
+        }
+        .aether-spec-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: rgba(15, 23, 42, 0.6);
+        }
+        .aether-spec-value {
+            font-weight: 600;
+        }
+        .aether-region {
+            position: relative;
+            overflow: hidden;
+            transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease, background 200ms ease;
+            background: linear-gradient(135deg, rgba(15, 118, 110, 0.08), rgba(14, 116, 144, 0.06) 40%, rgba(248, 250, 252, 1) 70%);
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+        }
+        .aether-region::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at top right, rgba(250, 204, 21, 0.12), transparent 45%);
+            opacity: 0;
+            transition: opacity 200ms ease;
+            pointer-events: none;
+        }
+        .aether-region:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
+        }
+        .aether-region:hover::after {
+            opacity: 1;
+        }
+        .aether-region-active {
+            border-color: rgba(13, 148, 136, 0.8);
+            box-shadow: 0 18px 42px rgba(13, 148, 136, 0.18);
+            background: linear-gradient(140deg, rgba(13, 148, 136, 0.16), rgba(14, 116, 144, 0.08) 45%, rgba(255, 255, 255, 1) 80%);
+        }
+        .aether-region-title {
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: #0f172a;
+        }
+        .aether-region-meta {
+            font-size: 0.75rem;
+            color: rgba(30, 41, 59, 0.6);
+        }
+        .aether-region-check {
+            background: rgba(15, 23, 42, 0.04);
+            border-color: rgba(148, 163, 184, 0.45);
+        }
+        .aether-region-active .aether-region-check {
+            border-color: rgba(5, 150, 105, 0.6);
+            background: rgba(16, 185, 129, 0.16);
+            color: #065f46;
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.12);
+        }
+        .aether-region-thumb {
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            background: #fff;
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+        }
+        .aether-plan-card {
+            position: relative;
+            overflow: hidden;
+            border-radius: 22px;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            background: linear-gradient(135deg, rgba(15, 118, 110, 0.06), rgba(14, 116, 144, 0.04) 40%, #ffffff 75%);
+            box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12);
+            transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+        }
+        .aether-plan-card::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.12), transparent 55%);
+            opacity: 0;
+            transition: opacity 200ms ease;
+            pointer-events: none;
+        }
+        .aether-plan-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(59, 130, 246, 0.4);
+            box-shadow: 0 20px 40px rgba(15, 23, 42, 0.16);
+        }
+        .aether-plan-card:hover::after {
+            opacity: 1;
+        }
+        .aether-plan-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .aether-plan-specs {
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: rgba(255, 255, 255, 0.75);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+        }
+        .aether-plan-price {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .aether-country-grid,
+        .aether-region-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 12px;
+        }
+        @media (min-width: 1025px) {
+            .aether-country-grid,
+            .aether-region-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+        }
+        .aether-region {
+            width: 100%;
+        }
+        @media (max-width: 640px) {
+            .aether-country-grid,
+            .aether-region-grid {
+                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                gap: 10px;
+            }
+        }
+        .store-location-shell {
+            display: grid;
+            gap: 18px;
+        }
+        .store-location-panel {
+            border-radius: 24px;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.92));
+            box-shadow: 0 18px 36px rgba(15, 23, 42, 0.08);
+            padding: 20px;
+        }
+        .store-location-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        .store-location-kicker {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #0f766e;
+        }
+        .store-location-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+        .store-location-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: rgba(226, 232, 240, 0.8);
+            color: #334155;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .store-location-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 14px;
+        }
+        .store-location-grid.store-location-grid--regions {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .store-location-grid.store-location-grid--regions .store-location-card {
+            grid-template-columns: 1fr;
+            align-items: start;
+            gap: 12px;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-card-top {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+            position: relative;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-flag {
+            flex-shrink: 0;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding-right: 32px;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-meta {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-indicator {
+            position: absolute;
+            top: 0;
+            right: 0;
+        }
+        .store-location-card {
+            width: 100%;
+            min-width: 0;
+            display: grid;
+            grid-template-columns: 56px minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 14px;
+            border-radius: 20px;
+            border: 1px solid rgba(203, 213, 225, 0.95);
+            background: linear-gradient(135deg, #ffffff, #f8fafc);
+            padding: 16px;
+            text-align: left;
+            transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background 160ms ease;
+        }
+        .store-location-card:hover {
+            transform: translateY(-1px);
+            border-color: rgba(14, 116, 144, 0.35);
+            box-shadow: 0 12px 26px rgba(15, 23, 42, 0.08);
+        }
+        .store-location-card.is-active {
+            border-color: rgba(13, 148, 136, 0.7);
+            background: linear-gradient(135deg, rgba(204, 251, 241, 0.9), rgba(255, 255, 255, 0.98));
+            box-shadow: 0 16px 32px rgba(13, 148, 136, 0.16);
+        }
+        .store-location-card.is-disabled {
+            opacity: 0.62;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        .store-location-flag {
+            width: 56px;
+            height: 42px;
+            border-radius: 14px;
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            background: #fff;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+        }
+        .store-location-title {
+            min-width: 0;
+        }
+        .store-location-name {
+            display: block;
+            font-size: 0.98rem;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.25;
+        }
+        .store-location-grid.store-location-grid--regions .store-location-name {
+            display: block;
+            white-space: nowrap;
+            overflow: visible;
+            text-overflow: clip;
+            font-size: 0.82rem;
+            line-height: 1.25;
+        }
+        .store-location-meta {
+            display: block;
+            margin-top: 4px;
+            font-size: 0.78rem;
+            color: rgba(51, 65, 85, 0.82);
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+        }
+        .store-location-indicator {
+            width: 28px;
+            height: 28px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.55);
+            background: rgba(255, 255, 255, 0.9);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 700;
+            color: transparent;
+            flex-shrink: 0;
+        }
+        .store-location-card.is-active .store-location-indicator {
+            border-color: rgba(5, 150, 105, 0.55);
+            background: rgba(16, 185, 129, 0.14);
+            color: #047857;
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
+        }
+        @media (max-width: 768px) {
+            .store-location-panel {
+                padding: 16px;
+                border-radius: 20px;
+            }
+            .store-location-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .store-location-summary {
+                justify-content: flex-start;
+            }
+            .store-location-grid {
+                grid-template-columns: 1fr;
+                gap: 12px;
+            }
+            .store-location-grid.store-location-grid--regions {
+                grid-template-columns: 1fr;
+            }
+            .store-location-grid.store-location-grid--regions .store-location-card {
+                grid-template-columns: 1fr;
+            }
+            .store-location-card {
+                grid-template-columns: 48px minmax(0, 1fr) 24px;
+                gap: 12px;
+                padding: 14px;
+                border-radius: 18px;
+            }
+            .store-location-flag {
+                width: 48px;
+                height: 36px;
+                border-radius: 12px;
+            }
+        }
+        @media (min-width: 769px) and (max-width: 1180px) {
+            .store-location-grid.store-location-grid--regions {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+    </style>
+    
+    <div class="store-layout flex gap-10">
+        <div class="store-main min-w-0 flex-1 space-y-10">
+    <section class="space-y-8">
+        <div class="space-y-6">
+            <div class="store-location-shell">
+                <div class="store-location-panel" wire:key="store-group-panel">
+                    <div class="store-location-header">
+                        <div>
+                            <h3 class="text-xl font-semibold text-slate-900">Step 1: Select Product Group</h3>
+                        </div>
+                        <div class="store-location-summary">
+                            <!--[if BLOCK]><![endif]-->                                <span class="store-location-badge">Global Network</span>
+                            <!--[if ENDBLOCK]><![endif]-->                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-3">
+                        <!--[if BLOCK]><![endif]-->                            <button
+                                type="button"
+                                wire:click="setSelectedGroup(1)"
+                                wire:key="store-group-card-1"
+                                wire:loading.attr="disabled"
+                                wire:target="setSelectedGroup,setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+                                class="store-choice-btn is-active">
+                                Global Network
+                            </button>
+                        <!--[if ENDBLOCK]><![endif]-->                    </div>
+                    <!--[if BLOCK]><![endif]-->                        <p class="mt-3 text-sm text-slate-600">
+                            Deploy globally with stable routing and multi-region availability.
+                        </p>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+
+                <div id="region-picker" class="store-location-panel" wire:key="store-country-panel-1">
+                    <div class="store-location-header">
+                        <div>
+                            <h3 class="text-xl font-semibold text-slate-900">Step 2: Select Country</h3>
+                        </div>
+                        <div class="store-location-summary">
+                            <!--[if BLOCK]><![endif]-->                                <span class="store-location-badge">United States</span>
+                            <!--[if ENDBLOCK]><![endif]-->                        </div>
+                    </div>
+                    <div class="store-location-grid">
+                        <!--[if BLOCK]><![endif]-->                                                        <button type="button"
+                                wire:click="setSelectedCountry(4)"
+                                wire:key="store-country-card-1-4"
+                                wire:loading.attr="disabled"
+                                wire:target="setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+                                class="store-location-card is-active">
+                                <div class="store-location-flag">
+                                    <!--[if BLOCK]><![endif]-->                                        <img src="/assets/flags/us.svg" alt="United States" class="h-full w-full object-cover">
+                                    <!--[if ENDBLOCK]><![endif]-->                                </div>
+                                <div class="store-location-title">
+                                    <span class="store-location-name">United States</span>
+                                </div>
+                                <span class="store-location-indicator">✓</span>
+                            </button>
+                        <!--[if ENDBLOCK]><![endif]-->                    </div>
+                </div>
+
+                <div class="store-location-panel" wire:key="store-region-panel-4">
+                    <div class="store-location-header">
+                        <div>
+                            <h3 class="text-xl font-semibold text-slate-900">Step 3: Select Region</h3>
+                        </div>
+                        <div class="store-location-summary">
+                            <!--[if BLOCK]><![endif]-->                                <span class="store-location-badge">Manassas</span>
+                            <!--[if ENDBLOCK]><![endif]-->                        </div>
+                    </div>
+                    <div class="store-location-grid store-location-grid--regions">
+                        <!--[if BLOCK]><![endif]-->                                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                            <button type="button"
+                                wire:key="store-region-card-4-3"
+                                                                    disabled
+                                                                class="store-location-card is-disabled">
+                                <div class="store-location-card-top">
+                                    <div class="store-location-flag">
+                                        <!--[if BLOCK]><![endif]-->                                            <img src="/assets/flags/us.svg" alt="New Jersey" class="h-full w-full object-cover">
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <div class="store-location-title">
+                                        <span class="store-location-name">New Jersey</span>
+                                        <!--[if BLOCK]><![endif]-->                                            <span class="store-location-meta text-rose-600">Sold out</span>
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <span class="store-location-indicator"></span>
+                                </div>
+                            </button>
+                                                                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                            <button type="button"
+                                wire:key="store-region-card-4-10"
+                                                                    wire:click="setSelectedRegion(10)"
+                                    wire:loading.attr="disabled"
+                                    wire:target="setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+                                                                class="store-location-card is-active">
+                                <div class="store-location-card-top">
+                                    <div class="store-location-flag">
+                                        <!--[if BLOCK]><![endif]-->                                            <img src="/assets/flags/us.svg" alt="Manassas" class="h-full w-full object-cover">
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <div class="store-location-title">
+                                        <span class="store-location-name">Manassas</span>
+                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <span class="store-location-indicator">✓</span>
+                                </div>
+                            </button>
+                                                                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                            <button type="button"
+                                wire:key="store-region-card-4-9"
+                                                                    disabled
+                                                                class="store-location-card is-disabled">
+                                <div class="store-location-card-top">
+                                    <div class="store-location-flag">
+                                        <!--[if BLOCK]><![endif]-->                                            <img src="/assets/flags/us.svg" alt="Los Angeles" class="h-full w-full object-cover">
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <div class="store-location-title">
+                                        <span class="store-location-name">Los Angeles</span>
+                                        <!--[if BLOCK]><![endif]-->                                            <span class="store-location-meta text-rose-600">Sold out</span>
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </div>
+                                    <span class="store-location-indicator"></span>
+                                </div>
+                            </button>
+                        <!--[if ENDBLOCK]><![endif]-->                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-10">
+            <div class="aether-card p-6 md:p-8 space-y-6">
+                <div class="flex flex-col gap-5" wire:key="store-plan-list-10">
+                            <div class="contents" wire:key="store-region-products-10">
+                                                                <!--[if BLOCK]><![endif]-->                                                                <div class="aether-plan-card p-6 flex flex-col gap-4 cursor-pointer ring-2 ring-emerald-400"
+                                    wire:key="store-product-card-23"
+                                    wire:loading.class="pointer-events-none opacity-70"
+                                    wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+                                     wire:click="selectPlan(23)" >
+                                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                    <div class="flex items-center gap-4">
+                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        <div>
+                                            <h4 class="aether-plan-title">Manassas Nova</h4>
+                                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        </div>
+                                    </div>
+                                    <div class="flex items-center lg:ml-auto">
+                                        <span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-emerald-200 bg-emerald-50 text-emerald-700">
+                                            Available
+                                        </span>
+                                    </div>
+                                </div>
+                                                                <div class="aether-plan-specs rounded-xl p-3 text-sm">
+                                    <div class="aether-plan-specs-scroll">
+                                        <div class="aether-plan-specs-grid">
+                                            <div class="aether-spec-label">CPU</div>
+                                            <div class="aether-spec-label">Memory</div>
+                                            <div class="aether-spec-label">Storage</div>
+                                            <div class="aether-spec-label">Network</div>
+                                            <div class="aether-spec-label">Traffic</div>
+                                            <div class="aether-spec-label">IP</div>
+                                            <div class="aether-spec-label">Price</div>
+
+                                            <div class="aether-spec-value">1 Cores</div>
+                                            <div class="aether-spec-value">2 GB</div>
+                                            <div class="aether-spec-value">40 GB</div>
+                                            <div class="aether-spec-value">2.5G</div>
+                                            <div class="aether-spec-value">4T</div>
+                                            <div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+                                            <div class="aether-spec-value aether-plan-price">$4,00</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                </div>
+                                                                                                <div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+                                    wire:key="store-product-card-20"
+                                    wire:loading.class="pointer-events-none opacity-70"
+                                    wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+                                    >
+                                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                    <div class="flex items-center gap-4">
+                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        <div>
+                                            <h4 class="aether-plan-title">Manassas Prime</h4>
+                                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        </div>
+                                    </div>
+                                    <div class="flex items-center lg:ml-auto">
+                                        <span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+                                            Sold out
+                                        </span>
+                                    </div>
+                                </div>
+                                                                <div class="aether-plan-specs rounded-xl p-3 text-sm">
+                                    <div class="aether-plan-specs-scroll">
+                                        <div class="aether-plan-specs-grid">
+                                            <div class="aether-spec-label">CPU</div>
+                                            <div class="aether-spec-label">Memory</div>
+                                            <div class="aether-spec-label">Storage</div>
+                                            <div class="aether-spec-label">Network</div>
+                                            <div class="aether-spec-label">Traffic</div>
+                                            <div class="aether-spec-label">IP</div>
+                                            <div class="aether-spec-label">Price</div>
+
+                                            <div class="aether-spec-value">1 Cores</div>
+                                            <div class="aether-spec-value">1 GB</div>
+                                            <div class="aether-spec-value">20 GB</div>
+                                            <div class="aether-spec-value">2.5G</div>
+                                            <div class="aether-spec-value">2T</div>
+                                            <div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+                                            <div class="aether-spec-value aether-plan-price">$2,20</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                </div>
+                                                                                                <div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+                                    wire:key="store-product-card-22"
+                                    wire:loading.class="pointer-events-none opacity-70"
+                                    wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+                                    >
+                                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                    <div class="flex items-center gap-4">
+                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        <div>
+                                            <h4 class="aether-plan-title">Manassas Ascend</h4>
+                                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        </div>
+                                    </div>
+                                    <div class="flex items-center lg:ml-auto">
+                                        <span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+                                            Sold out
+                                        </span>
+                                    </div>
+                                </div>
+                                                                <div class="aether-plan-specs rounded-xl p-3 text-sm">
+                                    <div class="aether-plan-specs-scroll">
+                                        <div class="aether-plan-specs-grid">
+                                            <div class="aether-spec-label">CPU</div>
+                                            <div class="aether-spec-label">Memory</div>
+                                            <div class="aether-spec-label">Storage</div>
+                                            <div class="aether-spec-label">Network</div>
+                                            <div class="aether-spec-label">Traffic</div>
+                                            <div class="aether-spec-label">IP</div>
+                                            <div class="aether-spec-label">Price</div>
+
+                                            <div class="aether-spec-value">2 Cores</div>
+                                            <div class="aether-spec-value">4 GB</div>
+                                            <div class="aether-spec-value">60 GB</div>
+                                            <div class="aether-spec-value">2.5G</div>
+                                            <div class="aether-spec-value">6T</div>
+                                            <div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+                                            <div class="aether-spec-value aether-plan-price">$6,60</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                </div>
+                                                                                                <div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+                                    wire:key="store-product-card-21"
+                                    wire:loading.class="pointer-events-none opacity-70"
+                                    wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+                                    >
+                                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                    <div class="flex items-center gap-4">
+                                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        <div>
+                                            <h4 class="aether-plan-title">Manassas Apex</h4>
+                                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        </div>
+                                    </div>
+                                    <div class="flex items-center lg:ml-auto">
+                                        <span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+                                            Sold out
+                                        </span>
+                                    </div>
+                                </div>
+                                                                <div class="aether-plan-specs rounded-xl p-3 text-sm">
+                                    <div class="aether-plan-specs-scroll">
+                                        <div class="aether-plan-specs-grid">
+                                            <div class="aether-spec-label">CPU</div>
+                                            <div class="aether-spec-label">Memory</div>
+                                            <div class="aether-spec-label">Storage</div>
+                                            <div class="aether-spec-label">Network</div>
+                                            <div class="aether-spec-label">Traffic</div>
+                                            <div class="aether-spec-label">IP</div>
+                                            <div class="aether-spec-label">Price</div>
+
+                                            <div class="aether-spec-value">4 Cores</div>
+                                            <div class="aether-spec-value">8 GB</div>
+                                            <div class="aether-spec-value">80 GB</div>
+                                            <div class="aether-spec-value">2.5G</div>
+                                            <div class="aether-spec-value">8T</div>
+                                            <div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+                                            <div class="aether-spec-value aether-plan-price">$10,80</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                </div>
+                                <!--[if ENDBLOCK]><![endif]-->                            </div>
+                </div>
+            </div>
+
+                        <div class="aether-card p-6 space-y-4" wire:key="store-step5-card">
+                <h3 class="text-xl font-semibold">Step 5: Select Operating System</h3>
+                <!--[if BLOCK]><![endif]-->                    <div class="text-sm text-base/70">
+                        Selected plan: <span class="font-semibold text-base/90">Manassas Nova</span>
+                    </div>
+
+                    <div wire:key="os-fields-23"
+                         >
+                    <!--[if BLOCK]><![endif]-->                        
+                        <!--[if BLOCK]><![endif]-->                            <div class="space-y-2">
+                                <label class="block text-sm font-medium">
+                                    Operating System <!--[if BLOCK]><![endif]--><span class="text-red-500">*</span><!--[if ENDBLOCK]><![endif]-->                                </label>
+                                <div class="flex flex-wrap gap-2">
+                                    <!--[if BLOCK]><![endif]-->                                                                                <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'debian')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn is-active">
+                                            Debian
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'centos')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            CentOS
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'rocky_linux')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            Rocky Linux
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'almalinux')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            AlmaLinux
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'ubuntu')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            Ubuntu
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'fedora')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            Fedora
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'alpine_linux')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            Alpine Linux
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'os_group', 'other')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn ">
+                                            Other
+                                        </button>
+                                    <!--[if ENDBLOCK]><![endif]-->                                </div>
+                            </div>
+                        <!--[if ENDBLOCK]><![endif]-->
+                        <!--[if BLOCK]><![endif]-->                            <div class="space-y-2">
+                                <label class="block text-sm font-medium">
+                                    Operating System Template ID <!--[if BLOCK]><![endif]--><span class="text-red-500">*</span><!--[if ENDBLOCK]><![endif]-->                                </label>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    <!--[if BLOCK]><![endif]-->                                                                                <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'template_id', '6')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn text-left is-active">
+                                            Debian 11 (Bullseye) Minimal
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'template_id', '12')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn text-left ">
+                                            Debian 12 (Bookworm) Minimal
+                                        </button>
+                                                                                                                    <button
+                                            type="button"
+                                            wire:click="setCheckoutSelection(23, 'template_id', '13')"
+                                            wire:loading.attr="disabled"
+                                            wire:target="setCheckoutSelection"
+                                            class="store-choice-btn text-left ">
+                                            Debian 13 (Trixie) Minimal
+                                        </button>
+                                    <!--[if ENDBLOCK]><![endif]-->                                </div>
+                            </div>
+                        <!--[if ENDBLOCK]><![endif]-->
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    <!--[if ENDBLOCK]><![endif]-->                    </div>
+
+                <!--[if ENDBLOCK]><![endif]-->            </div>
+        </div>
+    </section>
+        </div>
+        <aside
+            class="store-order-summary self-start w-[360px] shrink-0 relative"
+            data-store-summary-container
+            x-data="{
+                floating: false,
+                width: 0,
+                left: 0,
+                start: 0,
+                topOffset: 96,
+                isDesktop() {
+                    return window.innerWidth >= 1025;
+                },
+                recalc() {
+                    this.width = this.$el.offsetWidth || 360;
+                    const rect = this.$el.getBoundingClientRect();
+                    this.left = rect.left;
+                    this.start = rect.top + window.scrollY - this.topOffset;
+                },
+                update() {
+                    if (!this.isDesktop()) {
+                        this.floating = false;
+                        return;
+                    }
+
+                    this.floating = window.scrollY >= this.start;
+                },
+                init() {
+                    this.$nextTick(() => {
+                        this.recalc();
+                        this.update();
+                    });
+
+                    const handler = () => {
+                        this.recalc();
+                        this.update();
+                    };
+                    const onScroll = () => this.update();
+                    const onEmbeddedUpdate = () => this.$nextTick(handler);
+                    const onNavigated = () => this.$nextTick(handler);
+
+                    window.addEventListener('scroll', onScroll, { passive: true });
+                    window.addEventListener('resize', handler);
+                    window.addEventListener('embedded-cart-updated', onEmbeddedUpdate);
+                    document.addEventListener('livewire:navigated', onNavigated);
+
+                    // Unregister before this page's DOM is torn out by the next
+                    // wire:navigate, otherwise these listeners accumulate on
+                    // window/document across repeated SPA visits to this page.
+                    document.addEventListener('livewire:navigate', () => {
+                        window.removeEventListener('scroll', onScroll);
+                        window.removeEventListener('resize', handler);
+                        window.removeEventListener('embedded-cart-updated', onEmbeddedUpdate);
+                        document.removeEventListener('livewire:navigated', onNavigated);
+                    }, { once: true });
+                }
+            }"
+        >
+            <div
+                data-store-summary
+                class="relative"
+                :style="floating ? `position: fixed; top: ${topOffset}px; left: ${left}px; width: ${width}px; z-index: 20; max-height: calc(100dvh - ${topOffset}px - 16px); overflow-y: auto;` : ''"
+            >
+                <!--[if BLOCK]><![endif]-->    <section
+        class="aether-card mb-4 p-5 min-w-0"
+        data-product-description
+        data-product-id="23"
+        wire:key="store-product-description-23"
+        aria-labelledby="store-product-description-title"
+    >
+        <h2 id="store-product-description-title" class="text-lg font-semibold break-words">Manassas Nova</h2>
+        <div
+            class="mt-3 overflow-auto"
+            style="max-height: 260px; overflow-wrap: anywhere;"
+            tabindex="0"
+            role="region"
+            aria-labelledby="store-product-description-title"
+        >
+            <article class="prose prose-sm dark:prose-invert max-w-none"><p>EPYC 7502, DDR4, NVME RAID 10</p></article>
+        </div>
+    </section>
+<!--[if ENDBLOCK]><![endif]-->                <div>
+                    <div wire:id="wmIfZrbYpyw2SmvoXR1g" wire:name="cart" wire:key="store-cart-embedded"></div>                </div>
+            </div>
+        </aside>
+    </div>
+</div>

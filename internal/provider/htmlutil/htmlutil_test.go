@@ -8,6 +8,26 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 )
 
+func TestMatchOS(t *testing.T) {
+	cases := []struct {
+		name, want string
+		match      bool
+	}{
+		{"Ubuntu-24.04.1-x64", "ubuntu 24", true},
+		{"Debian 12 (Bookworm) Minimal", "Debian 12", true},
+		{"Debian-11.1-x64", "debian 12", false},
+		{"Rocky Linux 10.0", "rocky 10", true},
+		{"CentOS-9-Stream-x64", "centos stream", true},
+		{"Windows10-cn", "debian", false},
+		{"Debian 12", "", false},
+	}
+	for _, c := range cases {
+		if got := MatchOS(c.name, c.want); got != c.match {
+			t.Errorf("MatchOS(%q, %q) = %v", c.name, c.want, got)
+		}
+	}
+}
+
 func TestParseMoney(t *testing.T) {
 	cases := map[string]domain.Money{
 		"¥1000.00CNY":   {Cents: 100000, Currency: "CNY"},

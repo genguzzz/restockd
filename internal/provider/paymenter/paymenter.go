@@ -5,13 +5,14 @@
 //     调用 setSelectedGroup / setSelectedCountry / setSelectedRegion 取得渲染结果；售罄区域同样可以调出套餐。
 //     每个请求都基于 GET 拿到的初始 snapshot，互不依赖。
 //   - 普通 Paymenter 分类页：按 /products/<分类>/<商品> 链接识别商品卡片，读取名称、价格与缺货提示。
-//   - 只做库存与价格监控，不支持登录与下单（打开分步商店时站点会把默认套餐放进匿名购物车，不影响任何账号）。
+//   - 登录（auth.go）：Livewire 组件 auth.login，登录页带 Turnstile（交 Solver 求解）。
+//   - 下单（order.go）：仅分步商店；清空购物车 → 选中套餐与系统 → 购物车改周期 / 优惠码 → checkout 生成未支付账单。
+//     打开分步商店时站点会把默认套餐放进当前会话的购物车（匿名轮询不影响任何账号）。
 package paymenter
 
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"html"
 	"math"
@@ -20,6 +21,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -28,6 +30,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -47,8 +50,9 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "Paymenter",
-		Description:     "Paymenter（Laravel/Livewire）商店分类页：支持分步选购商店（商品组 → 国家 → 区域 → 套餐，如 AetherCloud）与普通商品列表，监控库存与月付价格",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "Paymenter（Laravel/Livewire）商店分类页：支持分步选购商店（商品组 → 国家 → 区域 → 套餐，如 AetherCloud）与普通商品列表，监控库存与月付价格；分步商店支持登录与锁单",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
@@ -64,6 +68,31 @@ type Provider struct {
 	baseURL    string
 	categories []string
 	currency   string
+
+	mu sync.Mutex
+	// paths 分步商店里每个套餐所在的 商品组 / 国家 / 区域（Catalog 时记录，下单时据此选中套餐）。
+	paths map[string]storePath
+}
+
+// storePath 分步商店里一个套餐的位置；ID 为空表示该层只有一个选项（无需选择）。
+type storePath struct {
+	category, group, country, region string
+}
+
+func (p *Provider) rememberPath(productID string, path storePath) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.paths == nil {
+		p.paths = map[string]storePath{}
+	}
+	p.paths[productID] = path
+}
+
+func (p *Provider) pathOf(productID string) (storePath, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	path, ok := p.paths[productID]
+	return path, ok
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -210,29 +239,22 @@ func parseStepView(sel *goquery.Selection) stepView {
 	return view
 }
 
-// livewireCall 一次组件方法调用。
-type livewireCall struct {
-	Path   string `json:"path"`
-	Method string `json:"method"`
-	Params []any  `json:"params"`
-}
-
-// livewireClient 基于 GET 页面里的组件 snapshot 调用 Livewire update 接口。
+// livewireClient 基于 GET 页面里的分步商店组件 snapshot 调用 Livewire update 接口（每次都从初始 snapshot 出发）。
 type livewireClient struct {
-	env      provider.Env
-	endpoint string
-	csrf     string
+	page     livewirePage
 	snapshot string
-	referer  string
-	origin   string
 }
-
-var (
-	livewireURIPattern  = regexp.MustCompile(`"uri"\s*:\s*"([^"]+)"`)
-	livewireCSRFPattern = regexp.MustCompile(`"csrf"\s*:\s*"([^"]+)"`)
-)
 
 func (p *Provider) newLivewireClient(env provider.Env, doc *goquery.Document, body []byte, pageURL string) (*livewireClient, error) {
+	snapshot := storeSnapshot(doc)
+	if snapshot == "" {
+		return nil, fmt.Errorf("paymenter: livewire store component snapshot not found")
+	}
+	return &livewireClient{page: p.livewirePageOf(env, doc, body, pageURL), snapshot: snapshot}, nil
+}
+
+// storeSnapshot 分步商店组件（最内层含区域 / 套餐卡片的 wire:snapshot 节点）的 snapshot。
+func storeSnapshot(doc *goquery.Document) string {
 	var snapshot string
 	doc.Find("[wire\\:snapshot]").EachWithBreak(func(_ int, node *goquery.Selection) bool {
 		if isStepStore(node) && node.Find("[wire\\:snapshot]").FilterFunction(func(_ int, child *goquery.Selection) bool { return isStepStore(child) }).Length() == 0 {
@@ -241,67 +263,19 @@ func (p *Provider) newLivewireClient(env provider.Env, doc *goquery.Document, bo
 		}
 		return true
 	})
-	if snapshot == "" {
-		return nil, fmt.Errorf("paymenter: livewire store component snapshot not found")
-	}
-	client := &livewireClient{env: env, snapshot: snapshot, referer: pageURL, origin: p.baseURL}
-	// window.livewireScriptConfig = {"csrf":"…","uri":"https:\/\/host\/paymenter\/update",…}
-	if m := livewireURIPattern.FindSubmatch(body); m != nil {
-		client.endpoint = strings.ReplaceAll(string(m[1]), `\/`, "/")
-	}
-	client.endpoint = htmlutil.Resolve(p.baseURL+"/", cmp.Or(client.endpoint, "/livewire/update"))
-	if m := livewireCSRFPattern.FindSubmatch(body); m != nil {
-		client.csrf = string(m[1])
-	}
-	client.csrf = cmp.Or(client.csrf, doc.Find(`meta[name="csrf-token"]`).AttrOr("content", ""))
-	return client, nil
-}
-
-type livewireResponse struct {
-	Components []struct {
-		Snapshot string `json:"snapshot"`
-		Effects  struct {
-			HTML string `json:"html"`
-		} `json:"effects"`
-	} `json:"components"`
+	return snapshot
 }
 
 // call 以初始 snapshot 依次执行 calls，返回重新渲染的组件 HTML。
 func (c *livewireClient) call(ctx context.Context, calls []livewireCall) (*goquery.Selection, error) {
-	payload, err := json.Marshal(map[string]any{
-		"_token": c.csrf,
-		"components": []map[string]any{{
-			"snapshot": c.snapshot,
-			"updates":  map[string]any{},
-			"calls":    calls,
-		}},
-	})
+	result, err := c.page.update(ctx, c.snapshot, nil, calls)
 	if err != nil {
 		return nil, err
 	}
-	header := http.Header{}
-	header.Set("X-Livewire", "1")
-	header.Set("Accept", "application/json")
-	header.Set("Referer", c.referer)
-	header.Set("Origin", c.origin)
-	if c.csrf != "" {
-		header.Set("X-CSRF-TOKEN", c.csrf)
-	}
-	resp, err := c.env.Client.Do(ctx, c.env.Session, &fetch.Request{Method: http.MethodPost, URL: c.endpoint, Header: header, JSON: payload})
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: c.endpoint}
-	}
-	var decoded livewireResponse
-	if err := json.Unmarshal(resp.Body, &decoded); err != nil {
-		return nil, fmt.Errorf("paymenter: livewire response: %w", err)
-	}
-	if len(decoded.Components) == 0 || decoded.Components[0].Effects.HTML == "" {
+	if result.html == "" {
 		return nil, fmt.Errorf("paymenter: livewire response without html")
 	}
-	doc, err := htmlutil.Parse([]byte(decoded.Components[0].Effects.HTML))
+	doc, err := htmlutil.Parse([]byte(result.html))
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +331,7 @@ func (p *Provider) walkStepStore(ctx context.Context, env provider.Env, category
 						continue
 					}
 					seen[prod.ID] = true
+					p.rememberPath(prod.ID, storePath{category: category, group: group.id, country: country.id, region: region.id})
 					products = append(products, prod)
 				}
 			}

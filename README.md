@@ -22,6 +22,8 @@ internal/provider       Provider 接口与注册表
   ├─ blossom            blossomhost.us（自研 JSON 商店），全量库存 / 预售监控与自动锁单
   ├─ usvps24            usvps24.com（Laravel + Inertia），公开 JSON 监控，/cart/checkout 锁单
   ├─ blesta             通用 Blesta Order 插件（如 lowendrack.com），自动发现分组，监控与自动锁单（账号导入 Cookie）
+  ├─ zjmf               智简魔方旧版前台（如云悠 yunyoo.cc），邮箱登录，购物车锁单（购物车页要过 Cloudflare 质询）
+  ├─ paymenter          Paymenter（Livewire，如 AetherCloud 分步商店），Turnstile 登录，购物车锁单
   └─ htmlutil           表单序列化、金额 / 周期解析、验证码探测
 internal/fetch          HTTP 客户端（直连或经代理）、FlareSolverr 客户端、质询 / 限流错误分类、Cookie 解析
 internal/egress         出口层：直连与代理统一为「出口」，按优先级使用，连接失败 / 限流时回退并冷却（Pool 接口，可接代理池）

@@ -5,7 +5,9 @@
 //     配置 gids（如 "13,16" 或 "1:13, 5:16"）则只抓指定组。
 //   - 选择器兼容云悠（yunyoo.cc）的 yy-cart-* 自定义主题，同时宽松匹配默认主题常见的 card-product / product-name /
 //     price-amount 等 class；卡片上没有商品 PID 时以「组 ID + 名称」生成稳定的商品 ID（补货后出现购买链接也不变）。
-//   - 只做库存与价格监控，不支持登录与下单。
+//   - 登录（auth.go）：邮箱登录表单 /login?action=email，失败次数到阈值后站点开启图形验证码（交 Solver）。
+//   - 下单（order.go）：配置表单加购 → 购物车（可能有 Cloudflare 质询，站点用 flaresolverr 抓取模式）→ 优惠码 → 结算，
+//     生成未支付账单，不扣余额。
 package zjmf
 
 import (
@@ -26,6 +28,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -47,11 +50,13 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "智简魔方 (ZJMF 旧版)",
-		Description:     "智简魔方财务 v8/v9 旧版前台（/cart?fid=&gid=）：自动发现产品类型与区域商品组，监控库存与起价（如云悠 yunyoo.cc）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "智简魔方财务 v8/v9 旧版前台（/cart?fid=&gid=）：自动发现产品类型与区域商品组，监控库存与起价，邮箱登录与锁单（如云悠 yunyoo.cc）",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
+		Captcha:         []solver.Kind{solver.KindImage},
 		MinInterval:     60 * time.Second,
 		DefaultInterval: 120 * time.Second,
-		DefaultFetch:    domain.FetchDirect,
+		// 目录页直连即可；购物车页（云悠）有 Cloudflare 质询，锁单需要浏览器回落。
+		DefaultFetch: domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{
 			{Key: configGids, Label: "只看这些商品组", Type: provider.FieldList, Placeholder: "13, 16 或 1:13, 5:16", Help: "购物车 URL 里的 gid（可写成 fid:gid）；留空自动发现全部产品类型与区域"},
 			{Key: configExcludeFids, Label: "排除产品类型", Type: provider.FieldList, Placeholder: "7", Help: "自动发现时跳过的一级分组 fid（如独立服务器）"},

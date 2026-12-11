@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -298,6 +299,24 @@ func DetectPagePromos(doc *goquery.Document) []string {
 		}
 	})
 	return codes
+}
+
+var osTokenSplit = regexp.MustCompile(`[^a-z0-9.]+`)
+
+// MatchOS 系统名称是否匹配用户写的系统（不区分大小写，忽略 - _ 括号等分隔符）：want 的每个词都是 name 某个词的前缀，
+// 如 "ubuntu 24" 匹配 "Ubuntu-24.04.1-x64"，"debian 12" 匹配 "Debian 12 (Bookworm) Minimal"。
+func MatchOS(name, want string) bool {
+	nameTokens := strings.Fields(osTokenSplit.ReplaceAllString(strings.ToLower(name), " "))
+	wantTokens := strings.Fields(osTokenSplit.ReplaceAllString(strings.ToLower(want), " "))
+	if len(wantTokens) == 0 {
+		return false
+	}
+	for _, w := range wantTokens {
+		if !slices.ContainsFunc(nameTokens, func(n string) bool { return strings.HasPrefix(n, w) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // ListGateways 列出结算表单里所有可选的支付方式代码（去重保序）。
