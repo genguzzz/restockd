@@ -23,6 +23,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/blesta"
 	_ "github.com/genguzzz/restockd/internal/provider/blossom"
 	_ "github.com/genguzzz/restockd/internal/provider/dmit"
+	_ "github.com/genguzzz/restockd/internal/provider/hostbill"
 	_ "github.com/genguzzz/restockd/internal/provider/idcsmart"
 	_ "github.com/genguzzz/restockd/internal/provider/usvps24"
 	_ "github.com/genguzzz/restockd/internal/provider/vmiss"

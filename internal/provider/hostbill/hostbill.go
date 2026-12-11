@@ -1,0 +1,511 @@
+// Package hostbill 适配 HostBill 计费系统的购物车订单页（如 Cloudnium portal.cloudnium.net）：只做库存与价格监控。
+//
+//   - 目录：GET /cart/<分类 slug>/ 逐个分类抓商品卡片；未配置分类时先打开 /cart/，按页面上 cart/<slug>/ 链接自动发现。
+//   - 商品卡片：.cart-product[data-value=<pid>]（2019 主题 onestep 订单页）；其它主题按 [data-value] / 单选框 name=id 等宽松识别。
+//   - 库存：卡片带 outofstock class、.cart-product-outofstock-badge 或「Out of stock」文案即无货，否则有货；
+//     页面写出「N available / N in stock」时记数量。HostBill 默认不披露数量。
+//   - 价格：span.product-price.cycle-{m,q,s,a,b,t} 与同 class 的 span.product-cycle 周期名配对。
+//   - 商品链接：/?cmd=cart&action=add&id=<pid>（加入购物车入口，不登录不下单）。
+package hostbill
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+
+	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+)
+
+// Kind 注册名。
+const Kind = "hostbill"
+
+const (
+	configCategories = "categories"
+	configCurrency   = "currency"
+	defaultCurrency  = "USD"
+)
+
+func init() {
+	provider.Register(meta(), New)
+}
+
+func meta() provider.Meta {
+	return provider.Meta{
+		Kind:            Kind,
+		Name:            "HostBill",
+		Description:     "HostBill 计费系统购物车（如 Cloudnium）：按 cart/<分类> 抓商品卡片的有货状态与各周期价格，仅库存监控",
+		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true},
+		MinInterval:     30 * time.Second,
+		DefaultInterval: 60 * time.Second,
+		DefaultFetch:    domain.FetchDirect,
+		ConfigFields: []provider.Field{
+			{Key: configCategories, Label: "只看这些分类", Type: provider.FieldList, Placeholder: "los-angeles---kvm-vps, seattle-ipv6-vps", Help: "cart/<分类>/ 中的 slug；留空则从 /cart/ 页面上的分类链接自动发现全部分类（含托管 / 独服）"},
+			{Key: configCurrency, Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Placeholder: defaultCurrency, Help: "价格没有币种标记时按这个币种记"},
+		},
+	}
+}
+
+// Provider HostBill 实现。
+type Provider struct {
+	baseURL    string
+	categories []string
+	currency   string
+}
+
+var (
+	_ provider.Provider         = (*Provider)(nil)
+	_ provider.ProductRefresher = (*Provider)(nil)
+)
+
+// New 构造实例。
+func New(site domain.Site) (provider.Provider, error) {
+	baseURL := strings.TrimRight(site.BaseURL, "/")
+	if baseURL == "" {
+		return nil, fmt.Errorf("hostbill: base_url is required")
+	}
+	var categories []string
+	for _, item := range provider.SplitList(site.Config[configCategories]) {
+		// 允许直接粘贴 cart/<slug>/ 或完整地址。
+		if slug := categorySlug(item); slug != "" {
+			categories = append(categories, slug)
+		} else if slug := strings.Trim(item, "/ "); slug != "" {
+			categories = append(categories, slug)
+		}
+	}
+	return &Provider{
+		baseURL:    baseURL,
+		categories: categories,
+		currency:   strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
+	}, nil
+}
+
+// Meta 实现 provider.Provider。
+func (p *Provider) Meta() provider.Meta { return meta() }
+
+// CategoryURL 分类订单页。
+func (p *Provider) CategoryURL(slug string) string {
+	return p.baseURL + "/cart/" + url.PathEscape(slug) + "/"
+}
+
+// Catalog 实现 provider.Provider：配置了分类就逐个抓；否则先打开 /cart/ 发现全部分类。
+func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
+	categories := p.categories
+	var landing *Page
+	if len(categories) == 0 {
+		body, finalURL, err := p.fetchHTML(ctx, env, p.baseURL+"/cart/")
+		if err != nil {
+			return domain.Catalog{}, err
+		}
+		page, err := ParseCategory(body, categorySlug(finalURL), finalURL, p.currency)
+		if err != nil {
+			return domain.Catalog{}, err
+		}
+		landing = &page
+		categories = page.Categories
+		if len(categories) == 0 && page.Slug != "" {
+			categories = []string{page.Slug}
+		}
+		if len(categories) == 0 {
+			return domain.Catalog{}, fmt.Errorf("hostbill: no cart categories found at %s (title %q)", finalURL, htmlutil.Title(body))
+		}
+	}
+	var products []domain.Product
+	seen := map[string]bool{}
+	for _, slug := range categories {
+		var items []domain.Product
+		if landing != nil && landing.Slug == slug && len(landing.Products) > 0 {
+			items = landing.Products
+		} else {
+			page, err := p.fetchCategory(ctx, env, slug)
+			if err != nil {
+				return domain.Catalog{}, err
+			}
+			items = page.Products
+		}
+		for _, item := range items {
+			if !seen[item.ID] {
+				seen[item.ID] = true
+				products = append(products, item)
+			}
+		}
+	}
+	if len(products) == 0 {
+		return domain.Catalog{}, fmt.Errorf("hostbill: no products found in %d categories", len(categories))
+	}
+	return domain.Catalog{Products: products}, nil
+}
+
+// RefreshProduct 实现 provider.ProductRefresher：只拉商品所在分类页。
+func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current domain.Product) (domain.Product, error) {
+	if strings.TrimSpace(current.Group) == "" {
+		return domain.Product{}, provider.ErrNotSupported
+	}
+	page, err := p.fetchCategory(ctx, env, current.Group)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	for _, item := range page.Products {
+		if item.ID == current.ID {
+			return item, nil
+		}
+	}
+	return domain.Product{}, fmt.Errorf("hostbill: product %s no longer listed in category %s", current.ID, current.Group)
+}
+
+func (p *Provider) fetchCategory(ctx context.Context, env provider.Env, slug string) (Page, error) {
+	pageURL := p.CategoryURL(slug)
+	body, finalURL, err := p.fetchHTML(ctx, env, pageURL)
+	if err != nil {
+		return Page{}, err
+	}
+	page, err := ParseCategory(body, slug, finalURL, p.currency)
+	if err != nil {
+		return Page{}, fmt.Errorf("category %s: %w (got %s, title %q)", slug, err, finalURL, htmlutil.Title(body))
+	}
+	if len(page.Products) == 0 {
+		return Page{}, fmt.Errorf("category %s: no product cards (got %s, title %q)", slug, finalURL, htmlutil.Title(body))
+	}
+	return page, nil
+}
+
+func (p *Provider) fetchHTML(ctx context.Context, env provider.Env, pageURL string) ([]byte, string, error) {
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+	}
+	if title := strings.ToLower(htmlutil.Title(resp.Body)); strings.Contains(title, "maintenance") {
+		return nil, "", fmt.Errorf("%w: %s", provider.ErrSiteMaintenance, htmlutil.Title(resp.Body))
+	}
+	return resp.Body, cmp.Or(resp.URL, pageURL), nil
+}
+
+// Page 一个分类订单页的解析结果。
+type Page struct {
+	Slug  string
+	Title string
+	// Categories 页面导航里链接到的全部分类 slug（按出现顺序去重，含当前分类）。
+	Categories []string
+	Products   []domain.Product
+}
+
+var categoryPathPattern = regexp.MustCompile(`(?:^|/)cart/([^/?#&]+)/?(?:$|[?#])`)
+
+// categorySlug 从 cart/<slug>/ 链接或地址取分类 slug；cart/ 本身、cart/default 等表单地址返回空。
+func categorySlug(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if u, err := url.Parse(ref); err == nil {
+		ref = u.Path
+		if u.RawQuery != "" {
+			ref += "?" + u.RawQuery
+		}
+	}
+	m := categoryPathPattern.FindStringSubmatch(ref)
+	if m == nil {
+		return ""
+	}
+	slug, err := url.PathUnescape(m[1])
+	if err != nil || slug == "" || strings.EqualFold(slug, "default") {
+		return ""
+	}
+	return slug
+}
+
+// ParseCategory 解析分类订单页；pageURL 为最终地址（跟随跳转后），用于拼商品链接（页面有 <base> 时以它为准）。
+func ParseCategory(body []byte, slug, pageURL, currency string) (Page, error) {
+	doc, err := htmlutil.Parse(body)
+	if err != nil {
+		return Page{}, err
+	}
+	page := Page{Slug: slug}
+	base := pageURL
+	if href := strings.TrimSpace(doc.Find("base[href]").First().AttrOr("href", "")); href != "" {
+		base = htmlutil.Resolve(pageURL, href)
+	}
+
+	labels := map[string]string{}
+	seen := map[string]bool{}
+	doc.Find(`a[href*="cart/"]`).Each(func(_ int, a *goquery.Selection) {
+		s := categorySlug(a.AttrOr("href", ""))
+		if s == "" {
+			return
+		}
+		if label := htmlutil.CleanText(a.Text()); label != "" && labels[s] == "" {
+			labels[s] = label
+		}
+		if !seen[s] {
+			seen[s] = true
+			page.Categories = append(page.Categories, s)
+		}
+	})
+	heading := htmlutil.CleanText(doc.Find(".section-account-header h1, .orderpage h1, #orderpage h1").First().Text())
+	page.Title = cmp.Or(labels[slug], heading, slug)
+
+	cards := doc.Find(".cart-product[data-value]")
+	if cards.Length() == 0 {
+		// 其它主题：带 data-value 的商品块，或包住 name=id 单选框的商品块。
+		cards = doc.Find(`[class*="product"][data-value]`)
+	}
+	if cards.Length() == 0 {
+		doc.Find(`input[type="radio"][name="id"]`).Each(func(_ int, radio *goquery.Selection) {
+			cards = cards.AddSelection(radio.Closest(`[class*="product"], .box, .card`))
+		})
+	}
+	cards.Each(func(_ int, card *goquery.Selection) {
+		product, ok := parseCard(card, page, heading, base, currency)
+		if ok {
+			page.Products = append(page.Products, product)
+		}
+	})
+	return page, nil
+}
+
+func cardID(card *goquery.Selection) string {
+	if id := strings.TrimSpace(card.AttrOr("data-value", "")); id != "" {
+		return id
+	}
+	return strings.TrimSpace(card.Find(`input[name="id"]`).First().AttrOr("value", ""))
+}
+
+func parseCard(card *goquery.Selection, page Page, heading, base, currency string) (domain.Product, bool) {
+	id := cardID(card)
+	if _, err := strconv.Atoi(id); err != nil {
+		return domain.Product{}, false
+	}
+	name := htmlutil.CleanText(card.Find("h4, h3, .product-name, .name, h5").First().Text())
+	if name == "" {
+		return domain.Product{}, false
+	}
+	specs := parseSpecs(card)
+	product := domain.Product{
+		ID:       id,
+		Group:    page.Slug,
+		Category: nonEmpty(page.Title),
+		Name:     name,
+		URL:      htmlutil.Resolve(base, "?cmd=cart&action=add&id="+url.QueryEscape(id)),
+		Specs:    specs,
+		Prices:   parsePrices(card, currency),
+		Stock:    parseStock(card),
+	}
+	product.Region = region(page.Title, page.Slug, heading, specs.Location)
+	product.Line = htmlutil.InferLine(name, page.Title, heading)
+	if product.Line == "" && (ipv6Pattern.MatchString(page.Slug+" "+page.Title+" "+name) || strings.EqualFold(specs.IPType, "IPv6")) {
+		product.Line = "IPv6 Only"
+	}
+	return product, true
+}
+
+func nonEmpty(values ...string) []string {
+	var out []string
+	for _, v := range values {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// cycleCodes HostBill 周期代码（product-price / product-cycle 上的 cycle-X class）。
+var cycleCodes = map[string]domain.BillingCycle{
+	"m": domain.CycleMonthly, "q": domain.CycleQuarterly, "s": domain.CycleSemiannually,
+	"a": domain.CycleAnnually, "b": domain.CycleBiennially, "t": domain.CycleTriennially,
+}
+
+func cycleClass(sel *goquery.Selection) string {
+	for _, class := range strings.Fields(sel.AttrOr("class", "")) {
+		if code, ok := strings.CutPrefix(class, "cycle-"); ok {
+			return code
+		}
+	}
+	return ""
+}
+
+// parsePrices 价格与周期按 cycle-X class 配对；没有周期代码时用同序的 product-cycle 文本识别。
+func parsePrices(card *goquery.Selection, currency string) []domain.Price {
+	labels := map[string]string{}
+	var labelOrder []string
+	card.Find(".product-cycle").Each(func(_ int, sel *goquery.Selection) {
+		text := htmlutil.CleanText(sel.Text())
+		labelOrder = append(labelOrder, text)
+		if code := cycleClass(sel); code != "" {
+			labels[code] = text
+		}
+	})
+	var prices []domain.Price
+	seen := map[domain.BillingCycle]bool{}
+	card.Find(".product-price").Each(func(i int, sel *goquery.Selection) {
+		amount, ok := htmlutil.ParseMoney(sel.Text(), currency)
+		if !ok {
+			return
+		}
+		code := cycleClass(sel)
+		cycle := cycleCodes[code]
+		if cycle == "" {
+			label := labels[code]
+			if label == "" && i < len(labelOrder) {
+				label = labelOrder[i]
+			}
+			cycle = htmlutil.ParseCycle(label)
+		}
+		if cycle == "" || seen[cycle] {
+			return
+		}
+		seen[cycle] = true
+		prices = append(prices, domain.Price{Cycle: cycle, Amount: amount, RefID: code})
+	})
+	return prices
+}
+
+var (
+	qtyPattern        = regexp.MustCompile(`(?i)(\d+)\s*(?:available|in stock|left)`)
+	outOfStockPattern = regexp.MustCompile(`(?i)out\s*of\s*stock|sold\s*out`)
+)
+
+// parseStock 无货优先看 outofstock class 与徽标，再看卡片文案；无货一律 Qty=0。
+func parseStock(card *goquery.Selection) domain.Stock {
+	zero := 0
+	if card.HasClass("outofstock") || card.Find(".cart-product-outofstock-badge, .product-out-of-stock, .outofstock").Length() > 0 {
+		return domain.Stock{Status: domain.StockOut, Qty: &zero}
+	}
+	text := htmlutil.CleanText(card.Text())
+	if outOfStockPattern.MatchString(text) {
+		return domain.Stock{Status: domain.StockOut, Qty: &zero}
+	}
+	if m := qtyPattern.FindStringSubmatch(text); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		if n == 0 {
+			return domain.Stock{Status: domain.StockOut, Qty: &zero}
+		}
+		return domain.Stock{Status: domain.StockIn, Qty: &n}
+	}
+	return domain.Stock{Status: domain.StockIn}
+}
+
+var (
+	sizePattern  = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(TB|GB|MB)`)
+	speedPattern = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(G|M)(?:bps|bit|b/s)`)
+	ipv6Pattern  = regexp.MustCompile(`(?i)ipv6`)
+)
+
+// parseSpecs 解析卡片里「标签 / 值」两列的规格行（2019 主题为 .row 下两个 .col-6）。
+func parseSpecs(card *goquery.Selection) domain.Specs {
+	specs := domain.Specs{Extra: map[string]string{}}
+	card.Find(".row").Each(func(_ int, row *goquery.Selection) {
+		cols := row.Children()
+		if cols.Length() != 2 {
+			return
+		}
+		label := htmlutil.CleanText(cols.Eq(0).Text())
+		value := htmlutil.CleanText(cols.Eq(1).Text())
+		if label == "" || value == "" {
+			return
+		}
+		specs.Extra[label] = value
+		key := strings.ToLower(label)
+		switch {
+		case strings.Contains(key, "processor") || key == "cpu model":
+			specs.CPU = value
+		case strings.Contains(key, "core") || key == "cpu" || key == "vcpu":
+			specs.Extra["cores"] = value
+		case strings.Contains(key, "memory") || key == "ram":
+			specs.RAMMB = sizeMB(value)
+		case strings.Contains(key, "storage") || strings.Contains(key, "disk"):
+			specs.DiskGB = sizeMB(value) / 1000
+		case strings.Contains(key, "bandwidth") || strings.Contains(key, "traffic") || strings.Contains(key, "transfer"):
+			specs.TrafficGB = sizeMB(value) / 1000
+		case strings.Contains(key, "uplink") || strings.Contains(key, "port"):
+			specs.BandwidthMbps = speedMbps(value)
+		case strings.Contains(key, "ip"):
+			switch {
+			case ipv6Pattern.MatchString(value) && !strings.Contains(strings.ToLower(value), "ipv4"):
+				specs.IPType = "IPv6"
+			case strings.Contains(strings.ToLower(value), "ipv4"):
+				specs.IPType = "IPv4"
+			}
+		case strings.Contains(key, "location"):
+			specs.Location = value
+		}
+	})
+	// 处理器型号 + 核数合成 CPU 描述。
+	if cores := specs.Extra["cores"]; cores != "" {
+		delete(specs.Extra, "cores")
+		specs.CPU = strings.TrimSpace(cores + " " + specs.CPU)
+	}
+	if len(specs.Extra) == 0 {
+		specs.Extra = nil
+	}
+	return specs
+}
+
+// sizeMB 容量换算成 MB（十进制，与 whmcs 适配器一致：1 TB = 1000 GB）。
+func sizeMB(value string) int {
+	m := sizePattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	switch strings.ToUpper(m[2]) {
+	case "TB":
+		return int(n * 1000 * 1000)
+	case "GB":
+		return int(n * 1000)
+	}
+	return int(n)
+}
+
+func speedMbps(value string) int {
+	m := speedPattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	if strings.EqualFold(m[2], "G") {
+		return int(n * 1000)
+	}
+	return int(n)
+}
+
+// extraRegions htmlutil.NormalizeRegion 未收录的北美城市（HostBill 商家多为北美小机房）。
+var extraRegions = []struct {
+	pattern *regexp.Regexp
+	label   string
+}{
+	{regexp.MustCompile(`(?i)chicago|芝加哥`), "美国 芝加哥"},
+	{regexp.MustCompile(`(?i)buffalo|布法罗`), "美国 布法罗"},
+	{regexp.MustCompile(`(?i)phoenix|凤凰城`), "美国 凤凰城"},
+	{regexp.MustCompile(`(?i)port[\s-]*edwards|wisconsin`), "美国 威斯康星"},
+	{regexp.MustCompile(`(?i)irving`), "美国 得州"},
+	{regexp.MustCompile(`(?i)toronto|多伦多`), "加拿大 多伦多"},
+	{regexp.MustCompile(`(?i)montreal|蒙特利尔`), "加拿大 蒙特利尔"},
+}
+
+// region 先用通用规则识别，未命中再查北美城市补充表；slug 里的连字符换成空格便于匹配。
+func region(hints ...string) string {
+	for i, hint := range hints {
+		hints[i] = strings.ReplaceAll(hint, "-", " ")
+	}
+	for _, hint := range hints {
+		for _, rule := range extraRegions {
+			if rule.pattern.MatchString(hint) {
+				return rule.label
+			}
+		}
+		if label := htmlutil.NormalizeRegion(hint); label != "" {
+			return label
+		}
+	}
+	return ""
+}
