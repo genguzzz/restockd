@@ -1,4 +1,4 @@
-// Package netcup 适配 netcup（www.netcup.com）：自研 Nuxt 商店，只做目录监控。
+// Package netcup 适配 netcup（www.netcup.com）：自研 Nuxt 商店，目录监控 + 购物车干跑算价（order.go，不支持真实下单）。
 //
 //   - 目录：GET 商店页（默认 /en/server/vps，可加 /en/server/root-server 等），解析服务端渲染的
 //     __NUXT_DATA__（devalue 格式）。每张套餐卡片的 productGroup.products 按「套餐 × 机房 × 合约期」
@@ -46,8 +46,8 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "netcup",
-		Description:     "www.netcup.com（Nuxt 商店）：解析商店页 __NUXT_DATA__，按套餐 × 机房监控库存与各合约期价格（EUR）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "www.netcup.com（Nuxt 商店）：解析商店页 __NUXT_DATA__，按套餐 × 机房监控库存与各合约期价格（EUR）；锁单只能干跑（加购物车、校验优惠码、算首期净价），真实下单需人工",
+		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,

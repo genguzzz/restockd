@@ -1,0 +1,156 @@
+<!doctype html><html><head><title>Configure · PPFlight</title><meta name="csrf-token" content="woVUwdz6TB8U84hDtNv8fJfUEfUNkKi72e5ZEDVU"></head><body>
+<form id="checkout-form" method="POST" action="/buy/checkout" data-action-id="app:configure/create_checkout" data-route-name="checkout.store" data-method="POST" data-prices="{&quot;monthly&quot;:&quot;5.35&quot;,&quot;quarterly&quot;:&quot;16.05&quot;,&quot;annually&quot;:&quot;51.40&quot;}" data-currency="USD" data-promotion-quote-url="/buy/promotion-quote" data-tax-enabled="false">
+        <input type="hidden" name="_token" value="woVUwdz6TB8U84hDtNv8fJfUEfUNkKi72e5ZEDVU" autocomplete="off">        <input type="hidden" name="plan_id" value="70">
+        <input type="hidden" name="idempotency_key" value="91822925-e3c3-4f8f-a33d-9e99bc2cb46f">
+        <input type="text" name="website" value="" class="commerce-honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="configure-layout">
+            <div class="configure-form">
+                <section class="form-section plan-spec-section" data-checkout-section="plan-specs">
+                    <div class="section-heading-row"><div><h3>Plan specifications</h3><p>US.LAX02 · 9929CMIN2/CUGVIP/CMIN2</p></div><span>USD</span></div>
+                    <ul class="plan-context-list" aria-label="Selected order configuration">
+                        <li><span>Plan</span><strong>US.LAX02</strong></li>
+                        <li><span>Bandwidth</span><strong data-plan-bandwidth-label="">9929CMIN2/CUGVIP/CMIN2</strong></li>
+                                                <li><span>Cycle</span><strong id="sum-cycle">Monthly</strong></li>
+                        <li><span>System</span><strong id="sum-os">Ubuntu 22.04 UEFI</strong></li>
+                    </ul>
+                    <dl class="plan-spec-grid"><div><dt>CPU</dt><dd>1 vCPU</dd><small>Virtual cores</small></div><div><dt>Memory</dt><dd>768 MB</dd><small>RAM</small></div><div><dt>Storage</dt><dd>10 GiB</dd><small>IO 500 MB/s</small></div><div><dt>Transfer</dt><dd>0.5 TB</dd><small>Two-way billing</small><small>Then limited to 128 kbps</small></div></dl>
+                </section>
+                <section class="form-section" data-checkout-section="instance">
+                    <h3>Instance details</h3>
+                    <div class="field"><label for="os">Operating system</label><select id="os" name="os" required="" data-os-picker="dropdown" data-os-picker-ready="true" class="os-picker-source" tabindex="-1" aria-hidden="true">   <option value="ubuntu-2204-amd64">Ubuntu 22.04 UEFI</option>   <option value="ubuntu-2404-amd64">Ubuntu 24.04 UEFI</option>   <option value="almalinux-8-amd64">AlmaLinux 8 UEFI</option>   <option value="debian-13-amd64">Debian 13 UEFI</option>   <option value="debian-12-amd64">Debian 12 UEFI</option>   <option value="centos-stream-9-amd64">CentOS Stream 9 UEFI</option>   <option value="centos-stream-10-amd64">CentOS Stream 10 UEFI</option>   <option value="almalinux-9-amd64">AlmaLinux 9 UEFI</option>   <option value="rocky-9-amd64">Rocky Linux 9 UEFI</option>   <option value="ubuntu-2604-amd64">Ubuntu 26.04 LTS UEFI</option>   <option value="ubuntu-2404-legacy-amd64">Ubuntu 24.04 LTS Legacy</option>   <option value="debian-12-legacy-amd64">Debian 12 Legacy</option></select><div class="os-dropdown"><button type="button" class="os-dropdown-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="os-picker-panel-1" aria-label="Operating system: Ubuntu 22.04 · UEFI"><img src="/assets/os-icons/ubuntu.svg" alt="" width="32" height="32"><span class="os-dropdown-value"><strong>Ubuntu 22.04</strong><small>UEFI</small></span></button><div class="os-dropdown-panel" id="os-picker-panel-1" role="dialog" aria-label="Select an operating system" hidden=""><div class="os-dropdown-heading"><strong>Select an operating system</strong><button type="button" class="os-dropdown-close">Close</button></div><div class="os-picker-grid" role="radiogroup" aria-label="Operating system" aria-disabled="false" aria-required="true"><button type="button" role="radio" aria-label="Ubuntu 22.04 UEFI" title="Ubuntu 22.04 UEFI" class="os-tile" data-os-family="ubuntu" aria-checked="true" tabindex="0"><img class="os-tile-logo" src="/assets/os-icons/ubuntu.svg" alt="" width="62" height="62"><span class="os-tile-name">Ubuntu</span><span class="os-tile-version">22.04</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Ubuntu 24.04 UEFI" title="Ubuntu 24.04 UEFI" class="os-tile" data-os-family="ubuntu" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/ubuntu.svg" alt="" width="62" height="62"><span class="os-tile-name">Ubuntu</span><span class="os-tile-version">24.04</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Ubuntu 26.04 LTS UEFI" title="Ubuntu 26.04 LTS UEFI" class="os-tile" data-os-family="ubuntu" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/ubuntu.svg" alt="" width="62" height="62"><span class="os-tile-name">Ubuntu</span><span class="os-tile-version">26.04</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Debian 12 UEFI" title="Debian 12 UEFI" class="os-tile" data-os-family="debian" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/debian.svg" alt="" width="62" height="62"><span class="os-tile-name">Debian</span><span class="os-tile-version">12</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Debian 13 UEFI" title="Debian 13 UEFI" class="os-tile" data-os-family="debian" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/debian.svg" alt="" width="62" height="62"><span class="os-tile-name">Debian</span><span class="os-tile-version">13</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="AlmaLinux 8 UEFI" title="AlmaLinux 8 UEFI" class="os-tile" data-os-family="almalinux" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/almalinux.svg" alt="" width="62" height="62"><span class="os-tile-name">AlmaLinux</span><span class="os-tile-version">8</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="AlmaLinux 9 UEFI" title="AlmaLinux 9 UEFI" class="os-tile" data-os-family="almalinux" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/almalinux.svg" alt="" width="62" height="62"><span class="os-tile-name">AlmaLinux</span><span class="os-tile-version">9</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="CentOS Stream 9 UEFI" title="CentOS Stream 9 UEFI" class="os-tile" data-os-family="centos-stream" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/centos-stream.svg" alt="" width="62" height="62"><span class="os-tile-name">CentOS Stream</span><span class="os-tile-version">9</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="CentOS Stream 10 UEFI" title="CentOS Stream 10 UEFI" class="os-tile" data-os-family="centos-stream" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/centos-stream.svg" alt="" width="62" height="62"><span class="os-tile-name">CentOS Stream</span><span class="os-tile-version">10</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Rocky Linux 9 UEFI" title="Rocky Linux 9 UEFI" class="os-tile" data-os-family="rocky" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/rocky.svg" alt="" width="62" height="62"><span class="os-tile-name">Rocky Linux</span><span class="os-tile-version">9</span><span class="os-tile-firmware">UEFI</span></button><button type="button" role="radio" aria-label="Ubuntu 24.04 LTS Legacy" title="Ubuntu 24.04 LTS Legacy" class="os-tile" data-os-family="ubuntu" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/ubuntu.svg" alt="" width="62" height="62"><span class="os-tile-name">Ubuntu</span><span class="os-tile-version">24.04</span><span class="os-tile-firmware">Legacy</span></button><button type="button" role="radio" aria-label="Debian 12 Legacy" title="Debian 12 Legacy" class="os-tile" data-os-family="debian" aria-checked="false" tabindex="-1"><img class="os-tile-logo" src="/assets/os-icons/debian.svg" alt="" width="62" height="62"><span class="os-tile-name">Debian</span><span class="os-tile-version">12</span><span class="os-tile-firmware">Legacy</span></button></div></div></div><p class="os-picker-error" role="alert"></p></div>
+                    <div class="field"><label for="server_label">Hostname</label><input id="server_label" type="text" name="server_label" value="" maxlength="120" autocomplete="off" placeholder="For example: Production API"><p class="hint">Set a name to identify your server.</p></div>
+                </section>
+                <section class="form-section" data-checkout-section="billing-cycle">
+                    <h3>Billing cycle</h3>
+                    <div class="option-grid">
+                                                    <div class="option-card"><input type="radio" id="cycle-monthly" name="billing_cycle" value="monthly" data-label="Monthly" checked=""><label for="cycle-monthly"><span class="option-title">Monthly</span><span class="option-sub">$5.35 USD</span></label></div>
+                                                    <div class="option-card"><input type="radio" id="cycle-quarterly" name="billing_cycle" value="quarterly" data-label="Quarterly"><label for="cycle-quarterly"><span class="option-title">Quarterly</span><span class="option-sub">$16.05 USD</span></label></div>
+                                                    <div class="option-card"><input type="radio" id="cycle-annually" name="billing_cycle" value="annually" data-label="Annually"><label for="cycle-annually"><span class="option-title">Annually</span><span class="option-sub">$51.40 USD</span></label></div>
+                                            </div>
+                </section>
+                                <section class="form-section" data-checkout-section="login"><div class="ssh-auth" data-ssh-auth="" data-validation-message="Choose at least one login method. Select 1–5 public keys when SSH key login is checked." data-ready="1">
+<h3>Login methods</h3><p class="help">You can select both. When SSH key login is checked, choose the public keys to install.</p>
+<input type="hidden" name="password_login" value="0"><input type="hidden" name="key_login" value="0">
+<div class="ssh-auth-choices">
+<label><input type="checkbox" name="password_login" value="1" checked=""><span><strong>Password login</strong><small>Sign in with the generated root password.</small></span></label>
+<label><input type="checkbox" name="key_login" value="1"><span><strong>SSH key</strong><small>Connect using the matching private key.</small></span></label>
+</div>
+<div data-ssh-key-selection="" hidden="">
+<div class="ssh-panel-heading"><h4>Select SSH keys</h4><button type="button" class="ssh-text-button" data-key-add="">＋ Add key</button></div>
+<div data-ssh-key-list="">
+</div>
+<p class="ssh-empty" data-key-empty="">No SSH keys yet. Add a public key to use when creating or reinstalling a VPS.</p>
+<p class="help">Selected public keys will be installed during system setup.</p></div>
+<p class="ssh-login-note" data-ssh-password-note="" data-password-note="Use the password for SSH and NoVNC. Reinstall generates a new password and invalidates the old one." data-console-note="With SSH key only, SSH password login is disabled. A root password is still generated for emergency NoVNC access.">Use the password for SSH and NoVNC. Reinstall generates a new password and invalidates the old one.</p>
+<p role="alert" class="ssh-feedback" data-ssh-error=""></p>
+<dialog class="ssh-dialog ssh-key-editor" data-ssh-editor="" data-store-url="https://www.ppflight.com/dashboard/ssh-keys" data-csrf="woVUwdz6TB8U84hDtNv8fJfUEfUNkKi72e5ZEDVU" data-confirm-label="Confirm" data-add-title="Add key" data-rename-title="Rename" data-delete-title="Delete this account key?" data-saving="Saving…" data-name-error="Enter a key name." data-key-error="Paste a public key or choose a .pub file." data-error="Network connection failed. Please try again." aria-labelledby="ssh-editor-title" data-ready="1">
+<div class="ssh-panel-heading"><h2 id="ssh-editor-title">Add key</h2><button type="button" class="ssh-close" data-ssh-close="" aria-label="Cancel" data-ui-close="">
+</button></div>
+<div data-editor-fields="">
+<label class="field"><span>Key name</span><input data-editor-name="" form="ssh-editor-fields" maxlength="80" autocomplete="off"></label>
+<div data-editor-public="">
+<label class="field"><span>SSH public key</span><textarea data-editor-key="" form="ssh-editor-fields" rows="4" maxlength="12000" placeholder="ssh-ed25519 AAAA…" spellcheck="false"></textarea></label>
+<label class="field"><span>Or upload a .pub file</span><input data-editor-file="" form="ssh-editor-fields" type="file" accept=".pub,text/plain"></label>
+<p class="help">Add public SSH keys only. Never upload a private key. Save up to 20 keys and select up to 5 per VPS.</p></div></div>
+<p data-editor-delete="" hidden="">Deleting an account key does not revoke it on existing VPS instances or accepted orders.</p>
+<p class="ssh-feedback" data-editor-error="" role="alert"></p>
+<div class="ssh-dialog-actions"><button type="button" class="button" data-ssh-close="">Cancel</button><button type="button" class="button ssh-primary" data-editor-save="">Add key</button></div>
+</dialog>
+</div>
+</section>
+                                <section class="form-section ordering-account-section" data-ordering-account="">
+                    <h3>Ordering account</h3>
+                    <div class="authenticated-account"><span class="authenticated-account-mark" aria-hidden="true">✓</span><div><strong>Signed-in account</strong><p>me@example.com</p><small>Your order will be linked to this PPFlight account.</small></div></div>
+                                    </section>
+            </div>
+            <aside class="summary-card">
+                <h3>Order summary</h3>
+                <section class="checkout-payment-section" aria-labelledby="checkout-payment-title" data-checkout-section="payment">
+                    <h4 id="checkout-payment-title">Payment method</h4>
+                    <div class="commerce-payment-panel">
+                        <fieldset class="payment-choice-group" data-payment-choice-group="" data-payment-flow="one_time" data-payment-locked="false" data-wallet-full="false" data-wallet-mixed="false">
+    <legend>Choose one payment method</legend>
+    <p class="payment-choice-help" id="payment_gateway_id-help">
+        Select a payment method, then confirm to continue.
+    </p>
+    <div class="payment-choice-grid" aria-describedby="payment_gateway_id-help">
+                                <label class="payment-choice-card" for="payment_gateway_id-1">
+                                    <input id="payment_gateway_id-1" type="radio" name="payment_gateway_id" value="1" data-payment-driver="stripe" data-payment-supports-recurring="true" checked="" required="">
+                                <span class="payment-choice-copy">
+                    <span class="payment-choice-heading">
+                        <strong>Stripe</strong>
+                        <span class="payment-choice-selected" aria-hidden="true">Selected</span>
+                    </span>
+                                            <small class="payment-choice-note"><span class="payment-choice-note-item"><span class="payment-note-icon payment-note-icon-alipay" aria-hidden="true">
+            </span>
+<span>Alipay</span></span><span class="payment-choice-note-item"><span class="payment-note-icon payment-note-icon-card" aria-hidden="true">
+            </span>
+<span>Credit/Debit Cards</span></span></small>
+                                                                <small class="payment-choice-method-help">Choose your preferred option on the next payment page.</small>
+                                    </span>
+            </label>
+                                            <label class="payment-choice-card" for="payment_gateway_id-2">
+                                    <input id="payment_gateway_id-2" type="radio" name="payment_gateway_id" value="2" data-payment-driver="digital_asset" data-payment-supports-recurring="false" required="">
+                                <span class="payment-choice-copy">
+                    <span class="payment-choice-heading">
+                        <strong>USDT / USDC</strong>
+                        <span class="payment-choice-selected" aria-hidden="true">Selected</span>
+                    </span>
+                                            <small class="payment-choice-note"><span class="payment-choice-note-item"><span class="payment-note-icon payment-note-icon-usdt" aria-hidden="true">
+            </span>
+<span>USDT</span></span><span class="payment-choice-note-item"><span class="payment-note-icon payment-note-icon-usdc" aria-hidden="true">
+            </span>
+<span>USDC</span></span></small>
+                                                        </span>
+            </label>
+                        </div>
+                <div class="wallet-payment" data-wallet-payment="" data-wallet-read-only="false" data-wallet-available-minor="0" data-wallet-amount-minor="535" data-wallet-language="en" data-wallet-allowed="true" data-wallet-payment-bound="true" data-wallet-state="off">
+    <label class="wallet-payment-control" for="payment_gateway_id-use-wallet">
+        <input id="payment_gateway_id-use-wallet" type="checkbox" name="use_wallet" value="1" data-use-wallet="" disabled="" aria-describedby="payment_gateway_id-wallet-note payment_gateway_id-wallet-status">
+        <span class="wallet-payment-copy"><strong>Use account balance</strong><span>Available <b>USD 0.00</b></span></span>
+    </label>
+    <p class="wallet-payment-note" id="payment_gateway_id-wallet-note">For this payment only. Cannot be combined with recurring monthly payments.</p>
+    <div class="wallet-payment-breakdown" data-wallet-breakdown="" hidden="">
+        <div><span>Amount due</span><strong data-wallet-total="">USD 5.35</strong></div>
+        <div><span>Balance deduction</span><strong data-wallet-deduction="">−USD 0.00</strong></div>
+        <div class="wallet-payment-remainder"><span data-wallet-external-label="">Remaining payment</span><strong data-wallet-external="">USD 5.35</strong></div>
+    </div>
+    <p class="wallet-payment-status" id="payment_gateway_id-wallet-status" data-wallet-status="" role="status" aria-live="polite">No available balance.</p>
+            <a class="wallet-payment-topup" href="https://www.ppflight.com/dashboard/wallet" data-wallet-topup="">Top up balance</a>
+        <input type="hidden" name="expected_wallet_minor" value="0" data-wallet-expected="" disabled="">
+        <input type="hidden" name="expected_external_minor" value="535" data-wallet-expected-external="" disabled="">
+    <input type="hidden" name="payment_gateway_id" disabled="" value="1"></div>
+    </fieldset>
+                        <input type="hidden" name="payment_schedule" value="one_time" data-payment-schedule-value="">
+                        <label class="payment-recurring-control" id="recurring-payment-control" data-stripe-recurring="" data-payment-disclosure-ready="true" aria-hidden="false" aria-disabled="false">
+                            <input id="recurring-payment-toggle" type="checkbox" value="1">
+                            <span><strong>Recurring monthly</strong><small class="payment-recurring-method"><span class="payment-note-icon payment-note-icon-card" aria-hidden="true">
+            </span>
+<span>Credit/Debit Cards support recurring monthly</span></small></span>
+                        </label>                    </div>
+                </section>
+                <div class="field summary-promotion"><label for="promo_code">Promo code (optional)</label><div class="summary-promotion-control"><input id="promo_code" type="text" name="promo_code" value="" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" autocomplete="off"><button class="btn-secondary" id="promo-apply" type="button">Apply</button></div><p class="hint" id="promo-status" role="status" aria-live="polite">Enter a code, then select Apply.</p></div>
+                <dl class="summary-pricing"><div><dt>Original price</dt><dd id="sum-original">$5.35 USD</dd></div><div><dt>Promotion discount</dt><dd id="sum-discount">−$0.00 USD</dd></div><div><dt>Tax</dt><dd id="sum-tax">$0.00 USD</dd></div></dl>
+                <div class="summary-total"><span class="label">Due now</span><span class="value" id="sum-total">$5.35 USD</span></div>
+                <p class="hint" id="promotion-scope" hidden=""></p>
+                <input type="hidden" name="order_notice_version" value="a93dc9a91d07662550c7bbdebb495b996e0dc323220261b9274088e88f11d219">
+                <input type="hidden" name="order_notice_accepted" value="1">
+                <input type="hidden" name="presale_accepted" value="0">
+                <div id="checkout-required-documents"><div class="required-documents" role="group" aria-label="Required agreements">
+    <p class="required-documents-heading">Required agreements — confirm each item</p>
+            <input type="hidden" name="displayed_locale" value="en_US">
+                                <input type="hidden" name="legal_document_ids[]" value="9">
+            <label class="candidate-check checkout-legal"><input type="checkbox" name="legal_accepted" value="1" required=""><span>I agree to the Terms of Service, version 2026-11-07. <a href="https://www.ppflight.com/legal/versions/9?language=en_US" target="_blank" rel="noopener noreferrer">Read full document</a></span></label>
+                                <input type="hidden" name="legal_document_ids[]" value="10">
+            <label class="candidate-check checkout-legal"><input type="checkbox" name="aup_accepted" value="1" required=""><span>I agree to the Acceptable Use Policy, version 2026-11-07. <a href="https://www.ppflight.com/legal/versions/10?language=en_US" target="_blank" rel="noopener noreferrer">Read full document</a></span></label>
+                                <input type="hidden" name="legal_document_ids[]" value="11">
+            <label class="candidate-check checkout-legal"><input type="checkbox" name="privacy_acknowledged" value="1" required=""><span>I have read and acknowledge the Privacy Policy, version 2026-11-07. <a href="https://www.ppflight.com/legal/versions/11?language=en_US" target="_blank" rel="noopener noreferrer">Read full document</a></span></label>
+            </div>
+</div>
+                <label class="candidate-check checkout-legal checkout-country-eligibility"><input type="checkbox" name="country_eligibility_confirmed" value="1" required=""><span>I confirm that I reside, or my business is established, outside the EU and United Kingdom, and that my account country is accurate.</span></label>
+                <p class="checkout-validation" id="checkout-validation" role="alert" aria-live="polite"></p>
+                <button class="btn-primary" id="checkout-submit" type="submit">Buy now</button>
+            </aside>
+        </div>
+    </form>
+</body></html>

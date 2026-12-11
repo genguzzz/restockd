@@ -1,4 +1,4 @@
-// Package ppflight 适配 PPFlight（www.ppflight.com，Glide / Lift 系列）：自研商店页，只做目录监控。
+// Package ppflight 适配 PPFlight（www.ppflight.com，Glide / Lift 系列）：自研 Laravel 商店页。
 //
 //   - 目录：GET /buy?locale=en_US，每个套餐是一张 article.plan-card：data-region（region-N，对应地区筛选按钮
 //     上的标签如 US.LAX02、SG.SG）、data-route（线路，如 CN2/CUGVIP/CMIN2）、data-prices（各周期价 JSON）、
@@ -6,6 +6,8 @@
 //   - 库存：button.plan-action-sold-out[disabled] 为售罄；a.plan-action-ready 指向 /?pid=N 为可下单。站点不披露数量。
 //   - 商品 ID 用「地区标签 + 套餐名」生成（售罄卡片没有 pid，用 pid 会在补货时变 ID）。
 //   - 站点受 Cloudflare 保护，默认抓取方式为 FlareSolverr。
+//   - 登录（login.go）：/dashboard/login 表单 + 本地求解 ALTCHA 工作量证明（altcha.go）。
+//   - 下单（order.go）：/buy/entry 确认商品须知 → 配置页结算表单 → POST /buy/checkout 生成未付账单。
 package ppflight
 
 import (
@@ -46,8 +48,8 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "PPFlight",
-		Description:     "www.ppflight.com（Glide / Lift 自研商店）：解析套餐卡片的地区、线路、各周期价与售罄状态",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "www.ppflight.com（Glide / Lift 自研商店）：解析套餐卡片的地区、线路、各周期价与售罄状态；账号密码登录（ALTCHA 本地求解）、优惠码校验与锁单（Stripe / USDT 未付账单）",
+		Caps:            provider.Capabilities{Catalog: true, Login: true, SessionCheck: true, Order: true, Coupon: true},
 		MinInterval:     60 * time.Second,
 		DefaultInterval: 120 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,

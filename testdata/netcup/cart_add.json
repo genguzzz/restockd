@@ -1,0 +1,51 @@
+[
+ {
+  "amount": 1,
+  "itemIds": [
+   1765219
+  ],
+  "position": 1,
+  "product": {
+   "availableToOrder": true,
+   "billing_period": 24,
+   "captchaRequired": false,
+   "customer_area_product": false,
+   "details": [],
+   "domain": false,
+   "free_months": 0,
+   "id": 6287,
+   "international_product": true,
+   "minimum_contract_period": 24,
+   "multi_language_product": false,
+   "netPrice": 9.85,
+   "netSetup_costs": 0,
+   "networkingConfiguration": [
+    {
+     "difference": 0.5,
+     "option": "ipv4_ipv6",
+     "price": 0.5
+    },
+    {
+     "difference": -0.5,
+     "option": "ipv6_only",
+     "price": 0
+    },
+    {
+     "difference": -0.5,
+     "option": "cloud_vlan_only",
+     "price": 0
+    }
+   ],
+   "oldCategory": "VPS x86",
+   "price": 11.72,
+   "primary": true,
+   "primaryId": 6287,
+   "satisfaction_guarantee": false,
+   "secondary_slug": null,
+   "setup_costs": 0,
+   "showSoldOut": false,
+   "slug": "vps-1000-g12.5-iv-24m-eu",
+   "title": "VPS 1000 G12.5 iv 24M EU"
+  }
+ }
+]
