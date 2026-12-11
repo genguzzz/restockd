@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="en" >
+<head><meta charset="utf-8"><title>trimmed</title></head>
+<body class="w-full bg-background text-base min-h-screen flex flex-col antialiased aether-body overflow-x-hidden is-guest" x-data="{darkMode: false}" :class="{'dark': darkMode}">
+<div id="aether-page-loader" class="aether-page-loader" aria-hidden="true">
+<div class="aether-page-loader__bar"></div>
+<div class="aether-page-loader__veil"></div>
+<div class="aether-page-loader__pulse">
+<span class="aether-page-loader__dot"></span>
+<span class="aether-page-loader__text">Loading...</span>
+</div>
+</div>
+<div class="aether-orbit" aria-hidden="true"></div>
+<div class="aether-orbit aether-orbit-secondary" aria-hidden="true"></div>
+<div class="aether-orbit aether-orbit-tertiary" aria-hidden="true"></div>
+<div class="aether-particles" aria-hidden="true">
+<span></span>
+<span></span>
+<span></span>
+<span></span>
+<span></span>
+<span></span>
+</div>
+<nav class="w-full px-4 lg:px-8 bg-background-secondary border-b border-neutral md:h-16 flex md:flex-row flex-col justify-between fixed top-0 z-20">
+<div
+x-data="{
+slideOverOpen: false,
+hasAside: !!document.getElementById('main-aside')
+}"
+x-init="$watch('slideOverOpen', value => { document.documentElement.style.overflow = value ? 'hidden' : '' })"
+class="relative z-50 w-full h-auto">
+<div
+class="flex flex-row items-center justify-between h-16"
+:class="hasAside ? 'w-full' : 'container'">
+<div class="flex flex-row items-center">
+<a href="https://aethercloud.io" class="flex flex-row items-center h-10 gap-2" wire:navigate>
+<span class="text-xl font-bold leading-none flex items-center">AetherCloud</span>
+</a>
+<div class="md:flex hidden flex-row ml-6">
+<a href="https://aethercloud.io" class="flex flex-row items-center px-3 py-2 gap-2 text-sm font-semibold rounded-lg text-wrap transition text-base hover:text-base/90 hover:bg-neutral/20 flex items-center p-3"  wire:navigate >
+Home
+</a>
+<div class="relative">
+<div class="relative" x-data="{ open: false, adjustWidth: 0 }" x-init="$watch('open', value => {
+if (value) {
+adjustWidth = 0; // Reset adjustWidth when opening
+$nextTick(() => {
+let dropdown = $refs.dropdown;
+let rect = dropdown.getBoundingClientRect();
+let windowWidth = window.innerWidth;
+adjustWidth = rect.right > windowWidth ? rect.width - 40 : 0;
+});
+}
+})">
+<button
+class="flex flex-row items-center px-2 py-1 text-sm font-semibold whitespace-nowrap text-base hover:text-base/80"
+x-on:click="open = !open">
+<div class="flex flex-col">
+<span class="flex flex-row items-center p-3 text-sm font-semibold whitespace-nowrap text-base hover:text-base/80">
+Shop
+</span>
+</div>
+</button>
+<div x-ref="dropdown"
+class="absolute mt-3 w-64 p-3 bg-white rounded-2xl shadow-[0_18px_50px_rgba(15,23,42,0.2)] z-10 border border-neutral/60"
+x-bind:style="{
+left: `-${adjustWidth}px`,
+}"
+x-show="open"
+x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 scale-90"
+x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-75"
+x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-90"
+x-on:click.outside="open = false" x-cloak>
+<a href="https://aethercloud.io/products/global" class="flex flex-row items-center px-3 py-2 gap-2 text-sm font-semibold rounded-lg text-wrap transition text-primary bg-primary/10"  wire:navigate >
+Global
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="flex flex-row items-center">
+<div wire:key="lw-3143315564-0-store-region-products-10-3-coupon-control-form-2" wire:snapshot="{&quot;data&quot;:{&quot;cartCount&quot;:1},&quot;memo&quot;:{&quot;id&quot;:&quot;KHp6W1txpFSVbmpx4nZ4&quot;,&quot;name&quot;:&quot;components.cart&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;6ffd969d85042bfd3536b75f9bb74b2ae814c785111235ba7a4ea9017529cd6a&quot;}" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cartUpdated&quot;]}" wire:id="KHp6W1txpFSVbmpx4nZ4" wire:name="components.cart" class="hidden" aria-hidden="true"></div>
+<div class="items-center hidden md:flex mr-1">
+<div class="relative" x-data="{ open: false, adjustWidth: 0 }" x-init="$watch('open', value => {
+if (value) {
+adjustWidth = 0; // Reset adjustWidth when opening
+$nextTick(() => {
+let dropdown = $refs.dropdown;
+let rect = dropdown.getBoundingClientRect();
+let windowWidth = window.innerWidth;
+adjustWidth = rect.right > windowWidth ? rect.width - 40 : 0;
+});
+}
+})">
+<button
+class="flex flex-row items-center px-2 py-1 text-sm font-semibold whitespace-nowrap text-base hover:text-base/80"
+x-on:click="open = !open">
+<div class="flex flex-col">
+<span class="text-sm text-base font-semibold text-nowrap">EN <span class="text-base/50 font-semibold">|</span> US Dollar</span>
+</div>
+</button>
+<div x-ref="dropdown"
+class="absolute mt-3 w-64 p-3 bg-white rounded-2xl shadow-[0_18px_50px_rgba(15,23,42,0.2)] z-10 border border-neutral/60"
+x-bind:style="{
+left: `-${adjustWidth}px`,
+}"
+x-show="open"
+x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 scale-90"
+x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-75"
+x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-90"
+x-on:click.outside="open = false" x-cloak>
+<strong class="block p-2 text-xs font-semibold uppercase text-base/50"> Language </strong>
+<div wire:key="lw-3143315564-1-store-region-products-10-3-coupon-control-form-2" wire:snapshot="{&quot;data&quot;:{&quot;currentLocale&quot;:&quot;en&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;rtJioS4tVFLh695yjPfD&quot;,&quot;name&quot;:&quot;components.language-switch&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;41c53a57341dac9b32b87421d9aece5ee050d6422ab2cfeeb14aabbb9fc76041&quot;}" wire:effects="{&quot;partials&quot;:[]}" wire:id="rtJioS4tVFLh695yjPfD" wire:name="components.language-switch"
+x-data="{
+selectOpen: false,
+selectedValue: window.Livewire.find('rtJioS4tVFLh695yjPfD').entangle('currentLocale').live,
+selectableItems: [{&quot;value&quot;:&quot;en&quot;,&quot;label&quot;:&quot;English&quot;},{&quot;value&quot;:&quot;zh&quot;,&quot;label&quot;:&quot;\u4e2d\u6587&quot;},{&quot;value&quot;:&quot;zh_TW&quot;,&quot;label&quot;:&quot;\u7e41\u9ad4\u4e2d\u6587&quot;}],
+selectableItemActive: null,
+selectId: $id('select'),
+selectDropdownPosition: 'bottom',
+init() {
+this.$watch('selectOpen', () => {
+if (this.selectOpen) {
+this.selectableItemActive = this.selectableItems.find(item => item.value === this.selectedValue)
+|| this.selectableItems[0];
+this.$nextTick(() => this.selectScrollToActiveItem());
+}
+this.selectPositionUpdate();
+});
+window.addEventListener('resize', this.resizeHandler = () => this.selectPositionUpdate());
+},
+destroy() {
+window.removeEventListener('resize', this.resizeHandler);
+},
+confirmSelection() {
+if (!this.selectOpen) {
+this.selectOpen = true;
+return;
+}
+if (this.selectableItemActive) {
+this.selectedValue = this.selectableItemActive.value;
+}
+this.selectOpen = false;
+},
+selectableItemIsActive(item) {
+return this.selectableItemActive && this.selectableItemActive.value === item.value;
+},
+selectableItemActiveNext() {
+let index = this.selectableItems.indexOf(this.selectableItemActive);
+if (index < this.selectableItems.length - 1) {
+this.selectableItemActive = this.selectableItems[index + 1];
+this.selectScrollToActiveItem();
+}
+},
+selectableItemActivePrevious() {
+let index = this.selectableItems.indexOf(this.selectableItemActive);
+if (index > 0) {
+this.selectableItemActive = this.selectableItems[index - 1];
+this.selectScrollToActiveItem();
+}
+},
+selectScrollToActiveItem() {
+if (this.selectableItemActive) {
+const activeElement = document.getElementById(this.selectableItemActive.value + '-' + this.selectId);
+if (activeElement) {
+activeElement.scrollIntoView({ block: 'nearest' });
+}
+}
+},
+selectPositionUpdate() {
+if (!this.$refs.selectButton || !this.$refs.selectableItemsList) return;
+const selectDropdownBottomPos = this.$refs.selectButton.getBoundingClientRect().top +
+this.$refs.selectButton.offsetHeight +
+this.$refs.selectableItemsList.offsetHeight;
+this.selectDropdownPosition = window.innerHeight < selectDropdownBottomPos ? 'top' : 'bottom';
+}
+}"
+@keydown.escape="selectOpen = false"
+@keydown.down.prevent="if(selectOpen) { selectableItemActiveNext() } else { selectOpen = true }"
+@keydown.up.prevent="if(selectOpen) { selectableItemActivePrevious() } else { selectOpen = true }"
+@keydown.enter.prevent="confirmSelection()"
+class="relative w-full"
+>
+<button
+x-ref="selectButton"
+@click="selectOpen = !selectOpen"
+:class="{ 'ring-2 ring-offset-2 ring-neutral-800': selectOpen }"
+class="relative w-full min-h-[38px] py-2 pl-3 pr-10 text-left bg-white border border-neutral rounded-md shadow-sm cursor-pointer text-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-neutral-800"
+type="button"
+>
+<span x-text="selectableItems.find(item => item.value === selectedValue)?.label ?? 'Select language'" class="block truncate"></span>
+<span class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+</span>
+</button>
+<ul
+x-show="selectOpen"
+x-ref="selectableItemsList"
+@click.away="selectOpen = false"
+x-transition:enter="transition ease-out duration-100"
+x-transition:enter-start="opacity-0 scale-95"
+x-transition:enter-end="opacity-100 scale-100"
+:class="{ 'bottom-full mb-1': selectDropdownPosition === 'top', 'top-full mt-1': selectDropdownPosition === 'bottom' }"
+class="absolute z-50 w-full py-1 overflow-auto bg-white border border-neutral rounded-lg shadow-lg max-h-60 focus:outline-none text-sm"
+x-cloak
+>
+<template x-for="item in selectableItems" :key="item.value">
+<li
+:id="item.value + '-' + selectId"
+@click="selectedValue = item.value; selectOpen = false"
+@mousemove="selectableItemActive = item"
+:class="{ 'bg-neutral-700': selectableItemIsActive(item) }"
+class="relative py-2 pl-8 pr-4 cursor-pointer select-none hover:bg-neutral-700"
+>
+<span
+class="block truncate"
+:class="{ 'font-semibold': item.value === selectedValue }"
+x-text="item.label"
+></span>
+<span
+x-show="item.value === selectedValue"
+class="absolute inset-y-0 left-0 flex items-center pl-2 text-neutral-400"
+>
+</span>
+</li>
+</template>
+</ul>
+</div>
+<div wire:key="lw-3143315564-2-store-region-products-10-3-coupon-control-form-2" wire:snapshot="{&quot;data&quot;:{&quot;currentCurrency&quot;:&quot;USD&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;4JENUOa61VlIcWq4rJ0B&quot;,&quot;name&quot;:&quot;components.currency-switch&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;c5b59fa0eb4b88597abb65760931d1b4a21dc647f9c100a5213bc03dd079b984&quot;}" wire:effects="{&quot;partials&quot;:[]}" wire:id="4JENUOa61VlIcWq4rJ0B" wire:name="components.currency-switch"></div>
+</div>
+</div>
+</div>
+<div class="hidden lg:flex flex-row gap-3">
+<a href="https://aethercloud.io/login" wire:navigate>
+<button
+class="flex items-center gap-2 justify-center bg-[#f8fafc] text-sm font-semibold border border-[#e2e8f0] hover:bg-[#e2e8f0] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 text-[#0f172a]">
+Login
+</button>
+</a>
+<a href="https://aethercloud.io/register" wire:navigate>
+<button
+class="flex items-center gap-2 justify-center bg-[#0f172a] text-white text-sm font-semibold hover:bg-[#1f2937] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 border border-[#0f172a] disabled:cursor-not-allowed disabled:opacity-50">
+Register
+</button>
+</a>
+</div>
+<button
+@click="slideOverOpen = !slideOverOpen"
+class="relative w-10 h-10 flex lg:hidden items-center justify-center rounded-lg hover:bg-neutral transition"
+aria-label="Toggle Menu">
+<span
+x-show="!slideOverOpen"
+x-transition:enter="transition duration-300"
+x-transition:enter-start="opacity-0 -rotate-90 scale-75"
+x-transition:enter-end="opacity-100 rotate-0 scale-100"
+x-transition:leave="transition duration-150"
+x-transition:leave-start="opacity-100 rotate-0 scale-100"
+x-transition:leave-end="opacity-0 rotate-90 scale-75"
+class="absolute inset-0 flex items-center justify-center"
+aria-hidden="true">
+</span>
+<span
+x-show="slideOverOpen"
+x-transition:enter="transition duration-300"
+x-transition:enter-start="opacity-0 rotate-90 scale-75"
+x-transition:enter-end="opacity-100 rotate-0 scale-100"
+x-transition:leave="transition duration-150"
+x-transition:leave-start="opacity-100 rotate-0 scale-100"
+x-transition:leave-end="opacity-0 -rotate-90 scale-75"
+class="absolute inset-0 flex items-center justify-center"
+aria-hidden="true">
+</span>
+</button>
+</div>
+</div>
+<template x-teleport="body">
+<div
+x-show="slideOverOpen"
+@keydown.window.escape="slideOverOpen=false"
+x-cloak
+class="fixed left-0 right-0 top-16 w-full z-[99]"
+style="height:calc(100dvh - 4rem);"
+aria-modal="true"
+tabindex="-1">
+<div
+x-show="slideOverOpen"
+@click.away="slideOverOpen = false"
+x-transition.opacity.duration.300ms
+class="absolute inset-0 bg-background-secondary border-t border-neutral shadow-lg overflow-y-auto flex flex-col">
+<div class="flex flex-col h-full p-4">
+<div class="flex-1 min-h-0 overflow-y-auto">
+<div class="lg:px-4 lg:py-6 flex flex-col gap-2">
+<div class="flex flex-col gap-2 md:hidden">
+<div class="flex items-center rounded-lg hover:bg-primary/5">
+<a href="https://aethercloud.io" class="flex flex-row items-center px-3 py-2 gap-2 text-sm font-semibold rounded-lg text-wrap transition text-base hover:text-base/90 hover:bg-neutral/20 w-full"  wire:navigate >
+Home
+</a>
+</div>
+<div x-data="{ activeAccordion: true }"
+class="relative w-full mx-auto overflow-hidden text-sm font-normal divide-y divide-gray-200">
+<div class="cursor-pointer">
+<button @click="activeAccordion = !activeAccordion"
+class="flex items-center justify-between w-full p-3 text-sm font-semibold whitespace-nowrap rounded-lg hover:bg-primary/5">
+<div class="flex flex-row gap-2">
+<span>Shop</span>
+</div>
+</button>
+<div x-show="activeAccordion" x-collapse x-cloak>
+<div class="p-4 pt-0 opacity-70">
+<div class="flex items-center space-x-2">
+<a href="https://aethercloud.io/products/global" class="flex flex-row items-center px-3 py-2 gap-2 text-sm font-semibold rounded-lg text-wrap transition text-primary bg-primary/10 text-primary font-bold"  wire:navigate >
+Global
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="h-px w-full bg-neutral"></div>
+</div>
+<div class="flex flex-col gap-2">
+<div class="flex flex-row items-center mt-4 justify-between md:hidden">
+<div class="relative" x-data="{ open: false, adjustWidth: 0 }" x-init="$watch('open', value => {
+if (value) {
+adjustWidth = 0; // Reset adjustWidth when opening
+$nextTick(() => {
+let dropdown = $refs.dropdown;
+let rect = dropdown.getBoundingClientRect();
+let windowWidth = window.innerWidth;
+adjustWidth = rect.right > windowWidth ? rect.width - 40 : 0;
+});
+}
+})">
+<button
+class="flex flex-row items-center px-2 py-1 text-sm font-semibold whitespace-nowrap text-base hover:text-base/80"
+x-on:click="open = !open">
+<div class="flex flex-col">
+<span class="text-sm text-base font-semibold text-nowrap">EN <span class="text-base/50 font-semibold">|</span> USD</span>
+</div>
+</button>
+<div x-ref="dropdown"
+class="absolute mt-3 w-64 p-3 bg-white rounded-2xl shadow-[0_18px_50px_rgba(15,23,42,0.2)] z-10 border border-neutral/60"
+x-bind:style="{
+left: `-${adjustWidth}px`,
+}"
+x-show="open"
+x-transition:enter="transition ease-out duration-150" x-transition:enter-start="opacity-0 scale-90"
+x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-75"
+x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-90"
+x-on:click.outside="open = false" x-cloak>
+<strong class="block p-2 text-xs font-semibold uppercase text-base/50"> Language </strong>
+<div wire:key="lw-2132591123-0-store-region-products-10-3-coupon-control-form-2" wire:snapshot="{&quot;data&quot;:{&quot;currentLocale&quot;:&quot;en&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;5CLrJShrJMYZ8Rbdgumo&quot;,&quot;name&quot;:&quot;components.language-switch&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;02e917d1736378cd61b3157154b7e23becfee0d5eb8ba23a483ddedbcad72523&quot;}" wire:effects="{&quot;partials&quot;:[]}" wire:id="5CLrJShrJMYZ8Rbdgumo" wire:name="components.language-switch"
+x-data="{
+selectOpen: false,
+selectedValue: window.Livewire.find('5CLrJShrJMYZ8Rbdgumo').entangle('currentLocale').live,
+selectableItems: [{&quot;value&quot;:&quot;en&quot;,&quot;label&quot;:&quot;English&quot;},{&quot;value&quot;:&quot;zh&quot;,&quot;label&quot;:&quot;\u4e2d\u6587&quot;},{&quot;value&quot;:&quot;zh_TW&quot;,&quot;label&quot;:&quot;\u7e41\u9ad4\u4e2d\u6587&quot;}],
+selectableItemActive: null,
+selectId: $id('select'),
+selectDropdownPosition: 'bottom',
+init() {
+this.$watch('selectOpen', () => {
+if (this.selectOpen) {
+this.selectableItemActive = this.selectableItems.find(item => item.value === this.selectedValue)
+|| this.selectableItems[0];
+this.$nextTick(() => this.selectScrollToActiveItem());
+}
+this.selectPositionUpdate();
+});
+window.addEventListener('resize', this.resizeHandler = () => this.selectPositionUpdate());
+},
+destroy() {
+window.removeEventListener('resize', this.resizeHandler);
+},
+confirmSelection() {
+if (!this.selectOpen) {
+this.selectOpen = true;
+return;
+}
+if (this.selectableItemActive) {
+this.selectedValue = this.selectableItemActive.value;
+}
+this.selectOpen = false;
+},
+selectableItemIsActive(item) {
+return this.selectableItemActive && this.selectableItemActive.value === item.value;
+},
+selectableItemActiveNext() {
+let index = this.selectableItems.indexOf(this.selectableItemActive);
+if (index < this.selectableItems.length - 1) {
+this.selectableItemActive = this.selectableItems[index + 1];
+this.selectScrollToActiveItem();
+}
+},
+selectableItemActivePrevious() {
+let index = this.selectableItems.indexOf(this.selectableItemActive);
+if (index > 0) {
+this.selectableItemActive = this.selectableItems[index - 1];
+this.selectScrollToActiveItem();
+}
+},
+selectScrollToActiveItem() {
+if (this.selectableItemActive) {
+const activeElement = document.getElementById(this.selectableItemActive.value + '-' + this.selectId);
+if (activeElement) {
+activeElement.scrollIntoView({ block: 'nearest' });
+}
+}
+},
+selectPositionUpdate() {
+if (!this.$refs.selectButton || !this.$refs.selectableItemsList) return;
+const selectDropdownBottomPos = this.$refs.selectButton.getBoundingClientRect().top +
+this.$refs.selectButton.offsetHeight +
+this.$refs.selectableItemsList.offsetHeight;
+this.selectDropdownPosition = window.innerHeight < selectDropdownBottomPos ? 'top' : 'bottom';
+}
+}"
+@keydown.escape="selectOpen = false"
+@keydown.down.prevent="if(selectOpen) { selectableItemActiveNext() } else { selectOpen = true }"
+@keydown.up.prevent="if(selectOpen) { selectableItemActivePrevious() } else { selectOpen = true }"
+@keydown.enter.prevent="confirmSelection()"
+class="relative w-full"
+>
+<button
+x-ref="selectButton"
+@click="selectOpen = !selectOpen"
+:class="{ 'ring-2 ring-offset-2 ring-neutral-800': selectOpen }"
+class="relative w-full min-h-[38px] py-2 pl-3 pr-10 text-left bg-white border border-neutral rounded-md shadow-sm cursor-pointer text-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-neutral-800"
+type="button"
+>
+<span x-text="selectableItems.find(item => item.value === selectedValue)?.label ?? 'Select language'" class="block truncate"></span>
+<span class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+</span>
+</button>
+<ul
+x-show="selectOpen"
+x-ref="selectableItemsList"
+@click.away="selectOpen = false"
+x-transition:enter="transition ease-out duration-100"
+x-transition:enter-start="opacity-0 scale-95"
+x-transition:enter-end="opacity-100 scale-100"
+:class="{ 'bottom-full mb-1': selectDropdownPosition === 'top', 'top-full mt-1': selectDropdownPosition === 'bottom' }"
+class="absolute z-50 w-full py-1 overflow-auto bg-white border border-neutral rounded-lg shadow-lg max-h-60 focus:outline-none text-sm"
+x-cloak
+>
+<template x-for="item in selectableItems" :key="item.value">
+<li
+:id="item.value + '-' + selectId"
+@click="selectedValue = item.value; selectOpen = false"
+@mousemove="selectableItemActive = item"
+:class="{ 'bg-neutral-700': selectableItemIsActive(item) }"
+class="relative py-2 pl-8 pr-4 cursor-pointer select-none hover:bg-neutral-700"
+>
+<span
+class="block truncate"
+:class="{ 'font-semibold': item.value === selectedValue }"
+x-text="item.label"
+></span>
+<span
+x-show="item.value === selectedValue"
+class="absolute inset-y-0 left-0 flex items-center pl-2 text-neutral-400"
+>
+</span>
+</li>
+</template>
+</ul>
+</div>
+<div wire:key="lw-2132591123-1-store-region-products-10-3-coupon-control-form-2" wire:snapshot="{&quot;data&quot;:{&quot;currentCurrency&quot;:&quot;USD&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;ksm3uUfFfXBrjrSRDzJ7&quot;,&quot;name&quot;:&quot;components.currency-switch&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;058dad760bc877cbfc1ffdef53493d37145db00b660d49929297d7068c8b5c79&quot;}" wire:effects="{&quot;partials&quot;:[]}" wire:id="ksm3uUfFfXBrjrSRDzJ7" wire:name="components.currency-switch"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="mt-5">
+<div class="flex flex-col gap-3 mb-3">
+<a href="https://aethercloud.io/register" wire:navigate>
+<button
+class="flex items-center gap-2 justify-center bg-[#0f172a] text-white text-sm font-semibold hover:bg-[#1f2937] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 border border-[#0f172a] disabled:cursor-not-allowed disabled:opacity-50">
+Register
+</button>
+</a>
+<a href="https://aethercloud.io/login" wire:navigate>
+<button
+class="flex items-center gap-2 justify-center bg-[#f8fafc] text-sm font-semibold border border-[#e2e8f0] hover:bg-[#e2e8f0] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 text-[#0f172a]">
+Login
+</button>
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+</template>
+</div>
+</nav>
+<div class="w-full flex flex-grow">
+<div class=" flex flex-col flex-grow overflow-visible">
+<main class="mt-16 grow vf-client">
+<div wire:snapshot="{&quot;data&quot;:{&quot;products&quot;:[null,{&quot;keys&quot;:[],&quot;class&quot;:&quot;Illuminate\\Database\\Eloquent\\Collection&quot;,&quot;modelClass&quot;:null,&quot;s&quot;:&quot;elcln&quot;}],&quot;categories&quot;:[null,{&quot;keys&quot;:[1],&quot;class&quot;:&quot;Illuminate\\Database\\Eloquent\\Collection&quot;,&quot;modelClass&quot;:&quot;App\\Models\\Category&quot;,&quot;s&quot;:&quot;elcln&quot;}],&quot;childCategories&quot;:[null,{&quot;keys&quot;:[4],&quot;class&quot;:&quot;Illuminate\\Database\\Eloquent\\Collection&quot;,&quot;modelClass&quot;:&quot;App\\Models\\Category&quot;,&quot;s&quot;:&quot;elcln&quot;}],&quot;productGroups&quot;:[null,{&quot;keys&quot;:[1],&quot;class&quot;:&quot;Illuminate\\Database\\Eloquent\\Collection&quot;,&quot;modelClass&quot;:&quot;App\\Models\\Category&quot;,&quot;s&quot;:&quot;elcln&quot;}],&quot;selectedGroup&quot;:[null,{&quot;class&quot;:&quot;App\\Models\\Category&quot;,&quot;key&quot;:1,&quot;s&quot;:&quot;mdl&quot;}],&quot;selectedCountry&quot;:[null,{&quot;class&quot;:&quot;App\\Models\\Category&quot;,&quot;key&quot;:4,&quot;s&quot;:&quot;mdl&quot;}],&quot;selectedRegion&quot;:[null,{&quot;class&quot;:&quot;App\\Models\\Category&quot;,&quot;key&quot;:10,&quot;s&quot;:&quot;mdl&quot;}],&quot;selectedProductId&quot;:23,&quot;checkoutSelections&quot;:[{&quot;23&quot;:[{&quot;os_group&quot;:&quot;debian&quot;,&quot;template_id&quot;:&quot;6&quot;},{&quot;s&quot;:&quot;arr&quot;}]},{&quot;s&quot;:&quot;arr&quot;}],&quot;checkoutConfigReady&quot;:[{&quot;23&quot;:true},{&quot;s&quot;:&quot;arr&quot;}],&quot;category&quot;:[null,{&quot;class&quot;:&quot;App\\Models\\Category&quot;,&quot;key&quot;:1,&quot;s&quot;:&quot;mdl&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;syHmQA4Ky9i7vH7Q9EgV&quot;,&quot;name&quot;:&quot;paymenter.extensions.others.aether-custom.livewire.products&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;store-cart-embedded&quot;:[&quot;div&quot;,&quot;90GEiGGhvjxHA5SpJqaD&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;676a45deeff6e2eb888ee5bdebaa24071fa295af6d539ee30dbd4f586106a34c&quot;}" wire:effects="{&quot;partials&quot;:[],&quot;dispatches&quot;:[{&quot;name&quot;:&quot;cartUpdated&quot;,&quot;params&quot;:[],&quot;component&quot;:&quot;cart&quot;},{&quot;name&quot;:&quot;embedded-cart-updated&quot;,&quot;params&quot;:[]}]}" wire:id="syHmQA4Ky9i7vH7Q9EgV" wire:name="paymenter.extensions.others.aether-custom.livewire.products" class="container mt-14" data-store-root>
+<div class="store-layout flex gap-10">
+<div class="store-main min-w-0 flex-1 space-y-10">
+<section class="space-y-8">
+<div class="space-y-6">
+<div class="store-location-shell">
+<div class="store-location-panel" wire:key="store-group-panel">
+<div class="store-location-header">
+<div>
+<h3 class="text-xl font-semibold text-slate-900">Step 1: Select Product Group</h3>
+</div>
+<div class="store-location-summary">
+<span class="store-location-badge">Global Network</span>
+</div>
+</div>
+<div class="flex flex-wrap gap-3">
+<button
+type="button"
+wire:click="setSelectedGroup(1)"
+wire:key="store-group-card-1"
+wire:loading.attr="disabled"
+wire:target="setSelectedGroup,setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+class="store-choice-btn is-active">
+Global Network
+</button>
+</div>
+<p class="mt-3 text-sm text-slate-600">
+Deploy globally with stable routing and multi-region availability.
+</p>
+</div>
+<div id="region-picker" class="store-location-panel" wire:key="store-country-panel-1">
+<div class="store-location-header">
+<div>
+<h3 class="text-xl font-semibold text-slate-900">Step 2: Select Country</h3>
+</div>
+<div class="store-location-summary">
+<span class="store-location-badge">United States</span>
+</div>
+</div>
+<div class="store-location-grid">
+<button type="button"
+wire:click="setSelectedCountry(4)"
+wire:key="store-country-card-1-4"
+wire:loading.attr="disabled"
+wire:target="setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+class="store-location-card is-active">
+<div class="store-location-flag">
+<img src="/assets/flags/us.svg" alt="United States" class="h-full w-full object-cover">
+</div>
+<div class="store-location-title">
+<span class="store-location-name">United States</span>
+</div>
+<span class="store-location-indicator">✓</span>
+</button>
+</div>
+</div>
+<div class="store-location-panel" wire:key="store-region-panel-4">
+<div class="store-location-header">
+<div>
+<h3 class="text-xl font-semibold text-slate-900">Step 3: Select Region</h3>
+</div>
+<div class="store-location-summary">
+<span class="store-location-badge">Manassas</span>
+</div>
+</div>
+<div class="store-location-grid store-location-grid--regions">
+<button type="button"
+wire:key="store-region-card-4-3"
+disabled
+class="store-location-card is-disabled">
+<div class="store-location-card-top">
+<div class="store-location-flag">
+<img src="/assets/flags/us.svg" alt="New Jersey" class="h-full w-full object-cover">
+</div>
+<div class="store-location-title">
+<span class="store-location-name">New Jersey</span>
+<span class="store-location-meta text-rose-600">Sold out</span>
+</div>
+<span class="store-location-indicator"></span>
+</div>
+</button>
+<button type="button"
+wire:key="store-region-card-4-10"
+wire:click="setSelectedRegion(10)"
+wire:loading.attr="disabled"
+wire:target="setSelectedCountry,setSelectedRegion,selectPlan,setCheckoutSelection"
+class="store-location-card is-active">
+<div class="store-location-card-top">
+<div class="store-location-flag">
+<img src="/assets/flags/us.svg" alt="Manassas" class="h-full w-full object-cover">
+</div>
+<div class="store-location-title">
+<span class="store-location-name">Manassas</span>
+</div>
+<span class="store-location-indicator">✓</span>
+</div>
+</button>
+<button type="button"
+wire:key="store-region-card-4-9"
+disabled
+class="store-location-card is-disabled">
+<div class="store-location-card-top">
+<div class="store-location-flag">
+<img src="/assets/flags/us.svg" alt="Los Angeles" class="h-full w-full object-cover">
+</div>
+<div class="store-location-title">
+<span class="store-location-name">Los Angeles</span>
+<span class="store-location-meta text-rose-600">Sold out</span>
+</div>
+<span class="store-location-indicator"></span>
+</div>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div class="space-y-10">
+<div class="aether-card p-6 md:p-8 space-y-6">
+<div class="flex flex-col gap-5" wire:key="store-plan-list-10">
+<div class="contents" wire:key="store-region-products-10">
+<div class="aether-plan-card p-6 flex flex-col gap-4 cursor-pointer ring-2 ring-emerald-400"
+wire:key="store-product-card-23"
+wire:loading.class="pointer-events-none opacity-70"
+wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+wire:click="selectPlan(23)" >
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="flex items-center gap-4">
+<div>
+<h4 class="aether-plan-title">Manassas Nova</h4>
+</div>
+</div>
+<div class="flex items-center lg:ml-auto">
+<span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-emerald-200 bg-emerald-50 text-emerald-700">
+Available
+</span>
+</div>
+</div>
+<div class="aether-plan-specs rounded-xl p-3 text-sm">
+<div class="aether-plan-specs-scroll">
+<div class="aether-plan-specs-grid">
+<div class="aether-spec-label">CPU</div>
+<div class="aether-spec-label">Memory</div>
+<div class="aether-spec-label">Storage</div>
+<div class="aether-spec-label">Network</div>
+<div class="aether-spec-label">Traffic</div>
+<div class="aether-spec-label">IP</div>
+<div class="aether-spec-label">Price</div>
+<div class="aether-spec-value">1 Cores</div>
+<div class="aether-spec-value">2 GB</div>
+<div class="aether-spec-value">40 GB</div>
+<div class="aether-spec-value">2.5G</div>
+<div class="aether-spec-value">4T</div>
+<div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+<div class="aether-spec-value aether-plan-price">$4,00</div>
+</div>
+</div>
+</div>
+</div>
+<div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+wire:key="store-product-card-20"
+wire:loading.class="pointer-events-none opacity-70"
+wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+>
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="flex items-center gap-4">
+<div>
+<h4 class="aether-plan-title">Manassas Prime</h4>
+</div>
+</div>
+<div class="flex items-center lg:ml-auto">
+<span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+Sold out
+</span>
+</div>
+</div>
+<div class="aether-plan-specs rounded-xl p-3 text-sm">
+<div class="aether-plan-specs-scroll">
+<div class="aether-plan-specs-grid">
+<div class="aether-spec-label">CPU</div>
+<div class="aether-spec-label">Memory</div>
+<div class="aether-spec-label">Storage</div>
+<div class="aether-spec-label">Network</div>
+<div class="aether-spec-label">Traffic</div>
+<div class="aether-spec-label">IP</div>
+<div class="aether-spec-label">Price</div>
+<div class="aether-spec-value">1 Cores</div>
+<div class="aether-spec-value">1 GB</div>
+<div class="aether-spec-value">20 GB</div>
+<div class="aether-spec-value">2.5G</div>
+<div class="aether-spec-value">2T</div>
+<div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+<div class="aether-spec-value aether-plan-price">$2,20</div>
+</div>
+</div>
+</div>
+</div>
+<div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+wire:key="store-product-card-22"
+wire:loading.class="pointer-events-none opacity-70"
+wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+>
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="flex items-center gap-4">
+<div>
+<h4 class="aether-plan-title">Manassas Ascend</h4>
+</div>
+</div>
+<div class="flex items-center lg:ml-auto">
+<span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+Sold out
+</span>
+</div>
+</div>
+<div class="aether-plan-specs rounded-xl p-3 text-sm">
+<div class="aether-plan-specs-scroll">
+<div class="aether-plan-specs-grid">
+<div class="aether-spec-label">CPU</div>
+<div class="aether-spec-label">Memory</div>
+<div class="aether-spec-label">Storage</div>
+<div class="aether-spec-label">Network</div>
+<div class="aether-spec-label">Traffic</div>
+<div class="aether-spec-label">IP</div>
+<div class="aether-spec-label">Price</div>
+<div class="aether-spec-value">2 Cores</div>
+<div class="aether-spec-value">4 GB</div>
+<div class="aether-spec-value">60 GB</div>
+<div class="aether-spec-value">2.5G</div>
+<div class="aether-spec-value">6T</div>
+<div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+<div class="aether-spec-value aether-plan-price">$6,60</div>
+</div>
+</div>
+</div>
+</div>
+<div class="aether-plan-card p-6 flex flex-col gap-4 cursor-not-allowed opacity-70 "
+wire:key="store-product-card-21"
+wire:loading.class="pointer-events-none opacity-70"
+wire:target="addToCart,addSelectedToCart,selectPlan,setCheckoutSelection"
+>
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="flex items-center gap-4">
+<div>
+<h4 class="aether-plan-title">Manassas Apex</h4>
+</div>
+</div>
+<div class="flex items-center lg:ml-auto">
+<span class="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold border-rose-200 bg-rose-50 text-rose-700">
+Sold out
+</span>
+</div>
+</div>
+<div class="aether-plan-specs rounded-xl p-3 text-sm">
+<div class="aether-plan-specs-scroll">
+<div class="aether-plan-specs-grid">
+<div class="aether-spec-label">CPU</div>
+<div class="aether-spec-label">Memory</div>
+<div class="aether-spec-label">Storage</div>
+<div class="aether-spec-label">Network</div>
+<div class="aether-spec-label">Traffic</div>
+<div class="aether-spec-label">IP</div>
+<div class="aether-spec-label">Price</div>
+<div class="aether-spec-value">4 Cores</div>
+<div class="aether-spec-value">8 GB</div>
+<div class="aether-spec-value">80 GB</div>
+<div class="aether-spec-value">2.5G</div>
+<div class="aether-spec-value">8T</div>
+<div class="aether-spec-value">1 IPv4 + 1 IPv6 (/64)</div>
+<div class="aether-spec-value aether-plan-price">$10,80</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="aether-card p-6 space-y-4" wire:key="store-step5-card">
+<h3 class="text-xl font-semibold">Step 5: Select Operating System</h3>
+<div class="text-sm text-base/70">
+Selected plan: <span class="font-semibold text-base/90">Manassas Nova</span>
+</div>
+<div wire:key="os-fields-23"
+>
+<div class="space-y-2">
+<label class="block text-sm font-medium">
+Operating System <span class="text-red-500">*</span>                                </label>
+<div class="flex flex-wrap gap-2">
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'debian')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn is-active">
+Debian
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'centos')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+CentOS
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'rocky_linux')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+Rocky Linux
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'almalinux')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+AlmaLinux
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'ubuntu')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+Ubuntu
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'fedora')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+Fedora
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'alpine_linux')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+Alpine Linux
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'os_group', 'other')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn ">
+Other
+</button>
+</div>
+</div>
+<div class="space-y-2">
+<label class="block text-sm font-medium">
+Operating System Template ID <span class="text-red-500">*</span>                                </label>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'template_id', '6')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn text-left is-active">
+Debian 11 (Bullseye) Minimal
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'template_id', '12')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn text-left ">
+Debian 12 (Bookworm) Minimal
+</button>
+<button
+type="button"
+wire:click="setCheckoutSelection(23, 'template_id', '13')"
+wire:loading.attr="disabled"
+wire:target="setCheckoutSelection"
+class="store-choice-btn text-left ">
+Debian 13 (Trixie) Minimal
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+</div>
+<aside
+class="store-order-summary self-start w-[360px] shrink-0 relative"
+data-store-summary-container
+x-data="{
+floating: false,
+width: 0,
+left: 0,
+start: 0,
+topOffset: 96,
+isDesktop() {
+return window.innerWidth >= 1025;
+},
+recalc() {
+this.width = this.$el.offsetWidth || 360;
+const rect = this.$el.getBoundingClientRect();
+this.left = rect.left;
+this.start = rect.top + window.scrollY - this.topOffset;
+},
+update() {
+if (!this.isDesktop()) {
+this.floating = false;
+return;
+}
+this.floating = window.scrollY >= this.start;
+},
+init() {
+this.$nextTick(() => {
+this.recalc();
+this.update();
+});
+const handler = () => {
+this.recalc();
+this.update();
+};
+const onScroll = () => this.update();
+const onEmbeddedUpdate = () => this.$nextTick(handler);
+const onNavigated = () => this.$nextTick(handler);
+window.addEventListener('scroll', onScroll, { passive: true });
+window.addEventListener('resize', handler);
+window.addEventListener('embedded-cart-updated', onEmbeddedUpdate);
+document.addEventListener('livewire:navigated', onNavigated);
+// Unregister before this page's DOM is torn out by the next
+// wire:navigate, otherwise these listeners accumulate on
+// window/document across repeated SPA visits to this page.
+document.addEventListener('livewire:navigate', () => {
+window.removeEventListener('scroll', onScroll);
+window.removeEventListener('resize', handler);
+window.removeEventListener('embedded-cart-updated', onEmbeddedUpdate);
+document.removeEventListener('livewire:navigated', onNavigated);
+}, { once: true });
+}
+}"
+>
+<div
+data-store-summary
+class="relative"
+:style="floating ? `position: fixed; top: ${topOffset}px; left: ${left}px; width: ${width}px; z-index: 20; max-height: calc(100dvh - ${topOffset}px - 16px); overflow-y: auto;` : ''"
+>
+<section
+class="aether-card mb-4 p-5 min-w-0"
+data-product-description
+data-product-id="23"
+wire:key="store-product-description-23"
+aria-labelledby="store-product-description-title"
+>
+<h2 id="store-product-description-title" class="text-lg font-semibold break-words">Manassas Nova</h2>
+<div
+class="mt-3 overflow-auto"
+style="max-height: 260px; overflow-wrap: anywhere;"
+tabindex="0"
+role="region"
+aria-labelledby="store-product-description-title"
+>
+<article class="prose prose-sm dark:prose-invert max-w-none"><p>EPYC 7502, DDR4, NVME RAID 10</p></article>
+</div>
+</section>
+<div>
+<div wire:key="store-cart-embedded" wire:snapshot="{&quot;data&quot;:{&quot;total&quot;:[{&quot;price&quot;:4,&quot;currency&quot;:{&quot;code&quot;:&quot;USD&quot;,&quot;name&quot;:&quot;US Dollar&quot;,&quot;prefix&quot;:&quot;$&quot;,&quot;suffix&quot;:&quot;&quot;,&quot;format&quot;:&quot;1.000,00&quot;},&quot;setup_fee&quot;:0,&quot;has_setup_fee&quot;:false,&quot;is_free&quot;:null,&quot;dontShowUnavailablePrice&quot;:false,&quot;tax&quot;:0,&quot;setup_fee_tax&quot;:0,&quot;discount&quot;:0,&quot;original_price&quot;:4,&quot;original_setup_fee&quot;:0,&quot;formatted&quot;:{&quot;total&quot;:&quot;$4,00&quot;,&quot;price&quot;:&quot;$4,00&quot;,&quot;setup_fee&quot;:&quot;$0,00&quot;,&quot;tax&quot;:&quot;$0,00&quot;,&quot;setup_fee_tax&quot;:&quot;$0,00&quot;,&quot;total_tax&quot;:&quot;$0,00&quot;}},{&quot;s&quot;:&quot;price&quot;}],&quot;priceRevision&quot;:2,&quot;gateway&quot;:8,&quot;gateways&quot;:[[[null,{&quot;class&quot;:&quot;App\\Models\\Gateway&quot;,&quot;key&quot;:8,&quot;s&quot;:&quot;mdl&quot;}],[null,{&quot;class&quot;:&quot;App\\Models\\Gateway&quot;,&quot;key&quot;:23,&quot;s&quot;:&quot;mdl&quot;}]],{&quot;s&quot;:&quot;arr&quot;}],&quot;coupon&quot;:null,&quot;use_credits&quot;:true,&quot;tos&quot;:null,&quot;quantities&quot;:[{&quot;2601103&quot;:1},{&quot;s&quot;:&quot;arr&quot;}],&quot;embedded&quot;:true},&quot;memo&quot;:{&quot;id&quot;:&quot;90GEiGGhvjxHA5SpJqaD&quot;,&quot;name&quot;:&quot;cart&quot;,&quot;path&quot;:&quot;products\/global&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;ui_testing&quot;:&quot;1fd3dc30375fdcae01b9b28b76b5795e0f10935d061ce0f4737ff9f749835362&quot;},&quot;checksum&quot;:&quot;eb506741a1ab66e6e405f71b21e8e7a3092fb4b92d2a6f615491599d72340cbf&quot;}" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cartUpdated&quot;]}" wire:id="90GEiGGhvjxHA5SpJqaD" wire:name="cart" class="relative aether-card p-6 space-y-4.5">
+<div class="space-y-4.5">
+<div class="space-y-2">
+<h3 class="text-xl font-semibold text-slate-900">Order Summary</h3>
+</div>
+<div class="space-y-4">
+<div wire:key="embedded-cart-item-2601103" class="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-[0_8px_20px_rgba(15,23,42,0.04)]">
+<div class="flex items-start justify-between gap-3">
+<div class="min-w-0 flex-1">
+<div class="text-base font-semibold text-slate-900 break-words" title="Manassas Nova">Manassas Nova</div>
+</div>
+<div class="shrink-0 text-right text-lg font-bold tabular-nums text-slate-900">$4,00</div>
+</div>
+<div class="mt-4">
+<select
+wire:key="embedded-cart-plan-2601103"
+id="plan_2601103"
+name="plan_2601103"
+wire:change="updatePlan(2601103, $event.target.value)"
+class="block h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 pr-9 text-sm text-slate-900 outline-none transition-all duration-300 ease-in-out focus:border-slate-300 focus:bg-white"
+>
+<option value="87" selected style="background-color: hsl(var(--color-background)); color: #0f172a;">
+1 month
+</option>
+<option value="88"  style="background-color: hsl(var(--color-background)); color: #0f172a;">
+3 months · Save 10%
+</option>
+<option value="89"  style="background-color: hsl(var(--color-background)); color: #0f172a;">
+6 months · Save 10%
+</option>
+<option value="90"  style="background-color: hsl(var(--color-background)); color: #0f172a;">
+12 months · Save 10%
+</option>
+</select>
+</div>
+<div wire:key="embedded-cart-qty-2601103" class="mt-4 border-t border-slate-100 pt-4" >
+<div class="flex items-center justify-between gap-3">
+<span class="text-sm font-medium text-slate-700">Quantity</span>
+<div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1 shadow-sm">
+<button
+type="button"
+class="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
+wire:click="updateQuantity(2601103, 1)"
+wire:loading.attr="disabled"
+wire:target="updateQuantity,quantities"
+disabled                                        >
+-
+</button>
+<input
+type="number"
+x-data
+x-on:store-quantity-updated.window="if ($event.detail.itemId === 2601103) { $nextTick(() => { $el.value = $event.detail.quantity }) }"
+min="1"
+max="9"
+wire:model.live.change="quantities.2601103"
+wire:loading.attr="disabled"
+wire:target="updateQuantity,quantities"
+class="h-8 w-12 border-0 bg-transparent text-center text-sm font-semibold text-slate-900 focus:outline-none focus:ring-0"
+/>
+<button
+type="button"
+class="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+wire:click="updateQuantity(2601103, 2)"
+wire:loading.attr="disabled"
+wire:target="updateQuantity,quantities"
+>
++
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="space-y-4 border-t border-slate-200 pt-4">
+<div class="rounded-2xl border border-slate-200 bg-white p-4">
+<div class="space-y-2.5" wire:key="coupon-control-form">
+<div class="flex items-center gap-3">
+<input
+id="embedded-coupon"
+type="text"
+name="coupon"
+wire:model="coupon"
+placeholder="Coupon code"
+class="block h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 shadow-sm transition-all duration-300 ease-in-out focus:border-slate-300 focus:bg-white focus:outline-none"
+/>
+<button
+class="flex items-center gap-2 justify-center bg-[#0f172a] text-white text-sm font-semibold hover:bg-[#1f2937] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 border border-[#0f172a] disabled:cursor-not-allowed disabled:opacity-50 h-11 shrink-0 self-auto !w-auto !px-4 !py-0 whitespace-nowrap" wire:click="applyCoupon" wire:loading.attr="disabled">
+<div role="status"
+wire:loading wire:target="applyCoupon" >
+<span class="sr-only">Loading...</span>
+</div>                                    <div wire:loading.remove wire:target="applyCoupon">
+Apply
+</div>
+</button>
+</div>
+</div>
+</div>
+<div class="rounded-2xl border border-slate-200 bg-white p-4">
+<div class="space-y-2">
+<div class="flex items-end justify-between pt-1">
+<h4 class="text-sm font-semibold text-slate-600">Total</h4>
+<span class="text-[2rem] font-bold leading-none tracking-tight text-slate-900">$4,00</span>
+</div>
+</div>
+</div>
+<div class="flex items-center ">
+<input type="checkbox" name="tos" id="tos"
+wire:model="tos"
+class="form-checkbox size-4 text-primary rounded focus:ring-secondary hover:bg-secondary ring-offset-primary-800 focus:ring-2 bg-white border-neutral" />
+<label class="ml-2 text-sm text-primary-100" for="tos">
+I agree to the
+<a href="https://aethercloud.io/legal/terms-of-service" target="_blank" class="text-primary hover:text-primary/80">
+Terms of Service
+</a>
+</label>
+</div>
+<button
+class="flex items-center gap-2 justify-center bg-[#0f172a] text-white text-sm font-semibold hover:bg-[#1f2937] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 border border-[#0f172a] disabled:cursor-not-allowed disabled:opacity-50" wire:click="checkout" wire:loading.attr="disabled">
+<div role="status"
+wire:loading wire:target="checkout" >
+<span class="sr-only">Loading...</span>
+</div>                    <div wire:loading.remove wire:target="checkout">
+Checkout
+</div>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</div>
+</main>
+<div x-data x-init="$store.notifications.init()">
+<template x-for="(notification, index) in $store.notifications.notifications" :key="notification.id">
+<div x-show="notification.show" x-transition:enter="transition ease-out duration-300"
+x-transition:enter-start="opacity-0 scale-90" x-transition:enter-end="opacity-100 scale-100"
+x-transition:leave="transition ease-in duration-300" x-transition:leave-start="opacity-100 scale-100"
+x-transition:leave-end="opacity-0 scale-90" @click="$store.notifications.removeNotification(notification.id)"
+:class="notification.type === 'success' ? 'bg-secondary' : 'bg-red-500'"
+class="fixed text-white px-4 py-2 rounded shadow-md mb-4 z-50"
+:style="'top: ' + (72 + index * 60) + 'px;left: 50%; transform: translateX(-50%);'">
+<p x-text="notification.message"></p>
+</div>
+</template>
+</div>
+<template x-teleport="body">
+<div class="fixed inset-0 z-50 flex items-start justify-center overflow-hidden bg-black/60 backdrop-blur-sm pt-10"
+x-show="$store.confirmation.show"
+x-on:keydown.escape.window="!$store.confirmation.loading && $store.confirmation.close()">
+<div class="w-full max-w-md mx-3 md:mx-auto text-left bg-white border border-neutral rounded-2xl shadow-2xl max-h-[80vh] overflow-y-auto"
+x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 scale-90"
+x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-300"
+x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-90">
+<div class="px-5 pt-5 pb-4 border-b border-neutral">
+<div class="flex items-start justify-between gap-4">
+<div class="flex items-center gap-3">
+<div class="flex items-center justify-center w-10 h-10 rounded-full bg-primary-100/10 text-primary-100">
+</div>
+<h2 class="text-xl md:text-2xl font-semibold text-primary-100" x-text="$store.confirmation.title"></h2>
+</div>
+<button @click="!$store.confirmation.loading && $store.confirmation.close()"
+class="text-primary-100/70 hover:text-primary-100 transition"
+:class="{ 'opacity-50 cursor-not-allowed': $store.confirmation.loading }">
+</button>
+</div>
+</div>
+<div class="px-5 py-4 text-primary-100/90 leading-relaxed" x-text="$store.confirmation.message"></div>
+<div class="px-5 pb-5 flex flex-col-reverse sm:flex-row justify-end gap-2">
+<button
+class="flex items-center gap-2 justify-center bg-[#f8fafc] text-sm font-semibold border border-[#e2e8f0] hover:bg-[#e2e8f0] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 text-[#0f172a]" type="button" x-text="$store.confirmation.cancelText" x-on:click="!$store.confirmation.loading && $store.confirmation.close()" :disabled="$store.confirmation.loading">
+</button>
+<button
+class="flex items-center gap-2 justify-center bg-[#0f172a] text-white text-sm font-semibold hover:bg-[#1f2937] py-2.5 lg:py-2 px-4.5 rounded-[10px] w-full duration-200 border border-[#0f172a] disabled:cursor-not-allowed disabled:opacity-50" type="button" x-on:click="$store.confirmation.execute()" :disabled="$store.confirmation.loading">
+<template x-if="$store.confirmation.loading">
+<div class="mr-2">
+</div>
+</template>
+<span x-text="$store.confirmation.loading ? 'Loading...' : $store.confirmation.confirmText"></span>
+</button>
+</div>
+</div>
+</div>
+</template>
+<div class="flex">
+</div>
+</div>
+</div>
+<script  data-navigate-once="true">window.livewireScriptConfig = {"csrf":"GdDk3i5qofv7ri3UOGG0mhgwd8l6r5AWlcnbfjpF","uri":"https:\/\/aethercloud.io\/paymenter\/update","moduleUrl":"https:\/\/aethercloud.io\/livewire-3396ae0a","progressBar":"","nonce":""};</script>
+<div id="cookie-banner" class="cookie-banner" role="dialog" aria-live="polite" aria-label="Cookie notice">
+<div class="cookie-banner__content">
+<div class="cookie-banner__title">Cookie notice</div>
+<div class="cookie-banner__text">We use cookies to keep the site working, analyze traffic, and personalize content.</div>
+</div>
+<div class="cookie-banner__actions">
+<button type="button" class="cookie-banner__button cookie-banner__button--ghost" data-cookie-decline>Decline all</button>
+<button type="button" class="cookie-banner__button cookie-banner__button--ghost" data-cookie-settings>Cookie settings</button>
+<button type="button" class="cookie-banner__button" data-cookie-accept>Accept all</button>
+</div>
+</div>
+<div id="cookie-modal" class="cookie-modal cookie-modal--hidden" role="dialog" aria-live="polite" aria-label="Cookie preferences">
+<div class="cookie-modal__overlay" data-cookie-close></div>
+<div class="cookie-modal__panel">
+<div class="cookie-modal__header">
+<div class="cookie-modal__brand">
+<span class="cookie-modal__logo">AetherCloud</span>
+<span class="cookie-modal__title">Privacy preferences</span>
+</div>
+<button type="button" class="cookie-modal__close" aria-label="Close" data-cookie-close>×</button>
+</div>
+<div class="cookie-modal__body">
+<div class="cookie-modal__tabs" role="tablist">
+<button class="cookie-tab is-active" type="button" role="tab" data-cookie-tab="privacy">Your privacy</button>
+<button class="cookie-tab" type="button" role="tab" data-cookie-tab="essential">Essential cookies</button>
+<button class="cookie-tab" type="button" role="tab" data-cookie-tab="performance">Performance cookies</button>
+<button class="cookie-tab" type="button" role="tab" data-cookie-tab="functional">Functional cookies</button>
+<button class="cookie-tab" type="button" role="tab" data-cookie-tab="targeting">Targeting cookies</button>
+</div>
+<div class="cookie-modal__content">
+<div class="cookie-pane is-active" data-cookie-pane="privacy">
+<h3>Your privacy</h3>
+<p>We use cookies to keep core features working, analyze usage, and personalize content.</p>
+</div>
+<div class="cookie-pane" data-cookie-pane="essential">
+<h3>Essential cookies</h3>
+<p>These cookies are required for core site functionality.</p>
+<div class="cookie-toggle">
+<div class="cookie-toggle__info">
+<div class="cookie-toggle__label">Always on</div>
+<div class="cookie-toggle__desc">Used for login, security, and core functionality.</div>
+</div>
+<label class="cookie-switch">
+<input type="checkbox" checked disabled>
+<span class="cookie-switch__slider" aria-hidden="true"></span>
+</label>
+</div>
+</div>
+<div class="cookie-pane" data-cookie-pane="performance">
+<h3>Performance cookies</h3>
+<p>These cookies help us understand usage and improve performance.</p>
+<div class="cookie-toggle">
+<div class="cookie-toggle__info">
+<div class="cookie-toggle__label">Allow performance cookies</div>
+<div class="cookie-toggle__desc">Anonymous analytics to improve stability.</div>
+</div>
+<label class="cookie-switch">
+<input type="checkbox" data-cookie-toggle="performance" checked>
+<span class="cookie-switch__slider" aria-hidden="true"></span>
+</label>
+</div>
+</div>
+<div class="cookie-pane" data-cookie-pane="functional">
+<h3>Functional cookies</h3>
+<p>These cookies remember preferences and enable enhanced features.</p>
+<div class="cookie-toggle">
+<div class="cookie-toggle__info">
+<div class="cookie-toggle__label">Allow functional cookies</div>
+<div class="cookie-toggle__desc">Remember language, region, and similar settings.</div>
+</div>
+<label class="cookie-switch">
+<input type="checkbox" data-cookie-toggle="functional" checked>
+<span class="cookie-switch__slider" aria-hidden="true"></span>
+</label>
+</div>
+</div>
+<div class="cookie-pane" data-cookie-pane="targeting">
+<h3>Targeting cookies</h3>
+<p>These cookies help provide relevant content and measure campaigns.</p>
+<div class="cookie-toggle">
+<div class="cookie-toggle__info">
+<div class="cookie-toggle__label">Allow targeting cookies</div>
+<div class="cookie-toggle__desc">Used for personalized content and campaign measurement.</div>
+</div>
+<label class="cookie-switch">
+<input type="checkbox" data-cookie-toggle="targeting" checked>
+<span class="cookie-switch__slider" aria-hidden="true"></span>
+</label>
+</div>
+</div>
+</div>
+</div>
+<div class="cookie-modal__footer">
+<button type="button" class="cookie-modal__button cookie-modal__button--ghost" data-cookie-close>Close</button>
+<button type="button" class="cookie-modal__button" data-cookie-confirm>Confirm my choices</button>
+<button type="button" class="cookie-modal__button cookie-modal__button--primary" data-cookie-accept>Allow all</button>
+</div>
+</div>
+</div>
+</body>
+</html>
