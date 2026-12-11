@@ -5,7 +5,7 @@
 //   - 商品 ID：套餐第一个计费周期的 pricing_id（下拉框 option value，下单链接也用它）。
 //   - 库存：套餐卡片带 sold-btn / 「Out of Stock」或计费周期下拉框被禁用即无货，否则有货；Blesta 不披露数量。
 //   - 价格：下拉框 option 的 data-period（如 "1 Month @ "）与 data-display-price（如 "$3.99"）。
-//   - 锁单（order.go）：登录 / 注册页有 reCAPTCHA，不做自动登录；账号用导入的 Cookie，会话失效需重新导入。
+//   - 锁单（order.go）与登录（login.go）：支持托管账号密码自动登录（登录页带 reCAPTCHA v2 时走 Solver 或人工兜底），也兼容直接导入 Cookie。
 //   - 订单页常有 Cloudflare 托管质询（LowEndRack 首页没有、/order/ 有），默认抓取方式为 FlareSolverr。
 //     出口要设成直连：经代理（dmit）时 FlareSolverr 不带账号 Cookie，站点发的匿名会话会覆盖登录 Cookie（2026-12-10 实测）。
 package blesta
@@ -28,6 +28,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -49,8 +50,9 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "Blesta",
-		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态，支持自动锁单（账号需导入登录 Cookie，登录页有 reCAPTCHA，不做自动登录）",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true},
+		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态，支持账号密码自动登录与自动锁单（登录页带 reCAPTCHA v2 时交给 Solver 或人工兜底）",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
+		Captcha:         []solver.Kind{solver.KindRecaptchaV2},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
