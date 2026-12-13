@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -33,7 +34,9 @@ import (
 //  6. POST /cart/<分类>/ make=order（订单页的 form#cartdetails）→ 302 /cart/：订单汇总页，带 make=checkout 结算表单。
 //  7. 试下单到此为止：读总价、清空购物车。
 //  8. POST cart make=checkout gateway=<支付方式> notes= submit=Checkout：没有 TOS 勾选、没有验证码；
-//     任一支付方式都只是生成未付款账单，余额 0 也能下单。成功后跳到账单 / 订单完成页，从地址或页面取账单号。
+//     任一支付方式都只是生成未付款账单，余额 0 也能下单。Cloudnium 成功后落在 /cart/&step=5（不带账单号，
+//     购物车里仍留着这件商品，GET 该页会再下一单）：清空购物车后从 /clientarea/invoices/ 取编号最大的账单。
+//     其它站点跳到账单 / 订单完成页时从地址或页面取账单号。
 
 var _ provider.Orderer = (*Provider)(nil)
 
@@ -44,10 +47,13 @@ var (
 	invoiceURLPattern   = regexp.MustCompile(`(?i)invoice[/=&a-z]*?(\d+)`)
 	invoiceTextPattern  = regexp.MustCompile(`(?i)invoice\s*#?\s*(\d+)`)
 	orderTextPattern    = regexp.MustCompile(`(?i)order\s*(?:number|#|id)\s*:?\s*#?\s*(\d+)`)
-	hostnamePattern     = regexp.MustCompile(`(?i)^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
-	hostnameJunk        = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
-	osLabelPattern      = regexp.MustCompile(`(?i)\bos\b|operating|template|image|distribution|系统`)
-	hostLabelPattern    = regexp.MustCompile(`(?i)hostname|主机名`)
+	// confirmedStep 结算后落在购物车第 5 步即下单成功（HostBill 订单完成页，标题仍是「Place new Order」）。
+	confirmedStep      = regexp.MustCompile(`(?i)[?&]step=5\b`)
+	invoiceLinkPattern = regexp.MustCompile(`clientarea/invoice/(\d+)/`)
+	hostnamePattern    = regexp.MustCompile(`(?i)^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+	hostnameJunk       = regexp.MustCompile(`[^a-zA-Z0-9-]+`)
+	osLabelPattern     = regexp.MustCompile(`(?i)\bos\b|operating|template|image|distribution|系统`)
+	hostLabelPattern   = regexp.MustCompile(`(?i)hostname|主机名`)
 )
 
 // cartReply XHR ?cmd=cart 的返回：开头注释里的状态 + 配置片段。
@@ -169,6 +175,16 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		}
 		return domain.OrderResult{}, fmt.Errorf("%w: checkout: %s", provider.ErrOrderRejected, message)
 	}
+	if confirmedStep.MatchString(result.url()) {
+		// 订单完成步：页面不带账单号，且购物车里还留着这件商品（再打开 step=5 会再下一单），先清空再去账单列表取最新一张。
+		p.clearCart(ctx, env)
+		out := domain.OrderResult{Total: quote.Total, PayURL: result.url(), Message: "order placed (cart step 5)"}
+		if id := p.latestInvoice(ctx, env); id != "" {
+			out.InvoiceID = id
+			out.PayURL = p.baseURL + "/clientarea/invoice/" + id + "/"
+		}
+		return out, nil
+	}
 	out := domain.OrderResult{Total: quote.Total, PayURL: result.url()}
 	text := htmlutil.CleanText(result.doc.Find(".section-main, body").First().Text())
 	if m := invoiceURLPattern.FindStringSubmatch(result.url()); m != nil {
@@ -185,6 +201,25 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	out.Message = "order placed: " + cmp.Or(htmlutil.Title(result.resp.Body), result.url())
 	return out, nil
+}
+
+// latestInvoice 账单列表里编号最大的一张（刚下的单）；取不到返回空。
+func (p *Provider) latestInvoice(ctx context.Context, env provider.Env) string {
+	list, err := p.get(ctx, env, "clientarea/invoices/")
+	if err != nil {
+		env.Logger().Warn("hostbill: list invoices", "err", err)
+		return ""
+	}
+	best := 0
+	for _, m := range invoiceLinkPattern.FindAllSubmatch(list.resp.Body, -1) {
+		if id, err := strconv.Atoi(string(m[1])); err == nil && id > best {
+			best = id
+		}
+	}
+	if best == 0 {
+		return ""
+	}
+	return strconv.Itoa(best)
 }
 
 // fillCart 清空购物车、逐件配置加入、套优惠码，返回订单汇总页（带结算表单）。

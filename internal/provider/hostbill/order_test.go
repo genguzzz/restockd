@@ -36,6 +36,8 @@ type fakePortal struct {
 	posts    []string
 	config   map[string]string
 	checkout map[string]string
+	// stepFive 结算后像 Cloudnium 一样落到 /cart/&step=5（不带账单号）。
+	stepFive bool
 }
 
 func newFakePortal(t *testing.T) *fakePortal {
@@ -122,7 +124,15 @@ func (f *fakePortal) serve(w http.ResponseWriter, r *http.Request) {
 		for key := range r.PostForm {
 			f.checkout[key] = r.PostForm.Get(key)
 		}
+		if f.stepFive {
+			http.Redirect(w, r, "/cart/&step=5", http.StatusFound)
+			return
+		}
 		http.Redirect(w, r, "/clientarea/invoice/4321/", http.StatusFound)
+	case r.URL.Path == "/cart/&step=5":
+		_, _ = w.Write([]byte("<html><title>Place new Order - Cloudnium LLC.</title><body>Place new Order</body></html>"))
+	case r.URL.Path == "/clientarea/invoices/":
+		_, _ = w.Write([]byte(`<html><body><a href="clientarea/invoice/29104/">#29104</a><a href="clientarea/invoice/29106/">#29106</a><a href="clientarea/invoice/29105/">#29105</a></body></html>`))
 	case strings.HasPrefix(r.URL.Path, "/clientarea/invoice/"):
 		_, _ = w.Write([]byte("<html><title>Invoice #4321</title><body>Invoice #4321 Unpaid</body></html>"))
 	default:
@@ -261,5 +271,23 @@ func TestParseCartReply(t *testing.T) {
 	}
 	if code, err := cycleCode(reply.doc, domain.CycleAnnually); err != nil || code != "a" {
 		t.Fatalf("cycle: %q %v", code, err)
+	}
+}
+
+func TestPlaceOrderLandsOnStepFive(t *testing.T) {
+	portal := newFakePortal(t)
+	portal.loggedIn = true
+	portal.stepFive = true
+	instance, env := portal.env(t)
+	result, err := instance.(provider.Orderer).PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "203", Cycle: domain.CycleQuarterly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.InvoiceID != "29106" || !strings.HasSuffix(result.PayURL, "/clientarea/invoice/29106/") {
+		t.Fatalf("result: %+v", result)
+	}
+	// 成功后必须清空购物车：留着的商品会在下次打开 step=5 时再下一单。
+	if portal.inCart != 0 || portal.clears != 2 {
+		t.Fatalf("cart must be cleared after checkout: inCart %d clears %d", portal.inCart, portal.clears)
 	}
 }
