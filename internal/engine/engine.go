@@ -74,6 +74,8 @@ type Engine struct {
 	orderLocks        keyedMutex
 	accountOrderLocks keyedMutex
 	loginLocks        keyedMutex
+	// phantoms 站点显示有货、结算却报缺货的商品（见 phantom.go）。
+	phantoms phantomStock
 
 	rootCtx context.Context
 	cancel  context.CancelFunc
@@ -104,6 +106,7 @@ func New(options Options) (*Engine, error) {
 		sites:        map[string]*siteRunner{},
 		sessions:     map[string]*fetch.Session{},
 		loginPauses:  map[string]time.Time{},
+		phantoms:     phantomStock{until: map[string]time.Time{}},
 		poolHeads:    map[string]string{},
 		autoChecks:   map[string]time.Time{},
 	}

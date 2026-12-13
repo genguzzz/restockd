@@ -35,7 +35,7 @@ func isPoolWatch(watch domain.Watch) bool {
 func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Product, watches []domain.Watch) {
 	for _, watch := range watches {
 		product, ok := products[watch.ProductID]
-		if !ok || !e.shouldAutoOrder(watch, product) {
+		if !ok || !e.shouldAutoOrder(watch, product) || e.phantoms.held(site.ID, product.ID, time.Now()) {
 			continue
 		}
 		if isPoolWatch(watch) {
@@ -344,6 +344,10 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 			e.markAccountStatus(ctx, order.AccountID, domain.AccountExpired, err.Error())
 		}
 		e.markActionRequired(ctx, order.AccountID, err)
+		if errors.Is(err, provider.ErrOutOfStock) && !order.Spec.DryRun {
+			e.phantoms.mark(site.ID, order.ProductID, time.Now())
+			e.log.Info("auto order paused until restock: checkout says out of stock", "site", site.ID, "product", order.ProductID, "hold", phantomHold)
+		}
 	case order.Spec.DryRun:
 		order.Status = domain.OrderDryRun
 	default:
