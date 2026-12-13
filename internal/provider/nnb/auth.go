@@ -57,7 +57,7 @@ func (p *Provider) call(ctx context.Context, env provider.Env, method, path stri
 		"Origin":  {p.baseURL},
 		"Referer": {p.baseURL + "/"},
 	}}
-	if jwt := sessionValue(env.Session, jwtCookieName); jwt != "" {
+	if jwt := sessionValue(env.Session, jwtCookieName); jwt != "" && path != "/captcha" && path != "/user/login" {
 		req.Header.Set("Authorization", "Bearer "+jwt)
 	}
 	if captcha != "" {
@@ -157,7 +157,7 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	payload := map[string]any{"username": creds.Username, "password": creds.Password, "keep_login": true}
 	if err := p.call(ctx, env, http.MethodPost, "/user/login", payload, &resp, token); err != nil {
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && !isCaptchaError(err) && apiErr.status >= 400 && apiErr.status < 500 && apiErr.status != http.StatusTooManyRequests {
+		if errors.As(err, &apiErr) && !isCaptchaError(err) && isCredentialError(apiErr) {
 			return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
 		}
 		return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
@@ -168,6 +168,17 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	saveSessionValue(env.Session, jwtCookieName, resp.Token)
 	saveSessionValue(env.Session, userCookieName, firstNonEmpty(resp.Email, resp.Username))
 	return p.CheckSession(ctx, env)
+}
+
+func isCredentialError(apiErr *apiError) bool {
+	if apiErr.status == http.StatusTooManyRequests || apiErr.status == http.StatusForbidden || apiErr.status == http.StatusRequestTimeout || apiErr.status >= http.StatusInternalServerError {
+		return false
+	}
+	lower := strings.ToLower(apiErr.message)
+	if strings.Contains(lower, "<!doctype") || strings.Contains(lower, "<html") || strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "频繁") {
+		return false
+	}
+	return apiErr.status >= 400 && apiErr.status < 500
 }
 
 type wallet struct {

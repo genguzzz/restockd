@@ -70,7 +70,11 @@ func (p *Provider) getAuthed(ctx context.Context, env provider.Env, path string)
 
 func isLoginURL(raw string) bool {
 	parsed, err := url.Parse(raw)
-	return err == nil && strings.TrimRight(parsed.Path, "/") == "/login"
+	if err != nil {
+		return false
+	}
+	path := strings.TrimRight(parsed.Path, "/")
+	return path == "/login" || strings.HasSuffix(path, "/login")
 }
 
 // CheckSession 实现 provider.SessionChecker：/account 的 client.account 组件给出姓名与邮箱，页头「Credits: $x」为余额。
@@ -153,6 +157,10 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 		if captchaErrorPattern.MatchString(message) {
 			// 验证码被拒不代表密码错：自动求解的可以重试，人工给的 token 重试也没用。
 			return provider.SessionInfo{}, solvedBy != "" && solvedBy != "manual", fmt.Errorf("login captcha not accepted: %s", message)
+		}
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "too many") || strings.Contains(lower, "throttle") || strings.Contains(lower, "try again") {
+			return provider.SessionInfo{}, false, fmt.Errorf("paymenter login rate limited: %s", message)
 		}
 		return provider.SessionInfo{}, false, fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}

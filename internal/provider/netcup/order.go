@@ -103,6 +103,9 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 
 // PlaceOrder 实现 provider.Orderer：只支持干跑（见文件头说明）。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	if !spec.DryRun {
+		return domain.OrderResult{}, fmt.Errorf("%w: netcup checkout needs an existing customer account (customer number + CCP login, created only after a first manual order); place the order manually", provider.ErrNotSupported)
+	}
 	timings := provider.NewTimings()
 	quote, productID, err := p.prepareCart(ctx, env, spec)
 	if err != nil {
@@ -112,9 +115,6 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
 	}
 	timings.Lap("cart")
-	if !spec.DryRun {
-		return domain.OrderResult{}, fmt.Errorf("%w: netcup checkout needs an existing customer account (customer number + CCP login, created only after a first manual order); place the order manually", provider.ErrNotSupported)
-	}
 	message := fmt.Sprintf("dry run: cart ready, netcup product %d, %s; %s", productID, quote.Message, timings)
 	return domain.OrderResult{Total: quote.Total, Message: message}, nil
 }
@@ -138,10 +138,11 @@ func (p *Provider) prepareCart(ctx context.Context, env provider.Env, spec domai
 	}
 	if env.Session != nil {
 		env.Session.DropCookie("cartId") // 每次从空购物车开始，避免干跑残留的条目被算进去
+		defer env.Session.DropCookie("cartId")
 	}
 	entries, err := p.cartPost(ctx, env, map[string]any{"item": map[string]any{"productId": productID, "type": "product", "amount": 1}, "locale": "en"})
 	if err != nil {
-		return domain.Quote{}, 0, fmt.Errorf("add to cart: %w", err)
+		return domain.Quote{}, 0, fmt.Errorf("add to cart: %w", classifyShopErr(err))
 	}
 	cartID := p.cartID(env)
 	if cartID == "" {
@@ -242,6 +243,13 @@ func (p *Provider) shopProductID(ctx context.Context, env provider.Env, product 
 
 // findShopProduct 深度遍历找 title 匹配、带 netPrice 的商店商品对象。
 func findShopProduct(node any, title string) (int64, bool) {
+	return findShopProductDepth(node, title, 0)
+}
+
+func findShopProductDepth(node any, title string, depth int) (int64, bool) {
+	if depth > 64 {
+		return 0, false
+	}
 	switch value := node.(type) {
 	case map[string]any:
 		if name, _ := value["title"].(string); strings.EqualFold(strings.TrimSpace(name), title) {
@@ -252,18 +260,30 @@ func findShopProduct(node any, title string) (int64, bool) {
 			}
 		}
 		for _, child := range value {
-			if id, ok := findShopProduct(child, title); ok {
+			if id, ok := findShopProductDepth(child, title, depth+1); ok {
 				return id, true
 			}
 		}
 	case []any:
 		for _, child := range value {
-			if id, ok := findShopProduct(child, title); ok {
+			if id, ok := findShopProductDepth(child, title, depth+1); ok {
 				return id, true
 			}
 		}
 	}
 	return 0, false
+}
+
+func classifyShopErr(err error) error {
+	var rej *shopRejection
+	if !errors.As(err, &rej) {
+		return err
+	}
+	lower := strings.ToLower(rej.message)
+	if strings.Contains(lower, "out of stock") || strings.Contains(lower, "sold out") || strings.Contains(lower, "not available") || strings.Contains(lower, "unavailable") {
+		return fmt.Errorf("%w: %s", provider.ErrOutOfStock, rej.message)
+	}
+	return fmt.Errorf("%w: %s", provider.ErrOrderRejected, rej.message)
 }
 
 func cycleMonths(cycle domain.BillingCycle) int {

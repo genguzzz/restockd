@@ -182,7 +182,8 @@ func (p *Provider) checkLimit(ctx context.Context, env provider.Env, plan orderP
 		return fmt.Errorf("product limit: %w", err)
 	}
 	if limit.Max > 0 && limit.Remaining >= 0 && limit.Remaining < plan.qty {
-		return fmt.Errorf("%w: %w: per-account limit %d reached (held %d)", provider.ErrOrderRejected, provider.ErrAccountAction, limit.Max, limit.Held)
+		// 单品限购只拒绝本商品订单，不标全局 ErrAccountAction，避免影响同账号购买其他商品。
+		return fmt.Errorf("%w: per-account limit %d reached for product %d (held %d)", provider.ErrOrderRejected, limit.Max, plan.raw.ID, limit.Held)
 	}
 	return nil
 }
@@ -200,7 +201,8 @@ func (p *Provider) quote(ctx context.Context, env provider.Env, plan orderPlan, 
 	body := map[string]any{"code": coupon, "product_id": plan.raw.ID, "currency": p.currency, "subtotal": subtotal}
 	if err := p.call(ctx, env, http.MethodPost, "/promotions/validate", body, &resp, true); err != nil {
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.status >= 400 && apiErr.status < 500 {
+		if errors.As(err, &apiErr) && apiErr.status != http.StatusForbidden && apiErr.status != http.StatusTooManyRequests &&
+			((apiErr.status >= 400 && apiErr.status < 500) || apiErr.status == http.StatusOK) {
 			quote.CouponValid = false
 			quote.Message = cmp.Or(apiErr.message, apiErr.code)
 			return quote, nil
@@ -229,7 +231,7 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 // 默认 gateway=invoice 只生成待付账单（与前端「仅生成账单」一致），不调用 /invoices/{id}/pay，不扣余额。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
 	timings := provider.NewTimings()
-	if sessionValue(env.Session, accessCookie) == "" {
+	if sessionValue(env.Session, accessCookie) == "" && sessionValue(env.Session, refreshCookie) == "" {
 		return domain.OrderResult{}, provider.ErrSessionExpired
 	}
 	plan, err := p.plan(ctx, env, spec)

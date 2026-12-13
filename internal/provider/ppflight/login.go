@@ -98,7 +98,11 @@ func loginOutcome(resp *fetch.Response) error {
 	}
 	if isLoginURL(resp.URL) {
 		message := pageMessage(resp.Body)
-		return fmt.Errorf("%w: %s", provider.ErrLoginFailed, cmp.Or(message, "still on login page"))
+		lower := strings.ToLower(message)
+		if message == "" || strings.Contains(lower, "altcha") || strings.Contains(lower, "captcha") || strings.Contains(lower, "verification") || strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "csrf") || strings.Contains(lower, "try again") {
+			return fmt.Errorf("login transient error: %s", cmp.Or(message, "still on login page"))
+		}
+		return fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}
 	path := pathOf(resp.URL)
 	if !strings.HasPrefix(path, "/dashboard") || strings.Contains(path, "two-factor") || strings.Contains(path, "verify") {
@@ -117,12 +121,16 @@ func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider
 		return provider.SessionInfo{}, provider.ErrSessionExpired
 	}
 	info := provider.SessionInfo{Identity: dashboardIdentity(resp.Body)}
-	if resp, err := p.get(ctx, env, walletPath); err == nil && !isLoginURL(resp.URL) {
-		if balance, ok := walletBalance(resp.Body); ok {
+	if wResp, err := p.get(ctx, env, walletPath); err == nil && !isLoginURL(wResp.URL) {
+		if balance, ok := walletBalance(wResp.Body); ok {
 			info.Balance = &balance
 		}
 	}
-	if info.Identity == "" {
+	if info.Identity == "" && info.Balance == nil {
+		doc, err := htmlutil.Parse(resp.Body)
+		if err != nil || doc.Find(`a[href*="logout"], form[action*="logout"]`).Length() == 0 {
+			return provider.SessionInfo{}, provider.ErrSessionExpired
+		}
 		info.Identity = "logged in"
 	}
 	return info, nil

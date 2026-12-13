@@ -86,6 +86,7 @@ var (
 	captchaImgPattern   = regexp.MustCompile(`data:image/[a-zA-Z0-9+.-]+;base64,([A-Za-z0-9+/=]+)`)
 	captchaTokenPattern = regexp.MustCompile(`(?i)(?:name=["']token["'][^>]*value=|token\s*[:=]\s*)["']([A-Za-z0-9_-]{8,})["']`)
 	captchaMsgPattern   = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|图形验证|圖形驗證`)
+	credFailPattern     = regexp.MustCompile(`(?i)password|密码|密碼|账号不存在|帳號不存在|用户名|用戶名|not exist|incorrect|invalid credentials|account does not exist`)
 )
 
 // Login 实现 provider.Authenticator：POST /console/v1/login，需要图形验证码时交 env.Solve(KindImage)。
@@ -116,8 +117,9 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		}
 		var apiErr *apiError
 		if errors.As(err, &apiErr) {
+			explicitCredErr := credFailPattern.MatchString(apiErr.message) && !captchaMsgPattern.MatchString(apiErr.message)
 			needCaptcha := captchaMsgPattern.MatchString(apiErr.message)
-			if len(apiErr.data) > 0 {
+			if !explicitCredErr && len(apiErr.data) > 0 {
 				var extra struct {
 					Captcha int `json:"captcha"`
 				}
@@ -136,14 +138,29 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 			if needCaptcha {
 				return provider.SessionInfo{}, fmt.Errorf("login captcha not accepted: %s", apiErr.message)
 			}
-			return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
+			if isLoginCredentialError(apiErr) {
+				return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
+			}
+			return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
 		}
 		if err != nil {
 			return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
 		}
-		return provider.SessionInfo{}, fmt.Errorf("%w: login response missing jwt", provider.ErrLoginFailed)
+		return provider.SessionInfo{}, errors.New("idcsmart: login response missing jwt")
 	}
 	return provider.SessionInfo{}, errors.New("login: exhausted captcha attempts")
+}
+
+func isLoginCredentialError(apiErr *apiError) bool {
+	if apiErr.httpStatus >= http.StatusInternalServerError || apiErr.httpStatus == http.StatusTooManyRequests || apiErr.httpStatus == http.StatusForbidden {
+		return false
+	}
+	lower := strings.ToLower(apiErr.message)
+	if strings.Contains(lower, "<!doctype") || strings.Contains(lower, "<html") || strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "频繁") {
+		return false
+	}
+	return apiErr.apiStatus == 400 || apiErr.apiStatus == 401 || apiErr.apiStatus == 422 ||
+		(apiErr.httpStatus >= 400 && apiErr.httpStatus < 500)
 }
 
 func (p *Provider) solveImageCaptcha(ctx context.Context, env provider.Env) (code, token string, err error) {

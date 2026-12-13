@@ -137,6 +137,9 @@ func (r previewResp) quote(couponAsked bool) domain.Quote {
 var monthsOf = map[domain.BillingCycle]int{domain.CycleMonthly: 1, domain.CycleQuarterly: 3, domain.CycleSemiannually: 6, domain.CycleAnnually: 12}
 
 func (p *Provider) prepare(ctx context.Context, env provider.Env, spec domain.OrderSpec) (selection, error) {
+	if spec.Qty > 1 {
+		return selection{}, fmt.Errorf("%w: panstar creates one instance per order", provider.ErrOrderRejected)
+	}
 	planID, err := strconv.Atoi(strings.TrimSpace(spec.ProductID))
 	if err != nil || planID <= 0 {
 		return selection{}, fmt.Errorf("%w: invalid plan id %q", provider.ErrOrderRejected, spec.ProductID)
@@ -191,6 +194,7 @@ func pickImage(images []rawImage, want string) (rawImage, bool) {
 				return img, true
 			}
 		}
+		return rawImage{}, false
 	}
 	for _, img := range images {
 		if img.IsDefault {
@@ -218,6 +222,12 @@ func (p *Provider) claimCoupon(ctx context.Context, env provider.Env, code strin
 	if errors.Is(claimErr, provider.ErrSessionExpired) {
 		return 0, claimErr
 	}
+	var claimAPI *apiError
+	if claimErr != nil {
+		if !errors.As(claimErr, &claimAPI) || claimAPI.code == 500 || claimAPI.httpStatus >= http.StatusInternalServerError || claimAPI.httpStatus == http.StatusTooManyRequests || claimAPI.httpStatus == http.StatusForbidden {
+			return 0, fmt.Errorf("claim coupon: %w", claimErr)
+		}
+	}
 	var mine []struct {
 		ID         int    `json:"id"`
 		CouponCode string `json:"couponCode"`
@@ -231,9 +241,8 @@ func (p *Provider) claimCoupon(ctx context.Context, env provider.Env, code strin
 		}
 	}
 	reason := "not found in claimed coupons"
-	var apiErr *apiError
-	if errors.As(claimErr, &apiErr) {
-		reason = apiErr.msg
+	if claimAPI != nil && claimAPI.msg != "" {
+		reason = claimAPI.msg
 	}
 	return 0, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, code, reason)
 }
@@ -460,16 +469,19 @@ func (p *Provider) enqueue(ctx context.Context, env provider.Env, sel selection,
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("purchase admission: %w", classify(err))
 	}
 	summary := fmt.Sprintf("plan=%d cycle=%dm image=%s queue=%s", sel.planID, sel.months, sel.image.Name, resp.SaleEvent.EventKey)
-	for attempt := 0; attempt < admissionPolls; attempt++ {
-		if adm.OrderID.String() != "" && slices.Contains([]string{"ORDER_READY", "PAYMENT_PENDING", "PAYMENT_SETTLED"}, adm.Status) {
+	for attempt := 0; ; attempt++ {
+		if id := strings.TrimSpace(adm.OrderID.String()); id != "" && id != "0" && slices.Contains([]string{"ORDER_READY", "PAYMENT_PENDING", "PAYMENT_SETTLED"}, adm.Status) {
 			timings.Lap("queue")
-			return p.orderResult(adm.OrderID.String(), adm.OrderSn, adm.Status == "PAYMENT_SETTLED", quote, summary, timings)
+			return p.orderResult(id, adm.OrderSn, adm.Status == "PAYMENT_SETTLED", quote, summary, timings)
 		}
 		switch adm.Status {
 		case "SOLD_OUT":
 			return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: purchase queue sold out", provider.ErrOutOfStock)
 		case "EXPIRED", "REJECTED", "CANCELLED", "MANUAL_REQUIRED":
 			return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: purchase queue %s: %s", provider.ErrOrderRejected, adm.Status, adm.Message)
+		}
+		if attempt >= admissionPolls {
+			break
 		}
 		ticket := adm.ticket()
 		if ticket == "" {
@@ -501,7 +513,7 @@ var (
 	admissionPollInterval = 2 * time.Second
 )
 
-var outOfStockPattern = regexp.MustCompile(`(?i)库存不足|售罄|已售完|无货|sold.?out|out.?of.?stock|stock`)
+var outOfStockPattern = regexp.MustCompile(`(?i)库存不足|售罄|已售完|无货|sold[-_\s]?out|out[-_\s]?of[-_\s]?stock|no[-_\s]?stock|insufficient[-_\s]?stock|stock[-_\s]?(?:empty|zero|depleted|shortage|unavailable|exhausted)`)
 
 // classify 把业务错误归类：库存类 → ErrOutOfStock，优惠券类 → ErrCouponInvalid，其余 4xx / 业务拒绝 → ErrOrderRejected。
 func classify(err error) error {

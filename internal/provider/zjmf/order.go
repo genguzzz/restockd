@@ -81,9 +81,12 @@ func (p *Provider) resolvePID(ctx context.Context, env provider.Env, spec domain
 	return "", fmt.Errorf("%w: product %s not found in group %s", provider.ErrOrderRejected, spec.ProductID, gid)
 }
 
-// Quote 实现 provider.Orderer：加购、应用优惠码后读购物车总价，不提交结算。
+// Quote 实现 provider.Orderer：加购、应用优惠码后读购物车总价，随后清空购物车，不提交结算。
 func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.Quote, error) {
 	_, quote, err := p.prepareCheckout(ctx, env, spec)
+	if err == nil {
+		p.clearCart(ctx, env)
+	}
 	return quote, err
 }
 
@@ -96,21 +99,24 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	timings.Lap("cart")
 	if spec.Coupon != "" && !quote.CouponValid {
+		p.clearCart(ctx, env)
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
 	}
 	form := cart.doc.Find("form#submit-form").First()
 	values, gateway, err := checkoutValues(form, cart, spec)
 	if err != nil {
+		p.clearCart(ctx, env)
 		return domain.OrderResult{Total: quote.Total}, err
 	}
 	if spec.DryRun {
+		p.clearCart(ctx, env)
 		message := fmt.Sprintf("dry run: stopped before checkout submit; gateway=%s (offered %s); %s", gateway, strings.Join(paymentOptions(form), ","), timings)
 		if quote.Message != "" {
 			message += "; " + quote.Message
 		}
 		return domain.OrderResult{Total: quote.Total, Message: message}, nil
 	}
-	action := htmlutil.Resolve(cart.resp.URL, form.AttrOr("action", "cart?action=viewcart&statuscart=checkout"))
+	action := htmlutil.Resolve(cart.resp.URL, cmp.Or(strings.TrimSpace(form.AttrOr("action", "")), "cart?action=viewcart&statuscart=checkout"))
 	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: action, Form: values, NoRedirect: true})
 	timings.Lap("submit")
 	if err != nil {
@@ -130,25 +136,41 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	return result, err
 }
 
-// parseCheckout 结算提交的结果：跳转到账单 / 订单页（URL 带 id）即锁单成功；留在购物车或返回报错为失败。
+// parseCheckout 结算提交的结果：302 或经 FlareSolverr 自动跟随到账单 / 支付页即锁单成功；留在购物车或回登录页为失败。
 func (p *Provider) parseCheckout(resp *fetch.Response, quote domain.Quote) (domain.OrderResult, error) {
 	result := domain.OrderResult{Total: quote.Total}
 	target := resp.URL
-	if loc := resp.Header.Get("Location"); resp.StatusCode >= 300 && resp.StatusCode < 400 && loc != "" {
+	isRedirect := resp.StatusCode >= 300 && resp.StatusCode < 400
+	if loc := resp.Header.Get("Location"); isRedirect && loc != "" {
 		target = htmlutil.Resolve(p.baseURL+"/", loc)
 	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		return result, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
 	}
-	if resp.StatusCode < 300 || strings.Contains(target, "action=viewcart") || strings.Contains(target, "configureproduct") || strings.Contains(target, "/login") {
+	lowerTarget := strings.ToLower(target)
+	if strings.Contains(lowerTarget, "/login") {
+		return result, provider.ErrSessionExpired
+	}
+	isInvoiceTarget := invoiceIDPattern.MatchString(target) ||
+		strings.Contains(lowerTarget, "viewbilling") ||
+		strings.Contains(lowerTarget, "invoice") ||
+		strings.Contains(lowerTarget, "pay") ||
+		strings.Contains(lowerTarget, "order")
+	if strings.Contains(lowerTarget, "action=viewcart") || strings.Contains(lowerTarget, "configureproduct") || (!isRedirect && !isInvoiceTarget) {
 		message := pageMessage(resp.Body)
-		if strings.Contains(target, "/login") {
-			return result, provider.ErrSessionExpired
-		}
 		if orderSoldOutPattern.MatchString(message) {
 			return result, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
 		}
 		return result, fmt.Errorf("%w: checkout did not create an order (landed on %s): %s", provider.ErrOrderRejected, target, cmp.Or(message, "no message"))
+	}
+	// 302 跳回空购物车 / 首页 / 用户中心不算锁单成功。
+	if isRedirect && !isInvoiceTarget {
+		if u, err := url.Parse(target); err == nil {
+			path := strings.TrimRight(strings.ToLower(u.Path), "/")
+			if path == "" || path == "/cart" || path == "/clientarea" {
+				return result, fmt.Errorf("%w: checkout redirected to unexpected page %s", provider.ErrOrderRejected, target)
+			}
+		}
 	}
 	result.PayURL = target
 	if m := invoiceIDPattern.FindStringSubmatch(target); m != nil {
@@ -161,12 +183,32 @@ func (p *Provider) parseCheckout(resp *fetch.Response, quote domain.Quote) (doma
 	return result, nil
 }
 
-// prepareCheckout 加购目标商品、清掉购物车残留条目、应用优惠码，返回购物车页与报价。
+// clearCart 清空购物车中所有条目（尽力而为），避免残留商品混入下一单或占用库存。
+func (p *Provider) clearCart(ctx context.Context, env provider.Env) {
+	prev := -1
+	for range maxStaleItems {
+		cart, err := p.get(ctx, env, viewCartPath)
+		if err != nil {
+			return
+		}
+		items := cartItems(cart.doc)
+		if len(items) == 0 || (prev >= 0 && len(items) >= prev) {
+			return
+		}
+		prev = len(items)
+		if err := p.removeItem(ctx, env, items[0]); err != nil {
+			return
+		}
+	}
+}
+
+// prepareCheckout 先清掉购物车残留条目，再加购目标商品、应用优惠码，返回购物车页与报价。
 func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec domain.OrderSpec) (*page, domain.Quote, error) {
 	pid, err := p.resolvePID(ctx, env, spec)
 	if err != nil {
 		return nil, domain.Quote{}, err
 	}
+	p.clearCart(ctx, env)
 	if err := p.addToCart(ctx, env, pid, spec); err != nil {
 		return nil, domain.Quote{}, err
 	}
@@ -179,7 +221,7 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 		if len(items) <= 1 {
 			break
 		}
-		// 新加的条目排在最后：删第一条残留，重新读购物车（序号可能重排）。
+		// 兜底清理仍残留的条目。
 		if err := p.removeItem(ctx, env, items[0]); err != nil {
 			return nil, domain.Quote{}, fmt.Errorf("remove stale cart item %s: %w", items[0], err)
 		}
@@ -244,8 +286,9 @@ func (p *Provider) addToCart(ctx context.Context, env provider.Env, pid string, 
 	if values.Get("token") == "" {
 		values.Set("token", htmlutil.CSRFToken(conf.doc, conf.resp.Body))
 	}
-	action := htmlutil.Resolve(conf.resp.URL, form.AttrOr("action", configurePath+pid))
+	action := htmlutil.Resolve(conf.resp.URL, cmp.Or(strings.TrimSpace(form.AttrOr("action", "")), configurePath+pid))
 	// 加购成功跳转的购物车页可能要过 Cloudflare 质询：不跟随，单独请求，避免质询回落时把加购表单重放一次。
+	// 若走 FlareSolverr，FlareSolverr 会自动跟随 302 并返回 200 + 最终 viewcart URL，同样视为加购成功。
 	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: action, Form: values, NoRedirect: true})
 	if err != nil {
 		return fmt.Errorf("add to cart: %w", err)
@@ -254,11 +297,12 @@ func (p *Provider) addToCart(ctx context.Context, env provider.Env, pid string, 
 		return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
 	}
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 && strings.Contains(loc, "viewcart") {
+	if (resp.StatusCode >= 300 && resp.StatusCode < 400 && strings.Contains(loc, "viewcart")) ||
+		(resp.StatusCode == http.StatusOK && strings.Contains(resp.URL, "viewcart")) {
 		env.Logger().Info("zjmf added to cart", "product", spec.ProductID, "pid", pid, "cycle", values.Get("billingcycle"), "os", osChoiceLog(form, values))
 		return nil
 	}
-	if strings.Contains(loc, "login") {
+	if strings.Contains(loc, "login") || strings.Contains(resp.URL, "/login") {
 		return provider.ErrSessionExpired
 	}
 	message := pageMessage(resp.Body)
@@ -413,11 +457,17 @@ func (p *Provider) applyPromo(ctx context.Context, env provider.Env, code string
 	if resp.StatusCode >= http.StatusBadRequest {
 		return false, "", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
 	}
+	if strings.Contains(strings.ToLower(resp.URL), "/login") {
+		return false, "", provider.ErrSessionExpired
+	}
 	var decoded struct {
 		SuccessMsg string `json:"SuccessMsg"`
 		ErrorMsg   string `json:"ErrorMsg"`
 	}
 	if err := json.Unmarshal(resp.Body, &decoded); err != nil {
+		if strings.Contains(strings.ToLower(string(resp.Body)), `id="loginform"`) {
+			return false, "", provider.ErrSessionExpired
+		}
 		return false, "", fmt.Errorf("promo response: %w", err)
 	}
 	if decoded.SuccessMsg != "" {

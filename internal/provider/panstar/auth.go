@@ -43,7 +43,7 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	body := map[string]any{"username": creds.Username, "password": creds.Password, "rememberLogin": true}
 	if err := p.call(ctx, env, http.MethodPost, "/auth/login", body, &resp, false, http.Header{"Referer": {p.baseURL + "/login"}}); err != nil {
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.httpStatus < http.StatusInternalServerError && apiErr.code != 500 {
+		if errors.As(err, &apiErr) && isLoginCredentialFailure(apiErr) {
 			return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.msg)
 		}
 		return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
@@ -52,10 +52,21 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		return provider.SessionInfo{}, fmt.Errorf("%w: account requires two-factor (TOTP) login, not supported", provider.ErrLoginFailed)
 	}
 	if resp.AccessToken == "" {
-		return provider.SessionInfo{}, fmt.Errorf("%w: login response missing accessToken", provider.ErrLoginFailed)
+		return provider.SessionInfo{}, errors.New("panstar: login response missing accessToken")
 	}
 	saveSessionToken(env.Session, resp.AccessToken)
 	return p.CheckSession(ctx, env)
+}
+
+func isLoginCredentialFailure(apiErr *apiError) bool {
+	if apiErr.httpStatus >= http.StatusInternalServerError || apiErr.code == 500 || apiErr.httpStatus == http.StatusTooManyRequests || apiErr.httpStatus == http.StatusForbidden || apiErr.httpStatus == http.StatusRequestTimeout {
+		return false
+	}
+	lower := strings.ToLower(apiErr.key + " " + apiErr.msg)
+	if strings.Contains(lower, "<!doctype") || strings.Contains(lower, "<html") || strings.Contains(lower, "turnstile") || strings.Contains(lower, "captcha") || strings.Contains(lower, "rate") || strings.Contains(lower, "too many") || strings.Contains(lower, "频繁") {
+		return false
+	}
+	return apiErr.httpStatus < http.StatusInternalServerError
 }
 
 // CheckSession 实现 provider.SessionChecker：GET /user/current 确认 token 有效。

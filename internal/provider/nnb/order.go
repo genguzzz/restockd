@@ -223,6 +223,9 @@ func (p *Provider) plan(ctx context.Context, env provider.Env, spec domain.Order
 		Provisionable *bool      `json:"provisionable"`
 	}
 	if err := p.call(ctx, env, http.MethodGet, fmt.Sprintf("/nodes/%d/templates", item.ID), nil, &templates, ""); err != nil {
+		if isUnauthorized(err) {
+			return orderPlan{}, provider.ErrSessionExpired
+		}
 		return orderPlan{}, fmt.Errorf("templates: %w", err)
 	}
 	if templates.Provisionable != nil && !*templates.Provisionable {
@@ -325,8 +328,14 @@ func firstTrafficNIC(nics []nic) *nic {
 	return nil
 }
 
-func (o orderPlan) quote(coupon string) domain.Quote {
-	quote := domain.Quote{Subtotal: cny(o.subtotal), Discount: cny(o.discount), Total: cny(o.total()), CouponValid: coupon == "" || o.discount > 0}
+func (o orderPlan) quote(coupon string, qty int) domain.Quote {
+	n := int64(max(qty, 1))
+	quote := domain.Quote{
+		Subtotal:    cny(o.subtotal * n),
+		Discount:    cny(o.discount * n),
+		Total:       cny(o.total() * n),
+		CouponValid: coupon == "" || o.discount > 0,
+	}
 	if coupon != "" && o.discount == 0 {
 		quote.Message = "coupon accepted but gives no discount on this config"
 	}
@@ -339,7 +348,7 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	return plan.quote(spec.Coupon), nil
+	return plan.quote(strings.TrimSpace(spec.Coupon), spec.Qty), nil
 }
 
 // PlaceOrder 实现 provider.Orderer：dry_run 在求解验证码、提交之前停下。
@@ -348,10 +357,15 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if err != nil {
 		return domain.OrderResult{}, err
 	}
+	coupon := strings.TrimSpace(spec.Coupon)
+	if coupon != "" && plan.discount <= 0 {
+		return domain.OrderResult{Total: cny(plan.total() * int64(max(spec.Qty, 1)))}, fmt.Errorf("%w: %s: no discount applied", provider.ErrCouponInvalid, coupon)
+	}
 	w, err := p.wallet(ctx, env)
 	if err != nil {
 		return domain.OrderResult{}, err
 	}
+	qty := max(spec.Qty, 1)
 	total := plan.total()
 	useCheckout := w.Balance.Raw < total
 	method := pickMethod(w, spec.Gateway)
@@ -360,23 +374,34 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		mode = "checkout via " + cmp.Or(method, "default")
 	}
 	if spec.DryRun {
-		return domain.OrderResult{Total: cny(total), Message: fmt.Sprintf("dry run: stopped before submit (%s); %s", mode, plan.summary)}, nil
+		return domain.OrderResult{Total: cny(total * int64(qty)), Message: fmt.Sprintf("dry run: stopped before submit (%s); %s", mode, plan.summary)}, nil
 	}
-	qty := max(spec.Qty, 1)
+	remaining := w.Balance.Raw
 	var out domain.OrderResult
+	placed := 0
+	anyCheckout := false
 	for i := range qty {
-		result, err := p.submit(ctx, env, plan, useCheckout, method)
+		stepCheckout := remaining < total
+		result, err := p.submit(ctx, env, plan, stepCheckout, method)
 		if err != nil {
 			if i == 0 {
 				return domain.OrderResult{}, err
 			}
+			out.Total = cny(total * int64(placed))
 			return out, fmt.Errorf("order %d/%d: %w", i+1, qty, err)
+		}
+		placed++
+		if stepCheckout {
+			anyCheckout = true
+			remaining = 0
+		} else {
+			remaining -= total
 		}
 		out.OrderID = joinID(out.OrderID, result.OrderID)
 		out.PayURL = cmp.Or(out.PayURL, result.PayURL)
 	}
 	out.Total = cny(total * int64(qty))
-	if useCheckout {
+	if anyCheckout {
 		out.Message = "checkout created, pay on " + out.PayURL + "; " + plan.summary
 	} else {
 		out.Message = "service created from balance; " + plan.summary
@@ -445,7 +470,7 @@ func classifyOrderErr(err error) error {
 		return provider.ErrSessionExpired
 	case isCaptchaError(err):
 		return fmt.Errorf("order captcha rejected: %w", err)
-	case strings.Contains(lower, "stock") || strings.Contains(lower, "库存") || strings.Contains(lower, "sold out") || strings.Contains(lower, "not orderable") || strings.Contains(lower, "capacity"):
+	case strings.Contains(lower, "stock") || strings.Contains(lower, "库存") || strings.Contains(lower, "售罄") || strings.Contains(lower, "无货") || strings.Contains(lower, "缺货") || strings.Contains(lower, "sold out") || strings.Contains(lower, "not orderable") || strings.Contains(lower, "capacity"):
 		return fmt.Errorf("%w: %s", provider.ErrOutOfStock, apiErr.message)
 	case strings.Contains(lower, "coupon") || strings.Contains(lower, "优惠"):
 		return fmt.Errorf("%w: %s", provider.ErrCouponInvalid, apiErr.message)

@@ -45,7 +45,7 @@ func (p *Provider) call(ctx context.Context, env provider.Env, method, path stri
 	if !auth || !errors.Is(err, provider.ErrSessionExpired) {
 		return err
 	}
-	if refreshErr := p.refresh(ctx, env); refreshErr != nil {
+	if err := p.refresh(ctx, env); err != nil {
 		return err
 	}
 	return p.callOnce(ctx, env, method, path, body, out, auth)
@@ -77,6 +77,14 @@ func (p *Provider) callOnce(ctx context.Context, env provider.Env, method, path 
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusUnauthorized && auth {
+		var payload struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(resp.Body, &payload)
+		return fmt.Errorf("%w: %s", provider.ErrSessionExpired, cmp.Or(payload.Message, payload.Code, "unauthorized"))
+	}
 	var payload struct {
 		Code    string          `json:"code"`
 		Message string          `json:"message"`
@@ -87,9 +95,6 @@ func (p *Provider) callOnce(ctx context.Context, env provider.Env, method, path 
 			return &apiError{status: resp.StatusCode, message: strings.TrimSpace(string(resp.Body[:min(len(resp.Body), 200)]))}
 		}
 		return fmt.Errorf("decode %s: %w", path, err)
-	}
-	if resp.StatusCode == http.StatusUnauthorized && auth {
-		return fmt.Errorf("%w: %s", provider.ErrSessionExpired, cmp.Or(payload.Message, payload.Code))
 	}
 	if resp.StatusCode >= http.StatusBadRequest || (payload.Code != "" && !strings.EqualFold(payload.Code, "OK")) {
 		return &apiError{status: resp.StatusCode, code: payload.Code, message: cmp.Or(payload.Message, http.StatusText(resp.StatusCode))}
@@ -196,7 +201,7 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	body := map[string]any{"email": creds.Username, "password": password, "remember": true}
 	if err := p.callOnce(ctx, env, http.MethodPost, "/auth/login", body, &resp, false); err != nil {
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.status >= 400 && apiErr.status < 500 && apiErr.status != http.StatusTooManyRequests {
+		if errors.As(err, &apiErr) && isCredentialFailure(apiErr) {
 			return provider.SessionInfo{}, fmt.Errorf("%w: %s %s", provider.ErrLoginFailed, apiErr.code, apiErr.message)
 		}
 		return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
@@ -205,13 +210,24 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		if resp.TOTPRequire {
 			return provider.SessionInfo{}, fmt.Errorf("%w: account has 2FA enabled", provider.ErrLoginFailed)
 		}
-		return provider.SessionInfo{}, fmt.Errorf("%w: login response has no token", provider.ErrLoginFailed)
+		return provider.SessionInfo{}, errors.New("breacloud: login response has no token")
 	}
 	saveTokens(env.Session, resp.Token)
 	if resp.Client.ID != 0 || resp.Client.Email != "" {
 		return p.sessionInfo(resp.Client), nil
 	}
 	return p.CheckSession(ctx, env)
+}
+
+func isCredentialFailure(apiErr *apiError) bool {
+	if apiErr.status == http.StatusTooManyRequests || apiErr.status == http.StatusForbidden || apiErr.status == http.StatusRequestTimeout || apiErr.status >= http.StatusInternalServerError {
+		return false
+	}
+	lower := strings.ToLower(apiErr.code + " " + apiErr.message)
+	if strings.Contains(lower, "<!doctype") || strings.Contains(lower, "<html") || strings.Contains(lower, "captcha") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many") {
+		return false
+	}
+	return (apiErr.status >= 400 && apiErr.status < 500) || (apiErr.status == http.StatusOK && apiErr.code != "")
 }
 
 // encrypt 前端 enc1 加密（登录密码与下单 root 密码都用）：GET /auth/pubkey 取 RSA 公钥，

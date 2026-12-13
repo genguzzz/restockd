@@ -150,12 +150,14 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	if values.Get("token") == "" {
 		values.Set("token", htmlutil.CSRFToken(loginPage.doc, loginPage.resp.Body))
 	}
-	if code, err := p.loginCaptcha(ctx, env, forceCaptcha); err != nil {
+	solvedBy := ""
+	if code, by, err := p.loginCaptcha(ctx, env, forceCaptcha); err != nil {
 		return provider.SessionInfo{}, false, err
 	} else if code != "" {
 		values.Set("captcha", code)
+		solvedBy = by
 	}
-	action := htmlutil.Resolve(loginPage.resp.URL, form.AttrOr("action", "/login?action=email"))
+	action := htmlutil.Resolve(loginPage.resp.URL, cmp.Or(strings.TrimSpace(form.AttrOr("action", "")), "/login?action=email"))
 	result, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodPost, URL: action, Form: values})
 	if err != nil {
 		return provider.SessionInfo{}, false, err
@@ -163,30 +165,43 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	if isLoginPage(result) {
 		message := loginError(result)
 		if captchaMessagePattern.MatchString(message) {
-			// 登录失败次数到阈值后站点开启图形验证码：带验证码再试，不算密码错误。
-			return provider.SessionInfo{}, true, fmt.Errorf("login captcha required or rejected: %s", cmp.Or(message, "still on login page"))
+			// 登录失败次数到阈值后站点开启图形验证码：自动打码失败可重试，人工验证码不重复弹窗。
+			return provider.SessionInfo{}, solvedBy != "manual", fmt.Errorf("login captcha required or rejected: %s", cmp.Or(message, "still on login page"))
+		}
+		if transientLoginMessage(message) {
+			return provider.SessionInfo{}, false, fmt.Errorf("zjmf login temporary error: %s", message)
 		}
 		return provider.SessionInfo{}, false, fmt.Errorf("%w: %s", provider.ErrLoginFailed, cmp.Or(message, "still on login page"))
 	}
 	info, err := p.CheckSession(ctx, env)
 	if errors.Is(err, provider.ErrSessionExpired) {
-		return info, false, fmt.Errorf("%w: site accepted the form but the session is not logged in (landed on %s)", provider.ErrLoginFailed, result.resp.URL)
+		return info, false, fmt.Errorf("zjmf: site accepted the form but the session is not logged in (landed on %s)", result.resp.URL)
 	}
 	return info, false, err
 }
 
+func transientLoginMessage(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, kw := range []string{"too many", "频繁", "稍后", "rate limit", "token", "csrf", "过期"} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 // loginCaptcha 站点开启了登录图形验证码（/verify 返回图片）时识别出验证码；未开启返回空串。
-func (p *Provider) loginCaptcha(ctx context.Context, env provider.Env, force bool) (string, error) {
+func (p *Provider) loginCaptcha(ctx context.Context, env provider.Env, force bool) (string, string, error) {
 	captchaURL := p.baseURL + "/verify?name=" + loginCaptchaName
 	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: captchaURL})
 	if err != nil {
-		return "", fmt.Errorf("login captcha: %w", err)
+		return "", "", fmt.Errorf("login captcha: %w", err)
 	}
 	if !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "image/") {
 		if force {
-			return "", fmt.Errorf("login captcha requested but %s returned no image: %s", captchaURL, strings.TrimSpace(string(resp.Body[:min(len(resp.Body), 200)])))
+			return "", "", fmt.Errorf("login captcha requested but %s returned no image: %s", captchaURL, strings.TrimSpace(string(resp.Body[:min(len(resp.Body), 200)])))
 		}
-		return "", nil
+		return "", "", nil
 	}
 	solution, err := env.Solve(ctx, solver.Challenge{
 		Kind:    solver.KindImage,
@@ -195,13 +210,13 @@ func (p *Provider) loginCaptcha(ctx context.Context, env provider.Env, force boo
 		Purpose: env.Site.Name + " 登录图形验证码",
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	code := strings.TrimSpace(solution.Token)
 	if code == "" {
-		return "", errors.New("zjmf: empty captcha solution")
+		return "", "", errors.New("zjmf: empty captcha solution")
 	}
-	return code, nil
+	return code, solution.SolvedBy, nil
 }
 
 // loginError 登录页上的报错：提示框或 toastr 脚本里的文案。

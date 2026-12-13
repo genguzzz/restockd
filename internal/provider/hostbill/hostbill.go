@@ -139,6 +139,10 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 		} else {
 			page, err := p.fetchCategory(ctx, env, slug)
 			if err != nil {
+				// 自动发现分类时跳过没有商品卡片的空分类（如托管/联系页），避免中断整站轮询。
+				if len(p.categories) == 0 && strings.Contains(err.Error(), "no product cards") {
+					continue
+				}
 				return domain.Catalog{}, err
 			}
 			items = page.Products
@@ -303,14 +307,15 @@ func parseCard(card *goquery.Selection, page Page, heading, base, currency strin
 	}
 	specs := parseSpecs(card)
 	product := domain.Product{
-		ID:       id,
-		Group:    page.Slug,
-		Category: nonEmpty(page.Title),
-		Name:     name,
-		URL:      htmlutil.Resolve(base, "?cmd=cart&action=add&id="+url.QueryEscape(id)),
-		Specs:    specs,
-		Prices:   parsePrices(card, currency),
-		Stock:    parseStock(card),
+		ID:        id,
+		Group:     page.Slug,
+		Category:  nonEmpty(page.Title),
+		Name:      name,
+		URL:       htmlutil.Resolve(base, "?cmd=cart&action=add&id="+url.QueryEscape(id)),
+		Specs:     specs,
+		Prices:    parsePrices(card, currency),
+		Stock:     parseStock(card),
+		FetchedAt: time.Now().UTC(),
 	}
 	product.Region = region(page.Title, page.Slug, heading, specs.Location)
 	product.Line = htmlutil.InferLine(name, page.Title, heading)

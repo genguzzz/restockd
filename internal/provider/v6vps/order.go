@@ -242,7 +242,7 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	return quoteFor(price, 1, spec.Coupon), nil
+	return quoteFor(price, max(spec.Qty, 1), spec.Coupon), nil
 }
 
 // PlaceOrder 实现 provider.Orderer：每台单独提交一次；dry_run 填好表单后停在提交前。
@@ -265,12 +265,15 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{Total: quote.Total, Message: "dry run: stopped before submit; " + summary}, nil
 	}
 	var out domain.OrderResult
+	placed := 0
 	for i := range qty {
 		if i > 0 {
 			if form, err = p.loadOrderForm(ctx, env, spec.ProductID); err != nil {
+				out.Total = domain.Money{Cents: price.Cents * int64(placed), Currency: price.Currency}
 				return out, fmt.Errorf("order %d/%d: %w", i+1, qty, err)
 			}
 			if _, _, err = form.fill(spec); err != nil {
+				out.Total = domain.Money{Cents: price.Cents * int64(placed), Currency: price.Currency}
 				return out, err
 			}
 		}
@@ -279,8 +282,10 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			if i == 0 {
 				return domain.OrderResult{}, err
 			}
+			out.Total = domain.Money{Cents: price.Cents * int64(placed), Currency: price.Currency}
 			return out, fmt.Errorf("order %d/%d: %w", i+1, qty, err)
 		}
+		placed++
 		out.InvoiceID = joinID(out.InvoiceID, result.InvoiceID)
 		out.PayURL = cmp.Or(out.PayURL, result.PayURL)
 	}
@@ -303,9 +308,18 @@ func (p *Provider) submit(ctx context.Context, env provider.Env, form *orderForm
 
 // parseSubmitResult 成功会离开下单页（到付款页 / 账单页）；仍在下单页或带 .err-box 为站点拒绝。
 func parseSubmitResult(resp *fetch.Response, coupon string) (domain.OrderResult, error) {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return domain.OrderResult{}, provider.ErrSessionExpired
+	}
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
+		return domain.OrderResult{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
+	}
 	doc, err := htmlutil.Parse(resp.Body)
 	if err != nil {
 		return domain.OrderResult{}, err
+	}
+	if doc.Find(`main a[href="/login"]`).Length() > 0 && doc.Find(`main form input[name="root_password"]`).Length() == 0 && !payIDPattern.MatchString(resp.URL) {
+		return domain.OrderResult{}, provider.ErrSessionExpired
 	}
 	stillOnForm := doc.Find(`main form input[name="root_password"]`).Length() > 0
 	if message := errorText(doc); message != "" || stillOnForm || resp.StatusCode >= http.StatusBadRequest {
@@ -321,12 +335,16 @@ func parseSubmitResult(resp *fetch.Response, coupon string) (domain.OrderResult,
 	out := domain.OrderResult{PayURL: resp.URL}
 	if match := payIDPattern.FindStringSubmatch(resp.URL); match != nil {
 		out.InvoiceID = match[1]
-	} else if href := doc.Find(`main a[href*="/invoices/"], main a[href*="/invoice/"]`).First().AttrOr("href", ""); href != "" {
+		return out, nil
+	}
+	if href := doc.Find(`main a[href*="/invoices/"], main a[href*="/invoice/"]`).First().AttrOr("href", ""); href != "" {
+		out.PayURL = htmlutil.Resolve(resp.URL, href)
 		if match := payIDPattern.FindStringSubmatch(href); match != nil {
 			out.InvoiceID = match[1]
+			return out, nil
 		}
 	}
-	return out, nil
+	return domain.OrderResult{}, fmt.Errorf("%w: unexpected submit page %s (no invoice/payment reference)", provider.ErrOrderRejected, resp.URL)
 }
 
 func joinID(have, add string) string {

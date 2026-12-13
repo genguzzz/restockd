@@ -267,8 +267,8 @@ func TestPlaceOrderSelectsPlanAndChecksOut(t *testing.T) {
 	if got := strings.Join(shop.storeCalls, ","); got != wantStore {
 		t.Fatalf("store calls = %s", got)
 	}
-	// 购物车先清掉残留（打开商店前），选好后改年付、应用优惠码。
-	wantCart := `removeProduct[222],updatePlan[222,"90"],applyCoupon[]`
+	// 选好后改年付、应用优惠码，试下单结束后清空购物车。
+	wantCart := `updatePlan[222,"90"],applyCoupon[],removeProduct[222]`
 	if got := strings.Join(shop.cartCalls, ","); got != wantCart {
 		t.Fatalf("cart calls = %s", got)
 	}

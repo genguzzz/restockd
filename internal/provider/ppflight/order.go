@@ -217,6 +217,9 @@ func (p *Provider) postEntry(ctx context.Context, env provider.Env, csrf, refere
 	if err != nil {
 		return nil, fmt.Errorf("buy entry: %w", err)
 	}
+	if isLoginURL(resp.URL) {
+		return nil, provider.ErrSessionExpired
+	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419:
 		return nil, provider.ErrSessionExpired
@@ -358,7 +361,7 @@ func pickOS(options *goquery.Selection, want string) (string, bool) {
 
 // pickGateway 未指定时用页面默认选中项；可按 ID（1）、驱动名（stripe / digital_asset）或 usdt / crypto 指定。
 func pickGateway(form *goquery.Selection, want string) (string, error) {
-	radios := form.Find(`input[type="radio"][name="payment_gateway_id"]`)
+	radios := form.Find(`input[type="radio"][name="payment_gateway_id"]`).Not("[disabled]")
 	if radios.Length() == 0 {
 		return "", fmt.Errorf("checkout form has no payment gateway")
 	}
@@ -420,9 +423,9 @@ func (p *Provider) promotionQuote(ctx context.Context, env provider.Env, co *che
 	var data promotionQuoteResponse
 	_ = json.Unmarshal(resp.Body, &data)
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419:
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419 || isLoginURL(resp.URL):
 		return provider.ErrSessionExpired
-	case resp.StatusCode == http.StatusUnprocessableEntity:
+	case resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusBadRequest || (resp.StatusCode == http.StatusOK && data.Quote == nil && (data.Message != "" || data.ReasonCode != "")):
 		co.quote.CouponValid = false
 		co.quote.Message = cmp.Or(data.Message, data.ReasonCode, "promotion code rejected")
 		return nil
@@ -449,8 +452,15 @@ func (p *Provider) promotionQuote(ctx context.Context, env provider.Env, co *che
 func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *fetch.Response, quote domain.Quote) (domain.OrderResult, error) {
 	result := domain.OrderResult{Total: quote.Total}
 	switch {
-	case resp.StatusCode == 419:
-		return result, fmt.Errorf("%w: checkout csrf expired (http 419)", provider.ErrSessionExpired)
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419:
+		return result, fmt.Errorf("%w: checkout auth/csrf expired (http %d)", provider.ErrSessionExpired, resp.StatusCode)
+	case resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusUnprocessableEntity:
+		message := cmp.Or(jsonMessage(resp.Body), pageMessage(resp.Body), snippet(resp.Body))
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "sold out") || strings.Contains(lower, "out of stock") || strings.Contains(message, "售罄") {
+			return result, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+		}
+		return result, fmt.Errorf("%w: checkout http %d: %s", provider.ErrOrderRejected, resp.StatusCode, message)
 	case resp.StatusCode >= http.StatusBadRequest:
 		return result, fmt.Errorf("checkout http %d: %s", resp.StatusCode, cmp.Or(jsonMessage(resp.Body), pageMessage(resp.Body), snippet(resp.Body)))
 	case resp.StatusCode < 300 || resp.StatusCode >= 400:
@@ -466,7 +476,7 @@ func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *f
 		return result, fmt.Errorf("%w: bad location %q", errUnrecognizedResult, location)
 	}
 	base, _ := url.Parse(p.baseURL)
-	if parsed.Host != base.Host {
+	if sameHost := strings.EqualFold(strings.TrimPrefix(parsed.Host, "www."), strings.TrimPrefix(base.Host, "www.")); !sameHost {
 		result.PayURL, result.Message = target, "order placed, redirected to external payment page"
 		return result, nil
 	}
@@ -487,9 +497,15 @@ func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *f
 	}
 	if match := invoicePattern.FindStringSubmatch(path); match != nil {
 		result.InvoiceID = match[1]
+		result.PayURL, result.Message = target, "order placed, invoice unpaid"
+		return result, nil
 	}
-	result.PayURL, result.Message = target, "order placed, invoice unpaid"
-	return result, nil
+	lowerPath := strings.ToLower(path)
+	if strings.Contains(lowerPath, "pay") || strings.Contains(lowerPath, "checkout") || strings.Contains(lowerPath, "invoice") || strings.Contains(lowerPath, "order") {
+		result.PayURL, result.Message = target, "order placed, invoice unpaid"
+		return result, nil
+	}
+	return result, fmt.Errorf("%w: checkout redirected to unexpected internal page %s", provider.ErrOrderRejected, path)
 }
 
 func jsonMessage(body []byte) string {

@@ -222,21 +222,26 @@ func (p *Provider) listProducts(ctx context.Context, env provider.Env) ([]rawPro
 // loadCategories 取分类树（id → 分类，含父级），带缓存；失败时沿用旧缓存，再不行返回空表（地区退回从名称推断）。
 func (p *Provider) loadCategories(ctx context.Context, env provider.Env) map[int]rawCategory {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.categories != nil && time.Since(p.catFetched) < categoryTTL {
-		return p.categories
+	cached := p.categories
+	fresh := cached != nil && time.Since(p.catFetched) < categoryTTL
+	p.mu.Unlock()
+	if fresh {
+		return cached
 	}
 	var resp envelope[[]rawCategory]
 	if err := p.get(ctx, env, "/api/v1/categories", &resp); err != nil {
 		env.Logger().Warn("isvoro categories", "err", err)
-		if p.categories != nil {
-			return p.categories
+		if cached != nil {
+			return cached
 		}
 		return map[int]rawCategory{}
 	}
-	p.categories = flattenCategories(resp.Data)
+	next := flattenCategories(resp.Data)
+	p.mu.Lock()
+	p.categories = next
 	p.catFetched = time.Now()
-	return p.categories
+	p.mu.Unlock()
+	return next
 }
 
 func flattenCategories(roots []rawCategory) map[int]rawCategory {

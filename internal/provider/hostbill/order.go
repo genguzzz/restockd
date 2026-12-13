@@ -116,6 +116,10 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{}, err
 	}
 	quote := cartQuote(cart.doc, p.currency, spec.Coupon)
+	if spec.Coupon != "" && !quote.CouponValid {
+		p.clearCart(ctx, env)
+		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s", provider.ErrCouponInvalid, spec.Coupon)
+	}
 	checkout := checkoutForm(cart.doc)
 	gateways := gatewayLabels(checkout)
 	if spec.DryRun {
@@ -123,10 +127,28 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{Total: quote.Total, Message: fmt.Sprintf("dry run: stopped before checkout; %s; gateways: %s", quote.Message, strings.Join(gateways, ", "))}, nil
 	}
 	values := htmlutil.FormValues(checkout)
+	// 只锁单生成未付款账单，不自动勾选余额抵扣项。
+	for key := range values {
+		if lower := strings.ToLower(key); strings.Contains(lower, "credit") || strings.Contains(lower, "balance") {
+			values.Del(key)
+		}
+	}
+	// 必填条款复选框（如有）。
+	checkout.Find(`input[type="checkbox"]`).Each(func(_ int, box *goquery.Selection) {
+		name := box.AttrOr("name", "")
+		if name == "" || values.Get(name) != "" {
+			return
+		}
+		lower := strings.ToLower(name)
+		if _, req := box.Attr("required"); req || strings.Contains(lower, "tos") || strings.Contains(lower, "agree") || strings.Contains(lower, "terms") {
+			values.Set(name, cmp.Or(box.AttrOr("value", ""), "1"))
+		}
+	})
 	if gateway := pickGateway(checkout, spec.Gateway); gateway != "" {
 		values.Set("gateway", gateway)
 	} else if spec.Gateway != "" {
-		env.Logger().Warn("hostbill: gateway not offered, keeping default", "want", spec.Gateway, "offered", gateways)
+		p.clearCart(ctx, env)
+		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: gateway %q not offered (offered %s)", provider.ErrOrderRejected, spec.Gateway, strings.Join(gateways, ", "))
 	}
 	values.Set("submit", "Checkout")
 	if values.Get("security_token") == "" {
@@ -136,8 +158,12 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if err != nil {
 		return domain.OrderResult{}, fmt.Errorf("checkout: %w", err)
 	}
-	if checkoutForm(result.doc) != nil {
-		message := cmp.Or(strings.Join(pageErrors(result.resp.Body), "; "), "still on the cart page")
+	if findLoginForm(result.doc) != nil || strings.Contains(strings.ToLower(result.url()), "cmd=login") || strings.Contains(strings.ToLower(result.url()), "/login") {
+		return domain.OrderResult{}, provider.ErrSessionExpired
+	}
+	errs := pageErrors(result.resp.Body)
+	if checkoutForm(result.doc) != nil || len(errs) > 0 {
+		message := cmp.Or(strings.Join(errs, "; "), "still on the cart page")
 		if outOfStockMessage.MatchString(message) {
 			return domain.OrderResult{}, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
 		}
@@ -152,6 +178,10 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	if m := orderTextPattern.FindStringSubmatch(text); m != nil {
 		out.OrderID = m[1]
+	}
+	lowerURL := strings.ToLower(result.url())
+	if out.InvoiceID == "" && out.OrderID == "" && !strings.Contains(lowerURL, "invoice") && !strings.Contains(lowerURL, "complete") && !strings.Contains(lowerURL, "pay") && !strings.Contains(lowerURL, "thank") {
+		return domain.OrderResult{}, fmt.Errorf("%w: checkout did not confirm order (landed on %s, title %q)", provider.ErrOrderRejected, result.url(), htmlutil.Title(result.resp.Body))
 	}
 	out.Message = "order placed: " + cmp.Or(htmlutil.Title(result.resp.Body), result.url())
 	return out, nil
@@ -298,13 +328,14 @@ func configValues(form *goquery.Selection, spec domain.OrderSpec) (url.Values, [
 	return values, notes
 }
 
-// matchOption 下拉框里文本包含 want（忽略大小写）或值等于 want 的选项。
+// matchOption 下拉框里按 OS/文本/值匹配选项。
 func matchOption(sel *goquery.Selection, want string) string {
-	want = strings.ToLower(strings.TrimSpace(want))
+	want = strings.TrimSpace(want)
 	picked := ""
 	sel.Find("option").EachWithBreak(func(_ int, option *goquery.Selection) bool {
 		value := option.AttrOr("value", "")
-		if strings.EqualFold(value, want) || strings.Contains(strings.ToLower(htmlutil.CleanText(option.Text())), want) {
+		text := htmlutil.CleanText(option.Text())
+		if strings.EqualFold(value, want) || htmlutil.MatchOS(text, want) || strings.Contains(strings.ToLower(text), strings.ToLower(want)) {
 			picked = value
 			return false
 		}
@@ -402,9 +433,9 @@ func pickGateway(form *goquery.Selection, want string) string {
 }
 
 var (
-	subtotalPattern = regexp.MustCompile(`(?i)subtotal:?\s*([^\d\s-]*\s*[\d,]+\.\d{2}(?:\s*[A-Z]{3})?)`)
-	discountPattern = regexp.MustCompile(`(?i)(?:discount|promotion|coupon)[^$\d]*?(-?\s*[^\d\s-]?\s*[\d,]+\.\d{2})`)
-	totalPattern    = regexp.MustCompile(`(?i)total due today:?\s*([^\d\s-]*\s*[\d,]+\.\d{2}(?:\s*[A-Z]{3})?)`)
+	subtotalPattern = regexp.MustCompile(`(?i)subtotal:?\s*([^\d\s-]*\s*[\d,]+(?:\.\d{2})?(?:\s*[A-Z]{3})?)`)
+	discountPattern = regexp.MustCompile(`(?i)(?:discount|promotion|coupon)[^$€£¥-]*?(-\s*[^\d\s-]*\s*[\d,]+(?:\.\d{2})?|[$€£¥]\s*[\d,]+(?:\.\d{2})?)`)
+	totalPattern    = regexp.MustCompile(`(?i)total due today:?\s*([^\d\s-]*\s*[\d,]+(?:\.\d{2})?(?:\s*[A-Z]{3})?)`)
 )
 
 // cartQuote 读订单汇总页的小计 / 折扣 / 今日应付（今日应付拆成「$」「18.00」两个 span，清洗空白后再匹配）。

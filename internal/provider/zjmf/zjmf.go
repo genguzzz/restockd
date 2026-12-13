@@ -162,6 +162,9 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 			}
 			add(page.products(ref.gid))
 		}
+		if len(products) == 0 {
+			return domain.Catalog{}, fmt.Errorf("zjmf: no products found across %d configured groups", len(p.gids))
+		}
 		return domain.Catalog{Products: products}, nil
 	}
 
@@ -203,8 +206,8 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 			add(current.products(region.gid))
 		}
 	}
-	if len(products) == 0 && len(visited) == 0 {
-		return domain.Catalog{}, fmt.Errorf("zjmf: no product groups discovered at %s/cart", p.baseURL)
+	if len(products) == 0 {
+		return domain.Catalog{}, fmt.Errorf("zjmf: no products discovered at %s/cart (%d groups visited)", p.baseURL, len(visited))
 	}
 	return domain.Catalog{Products: products}, nil
 }
@@ -405,7 +408,13 @@ func (page *cartPage) products(gid string) []domain.Product {
 			prod.Specs.Location = regionName
 		}
 		if seen[prod.ID] {
-			return
+			// 同组不同中文套餐共享相同 ASCII 片段时附加名称哈希避免碰撞丢商品。
+			h := fnv.New32a()
+			h.Write([]byte(name))
+			prod.ID = fmt.Sprintf("%s-%08x", prod.ID, h.Sum32())
+			if seen[prod.ID] {
+				return
+			}
 		}
 		seen[prod.ID] = true
 		if href := buyLink(card); href != "" {
@@ -444,21 +453,28 @@ func buyLink(card *goquery.Selection) string {
 	return href
 }
 
-// parseStock 库存徽标：danger / 售罄 为无货；有数字时作为剩余数量；有可点击的购买按钮视为有货。
+// parseStock 库存徽标：优先专用库存选择器，danger / 售罄 或按钮禁用 为无货；有数字时作为剩余数量；有可点击购买按钮视为有货。
 func parseStock(card *goquery.Selection) domain.Stock {
-	badge := card.Find(".yy-cart-stock, .stock, .product-stock, .badge").First()
+	badge := card.Find(".yy-cart-stock, .stock, .product-stock").First()
+	if badge.Length() == 0 {
+		badge = card.Find(".badge").FilterFunction(func(_ int, s *goquery.Selection) bool {
+			t := strings.ToLower(htmlutil.CleanText(s.Text()))
+			return soldOutPattern.MatchString(t) || strings.Contains(t, "库存") || strings.Contains(t, "stock") || strings.Contains(t, "剩余") || strings.Contains(t, "available")
+		}).First()
+	}
 	text := htmlutil.CleanText(badge.Text())
 	buy := card.Find(".yy-cart-buy, .btn").Last()
 	_, buyDisabled := buy.Attr("disabled")
 	buyDisabled = buyDisabled || buy.HasClass("yy-cart-buy-disabled") || buy.HasClass("disabled")
+	buyText := strings.ToLower(htmlutil.CleanText(buy.Text()))
 	soldOut := badge.HasClass("yy-cart-stock-danger") || soldOutPattern.MatchString(strings.ToLower(text)) ||
-		(badge.Length() == 0 && buy.Length() > 0 && buyDisabled && soldOutPattern.MatchString(strings.ToLower(htmlutil.CleanText(buy.Text()))))
+		(buy.Length() > 0 && buyDisabled && (badge.Length() == 0 || soldOutPattern.MatchString(buyText)))
 	if soldOut {
 		zero := 0
-		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: text}
+		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: cmp.Or(text, htmlutil.CleanText(buy.Text()))}
 	}
 	stock := domain.Stock{Status: domain.StockUnknown, Reason: text}
-	if text != "" || (buy.Length() > 0 && !buyDisabled) {
+	if !buyDisabled && (text != "" || buy.Length() > 0) {
 		stock.Status = domain.StockIn
 	}
 	if m := qtyPattern.FindStringSubmatch(text); m != nil {

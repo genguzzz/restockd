@@ -101,6 +101,10 @@ func (f *fakeYunyoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch query.Get("statuscart") {
 		case "":
+			if f.items <= 0 {
+				_, _ = io.WriteString(w, `<html><title>购物车</title><body>购物车为空</body></html>`)
+				return
+			}
 			body := string(readFixture(f.t, "yunyoo-viewcart.html"))
 			if f.items > 1 {
 				body = strings.Replace(body, `<input type="hidden" name="i" value="0">`, `<input type="hidden" name="i" value="0"><input type="hidden" name="i" value="1">`, 1)
@@ -171,8 +175,8 @@ func TestPlaceOrderAddsToCartAndChecksOut(t *testing.T) {
 	if result.Total != (domain.Money{Cents: 1599, Currency: "CNY"}) || !strings.Contains(result.Message, "gateway=StripeAlipay") {
 		t.Fatalf("dry run = %+v", result)
 	}
-	if strings.Join(f.removed, ",") != "0" {
-		t.Fatalf("removed = %v", f.removed)
+	if strings.Join(f.removed, ",") != "0,0" || f.items != 0 {
+		t.Fatalf("removed = %v items = %d", f.removed, f.items)
 	}
 	// Debian 12 为默认系统；表单默认值、主机名与 CSRF token 原样带上。
 	if f.added.Get("configoption[4566]") != "16580" || f.added.Get("billingcycle") != "monthly" || f.added.Get("host") != "web1" ||

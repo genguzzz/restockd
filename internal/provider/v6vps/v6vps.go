@@ -167,6 +167,10 @@ func stock(card *goquery.Selection) domain.Stock {
 		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: cmp.Or(pillText, "sold_out")}
 	case qtyPattern.MatchString(pillText):
 		qty, _ := strconv.Atoi(qtyPattern.FindStringSubmatch(pillText)[1])
+		if qty <= 0 {
+			zero := 0
+			return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: cmp.Or(pillText, "sold_out")}
+		}
 		return domain.Stock{Status: domain.StockIn, Qty: &qty, Reason: pillText}
 	case strings.Contains(buy.AttrOr("href", ""), "/order/"):
 		return domain.Stock{Status: domain.StockIn, Reason: pillText}

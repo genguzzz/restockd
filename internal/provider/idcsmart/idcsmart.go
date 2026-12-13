@@ -207,15 +207,24 @@ type productDetail struct {
 // Catalog 实现 provider.Provider。
 func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
 	currency := p.ensureCurrency(ctx, env)
-	var listResp struct {
-		List []rawProduct `json:"list"`
-	}
-	if err := p.call(ctx, env, http.MethodGet, "/console/v1/product?page=1&limit=100", nil, &listResp, false); err != nil {
-		return domain.Catalog{}, fmt.Errorf("catalog: %w", err)
+	var allRaw []rawProduct
+	for page := 1; page <= 20; page++ {
+		var listResp struct {
+			List  []rawProduct `json:"list"`
+			Count int          `json:"count"`
+		}
+		path := fmt.Sprintf("/console/v1/product?page=%d&limit=100", page)
+		if err := p.call(ctx, env, http.MethodGet, path, nil, &listResp, false); err != nil {
+			return domain.Catalog{}, fmt.Errorf("catalog: %w", err)
+		}
+		allRaw = append(allRaw, listResp.List...)
+		if len(listResp.List) < 100 || (listResp.Count > 0 && len(allRaw) >= listResp.Count) {
+			break
+		}
 	}
 	var out domain.Catalog
 	out.Gateways = p.ensureGateways(ctx, env)
-	for _, raw := range listResp.List {
+	for _, raw := range allRaw {
 		if raw.Module != "mf_cloud" {
 			continue
 		}
@@ -266,6 +275,9 @@ func (p *Provider) fetchStock(ctx context.Context, env provider.Env, pid int) (d
 	}
 	if err := p.call(ctx, env, http.MethodGet, fmt.Sprintf("/console/v1/product/%d/stock", pid), nil, &resp, false); err != nil {
 		return domain.Stock{}, err
+	}
+	if resp.Product.ID == 0 {
+		return domain.Stock{}, fmt.Errorf("idcsmart: product %d stock response missing product", pid)
 	}
 	return makeStock(resp.Product.StockControl, resp.Product.Qty), nil
 }
@@ -365,13 +377,17 @@ func (p *Provider) baseProduct(raw rawProduct, detail *productDetail, stock doma
 func (p *Provider) loadDetail(ctx context.Context, env provider.Env, pid int, listPromos []rawEventPromotion) (*productDetail, error) {
 	p.mu.Lock()
 	cached := p.detailCache[pid]
-	p.mu.Unlock()
 	if cached != nil && time.Since(cached.fetchedAt) < metaCacheTTL {
 		if len(listPromos) > 0 {
-			cached.promotions = listPromos
+			copied := *cached
+			copied.promotions = append([]rawEventPromotion(nil), listPromos...)
+			p.detailCache[pid] = &copied
+			cached = &copied
 		}
+		p.mu.Unlock()
 		return cached, nil
 	}
+	p.mu.Unlock()
 	var orderPage struct {
 		DataCenter []struct {
 			City []struct {
@@ -464,13 +480,12 @@ func (p *Provider) ensureCurrency(ctx context.Context, env provider.Env) string 
 	}
 	if err := p.call(ctx, env, http.MethodGet, "/console/v1/common", nil, &common, false); err == nil && common.CurrencyCode != "" {
 		cur = strings.ToUpper(strings.TrimSpace(common.CurrencyCode))
-	} else {
-		cur = p.currency
+		p.mu.Lock()
+		p.siteCurrency = cur
+		p.mu.Unlock()
+		return cur
 	}
-	p.mu.Lock()
-	p.siteCurrency = cur
-	p.mu.Unlock()
-	return cur
+	return p.currency
 }
 
 func (p *Provider) ensureGateways(ctx context.Context, env provider.Env) []string {
@@ -529,7 +544,7 @@ func (p *Provider) call(ctx context.Context, env provider.Env, method, path stri
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized && path != "/console/v1/login" {
+	if withAuth && resp.StatusCode == http.StatusUnauthorized && path != "/console/v1/login" {
 		return provider.ErrSessionExpired
 	}
 	var envResp apiEnvelope
@@ -546,7 +561,7 @@ func (p *Provider) call(ctx context.Context, env provider.Env, method, path stri
 		}
 		return json.Unmarshal(resp.Body, out)
 	}
-	if (envResp.Status == 401 || envResp.Status == 405) && path != "/console/v1/login" {
+	if withAuth && (envResp.Status == 401 || envResp.Status == 405) && path != "/console/v1/login" {
 		return provider.ErrSessionExpired
 	}
 	if resp.StatusCode >= http.StatusBadRequest || envResp.Status != 200 {

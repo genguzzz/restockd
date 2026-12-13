@@ -253,7 +253,7 @@ func TestPlaceOrder(t *testing.T) {
 		t.Fatalf("usage-billed product should be rejected: %v", err)
 	}
 	site.limit = 1
-	if _, err := p.PlaceOrder(ctx, env, domain.OrderSpec{ProductID: "83-14", DryRun: true}); !errors.Is(err, provider.ErrAccountAction) {
-		t.Fatalf("per-client limit should need account action: %v", err)
+	if _, err := p.PlaceOrder(ctx, env, domain.OrderSpec{ProductID: "83-14", DryRun: true}); !errors.Is(err, provider.ErrOrderRejected) || errors.Is(err, provider.ErrAccountAction) {
+		t.Fatalf("per-client limit should reject order without global account lockout: %v", err)
 	}
 }

@@ -34,18 +34,23 @@ type livewirePage struct {
 }
 
 var (
-	livewireURIPattern  = regexp.MustCompile(`"uri"\s*:\s*"([^"]+)"`)
-	livewireCSRFPattern = regexp.MustCompile(`"csrf"\s*:\s*"([^"]+)"`)
+	livewireConfigPattern = regexp.MustCompile(`livewireScriptConfig\s*=\s*(\{[^;]*\})`)
+	livewireURIPattern    = regexp.MustCompile(`"uri"\s*:\s*"([^"]+)"`)
+	livewireCSRFPattern   = regexp.MustCompile(`"csrf"\s*:\s*"([^"]+)"`)
 )
 
 func (p *Provider) livewirePageOf(env provider.Env, doc *goquery.Document, body []byte, pageURL string) livewirePage {
 	page := livewirePage{env: env, referer: pageURL, origin: p.baseURL}
 	// window.livewireScriptConfig = {"csrf":"…","uri":"https:\/\/host\/paymenter\/update",…}
-	if m := livewireURIPattern.FindSubmatch(body); m != nil {
+	scope := body
+	if m := livewireConfigPattern.FindSubmatch(body); m != nil {
+		scope = m[1]
+	}
+	if m := livewireURIPattern.FindSubmatch(scope); m != nil {
 		page.endpoint = strings.ReplaceAll(string(m[1]), `\/`, "/")
 	}
 	page.endpoint = htmlutil.Resolve(p.baseURL+"/", cmp.Or(page.endpoint, "/livewire/update"))
-	if m := livewireCSRFPattern.FindSubmatch(body); m != nil {
+	if m := livewireCSRFPattern.FindSubmatch(scope); m != nil {
 		page.csrf = string(m[1])
 	}
 	page.csrf = cmp.Or(page.csrf, doc.Find(`meta[name="csrf-token"]`).AttrOr("content", ""))
@@ -94,7 +99,7 @@ func (r *livewireResult) errorText() string {
 		parts = append(parts, field+": "+strings.Join(messages, " "))
 	}
 	for _, n := range r.notices {
-		if n.Type == "error" || n.Type == "danger" {
+		if n.Type == "error" || n.Type == "danger" || n.Type == "warning" {
 			parts = append(parts, n.Message)
 		}
 	}

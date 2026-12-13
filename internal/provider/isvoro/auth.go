@@ -76,6 +76,13 @@ func (p *Provider) callOnce(ctx context.Context, env provider.Env, method, path 
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		var payload struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(resp.Body, &payload)
+		return fmt.Errorf("%w: %s", provider.ErrSessionExpired, cmp.Or(payload.Message, "unauthorized"))
+	}
 	var payload struct {
 		Code    *int            `json:"code"`
 		Message string          `json:"message"`
@@ -86,9 +93,6 @@ func (p *Provider) callOnce(ctx context.Context, env provider.Env, method, path 
 			return &apiError{status: resp.StatusCode, message: strings.TrimSpace(string(resp.Body[:min(len(resp.Body), 200)]))}
 		}
 		return fmt.Errorf("decode %s: %w", path, err)
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("%w: %s", provider.ErrSessionExpired, cmp.Or(payload.Message, "unauthorized"))
 	}
 	if resp.StatusCode >= http.StatusBadRequest || (payload.Code != nil && *payload.Code != 0) {
 		return &apiError{status: resp.StatusCode, message: cmp.Or(payload.Message, http.StatusText(resp.StatusCode))}
@@ -186,6 +190,7 @@ func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider
 	if user.ID == 0 && user.Email == "" {
 		return provider.SessionInfo{}, provider.ErrSessionExpired
 	}
+	p.syncRefresh(env.Session)
 	return provider.SessionInfo{Identity: cmp.Or(user.Email, fmt.Sprintf("ID:%d", user.ID))}, nil
 }
 
@@ -219,10 +224,10 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	}
 	if err := p.callOnce(ctx, env, http.MethodPost, "/auth/login", body, &resp); err != nil {
 		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.status >= 400 && apiErr.status < 500 && apiErr.status != http.StatusTooManyRequests && !captchaMessage.MatchString(apiErr.message) {
+		if errors.As(err, &apiErr) && !captchaMessage.MatchString(apiErr.message) && isCredentialFailure(apiErr) {
 			return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
 		}
-		if errors.Is(err, provider.ErrSessionExpired) {
+		if errors.Is(err, provider.ErrSessionExpired) && !captchaMessage.MatchString(err.Error()) {
 			return provider.SessionInfo{}, fmt.Errorf("%w: %v", provider.ErrLoginFailed, err)
 		}
 		return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
@@ -238,6 +243,17 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		return provider.SessionInfo{Identity: resp.User.Email}, nil
 	}
 	return p.CheckSession(ctx, env)
+}
+
+func isCredentialFailure(apiErr *apiError) bool {
+	if apiErr.status == http.StatusTooManyRequests || apiErr.status == http.StatusForbidden || apiErr.status == http.StatusRequestTimeout || apiErr.status >= http.StatusInternalServerError {
+		return false
+	}
+	lower := strings.ToLower(apiErr.message)
+	if strings.Contains(lower, "<!doctype") || strings.Contains(lower, "<html") || strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "csrf") {
+		return false
+	}
+	return (apiErr.status >= 400 && apiErr.status < 500) || (apiErr.status == http.StatusOK && apiErr.message != "")
 }
 
 func captchaKind(name string) (solver.Kind, bool) {

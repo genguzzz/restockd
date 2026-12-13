@@ -206,12 +206,26 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	}
 	message := cmp.Or(strings.Join(pageErrors(submitted.resp.Body), "; "), "still on login page")
 	if captchaErrorPattern.MatchString(message) {
-		return provider.SessionInfo{}, &captchaRejection{solvedBy: solvedBy, message: message}
+		// 首次未显示验证码但提交后要求验证码，也允许带验证码重试。
+		return provider.SessionInfo{}, &captchaRejection{solvedBy: cmp.Or(solvedBy, "auto"), message: message}
 	}
 	if findLoginForm(submitted.doc) != nil {
+		if transientLoginError(message) {
+			return provider.SessionInfo{}, fmt.Errorf("hostbill login temporary error: %s", message)
+		}
 		return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}
-	return provider.SessionInfo{}, fmt.Errorf("%w: login form accepted but session not active (landed on %s, title %q)", provider.ErrLoginFailed, submitted.url(), htmlutil.Title(submitted.resp.Body))
+	return provider.SessionInfo{}, fmt.Errorf("hostbill: login form accepted but session not active (landed on %s, title %q)", submitted.url(), htmlutil.Title(submitted.resp.Body))
+}
+
+func transientLoginError(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, kw := range []string{"too many", "rate limit", "try again later", "token", "csrf", "temporarily", "timeout", "expired"} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 // findLoginForm 带一个密码框与 username 输入框的表单（主区与侧栏各有一个，取第一个）。

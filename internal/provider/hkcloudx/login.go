@@ -28,8 +28,12 @@ var (
 func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
 	loginURL := p.baseURL + "/login"
 	// 先打开登录页，和浏览器一样带着站点 Cookie 提交。
-	if _, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: loginURL}); err != nil {
+	getResp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: loginURL})
+	if err != nil {
 		return provider.SessionInfo{}, fmt.Errorf("login page: %w", err)
+	}
+	if !isLoginURL(getResp.URL) && getResp.StatusCode == http.StatusOK {
+		return p.CheckSession(ctx, env)
 	}
 	form := url.Values{"email": {creds.Username}, "password": {creds.Password}}
 	header := http.Header{"Origin": {p.baseURL}, "Referer": {loginURL}}
@@ -43,16 +47,23 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	return p.CheckSession(ctx, env)
 }
 
-// loginError 还停在登录页（或报错页）即失败：有明确提示的按账号密码错误处理。
+// loginError 还停在登录页（或报错页）即失败：有明确提示且非限流/来源校验失败的按账号密码错误处理。
 func loginError(resp *fetch.Response) error {
 	if !isLoginURL(resp.URL) && resp.StatusCode < http.StatusBadRequest {
 		return nil
+	}
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden {
+		return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
 	}
 	doc, err := htmlutil.Parse(resp.Body)
 	if err != nil {
 		return fmt.Errorf("login http %d", resp.StatusCode)
 	}
 	if message := errorText(doc); message != "" {
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "频繁") || strings.Contains(lower, "来源") || strings.Contains(lower, "csrf") {
+			return fmt.Errorf("login transient error: %s", message)
+		}
 		return fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
 	}
 	return fmt.Errorf("login http %d: %s", resp.StatusCode, htmlutil.Title(resp.Body))

@@ -16,7 +16,10 @@ import (
 	"github.com/genguzzz/restockd/internal/provider"
 )
 
-var outOfStockPattern = regexp.MustCompile(`(?i)库存不足|庫存不足|已售罄|售罄|无货|無貨|已售完|out of stock|sold out|insufficient stock`)
+var (
+	outOfStockPattern = regexp.MustCompile(`(?i)库存不足|庫存不足|已售罄|售罄|无货|無貨|已售完|out of stock|sold out|insufficient stock`)
+	couponErrPattern  = regexp.MustCompile(`(?i)优惠码|優惠碼|promo\s*code|coupon`)
+)
 
 type orderSelection struct {
 	pid         int
@@ -68,9 +71,12 @@ func (p *Provider) prepareSelection(ctx context.Context, env provider.Env, spec 
 		}
 		pickedDur = &durs[0]
 	}
-	pickedImg := pickImage(detail.images, spec.OS)
+	pickedImg, err := pickImage(detail.images, spec.OS)
+	if err != nil {
+		return orderSelection{}, err
+	}
 	var promo *rawEventPromotion
-	if spec.Coupon == "" {
+	if strings.TrimSpace(spec.Coupon) == "" {
 		promo = bestPromotion(detail.promotions, mapDurationCycle(pickedDur.Num, pickedDur.Unit), time.Now())
 	}
 	return orderSelection{
@@ -84,27 +90,31 @@ func (p *Provider) prepareSelection(ctx context.Context, env provider.Env, spec 
 	}, nil
 }
 
-func pickImage(images []rawImage, want string) rawImage {
+func pickImage(images []rawImage, want string) (rawImage, error) {
 	if len(images) == 0 {
-		return rawImage{}
+		if strings.TrimSpace(want) != "" {
+			return rawImage{}, fmt.Errorf("%w: os %q requested but product has no images", provider.ErrOrderRejected, want)
+		}
+		return rawImage{}, nil
 	}
 	want = strings.TrimSpace(want)
 	if want != "" {
 		for _, img := range images {
 			if strconv.Itoa(img.ID) == want || strings.EqualFold(img.Name, want) || strings.Contains(strings.ToLower(img.Name), strings.ToLower(want)) {
-				return img
+				return img, nil
 			}
 		}
+		return rawImage{}, fmt.Errorf("%w: os %q not offered", provider.ErrOrderRejected, want)
 	}
 	// 默认优先 Debian，其次 Ubuntu，再回退第一个 Linux 镜像。
 	for _, pref := range []string{"debian", "ubuntu", "rocky", "alma", "centos"} {
 		for _, img := range images {
 			if strings.Contains(strings.ToLower(img.Name), pref) {
-				return img
+				return img, nil
 			}
 		}
 	}
-	return images[0]
+	return images[0], nil
 }
 
 func buildConfigOptions(sel orderSelection, spec domain.OrderSpec) map[string]any {
@@ -176,8 +186,9 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 
 func (p *Provider) quoteSelection(ctx context.Context, env provider.Env, sel orderSelection, spec domain.OrderSpec) (domain.Quote, int64, error) {
 	cfg := buildConfigOptions(sel, spec)
-	if spec.Coupon != "" {
-		cfg["promo_code"] = spec.Coupon
+	coupon := strings.TrimSpace(spec.Coupon)
+	if coupon != "" {
+		cfg["promo_code"] = coupon
 	} else if sel.eventPromo != nil {
 		cfg["event_promotion"] = sel.eventPromo.ID
 	}
@@ -211,11 +222,11 @@ func (p *Provider) quoteSelection(ctx context.Context, env provider.Env, sel ord
 		Subtotal:    subtotal,
 		Discount:    domain.Money{Cents: discountCents, Currency: currency},
 		Total:       total,
-		CouponValid: spec.Coupon == "" || promoDiscount > 0,
+		CouponValid: coupon == "" || promoDiscount > 0,
 	}
 	if sel.eventPromo != nil && eventDiscount > 0 {
 		quote.Message = fmt.Sprintf("event_promotion=%s (-%s)", sel.eventPromo.Name, domain.Money{Cents: eventDiscount, Currency: currency}.String())
-	} else if spec.Coupon != "" && promoDiscount == 0 {
+	} else if coupon != "" && promoDiscount == 0 {
 		quote.Message = "promo code did not apply any discount"
 	}
 	env.Logger().Info("idcsmart quote",
@@ -232,6 +243,9 @@ func (p *Provider) quoteSelection(ctx context.Context, env provider.Env, sel ord
 // PlaceOrder 实现 provider.Orderer：验库存、算价后 POST /console/v1/product/settle 直接锁单。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
 	timings := provider.NewTimings()
+	if sessionJWT(env.Session) == "" {
+		return domain.OrderResult{}, provider.ErrSessionExpired
+	}
 	sel, err := p.prepareSelection(ctx, env, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
@@ -243,12 +257,13 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if !stock.Status.Orderable() {
 		return domain.OrderResult{}, fmt.Errorf("%w: product %d is sold out", provider.ErrOutOfStock, sel.pid)
 	}
+	coupon := strings.TrimSpace(spec.Coupon)
 	quote, promoDiscount, err := p.quoteSelection(ctx, env, sel, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
 	}
-	if spec.Coupon != "" && promoDiscount <= 0 {
-		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
+	if coupon != "" && promoDiscount <= 0 {
+		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, coupon, quote.Message)
 	}
 	if spec.DryRun {
 		return domain.OrderResult{
@@ -260,7 +275,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	body := map[string]any{
 		"product_id":         sel.pid,
 		"config_options":     buildConfigOptions(sel, spec),
-		"customfield":        buildCustomField(sel, spec.Coupon),
+		"customfield":        buildCustomField(sel, coupon),
 		"self_defined_field": map[string]any{},
 		"qty":                sel.qty,
 	}
@@ -304,6 +319,9 @@ func classifyOrderErr(err error) error {
 	if errors.As(err, &apiErr) {
 		if outOfStockPattern.MatchString(apiErr.message) {
 			return fmt.Errorf("%w: %s", provider.ErrOutOfStock, apiErr.message)
+		}
+		if couponErrPattern.MatchString(apiErr.message) {
+			return fmt.Errorf("%w: %s", provider.ErrCouponInvalid, apiErr.message)
 		}
 		if apiErr.httpStatus >= 400 && apiErr.httpStatus < 500 && apiErr.httpStatus != http.StatusTooManyRequests {
 			return fmt.Errorf("%w: %w", provider.ErrOrderRejected, err)

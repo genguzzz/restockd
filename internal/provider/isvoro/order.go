@@ -222,7 +222,8 @@ func (p *Provider) fillCart(ctx context.Context, env provider.Env, plan orderPla
 		var preview rawCart
 		if err := p.call(ctx, env, http.MethodPost, "/cart/coupon", map[string]string{"code": coupon}, &preview); err != nil {
 			var apiErr *apiError
-			if errors.As(err, &apiErr) && apiErr.status >= 400 && apiErr.status < 500 {
+			if errors.As(err, &apiErr) && apiErr.status != http.StatusForbidden && apiErr.status != http.StatusTooManyRequests &&
+				((apiErr.status >= 400 && apiErr.status < 500) || apiErr.status == http.StatusOK) {
 				return cart, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, coupon, apiErr.message)
 			}
 			return rawCart{}, fmt.Errorf("apply coupon: %w", err)
@@ -279,7 +280,7 @@ type rawGateway struct {
 	Enabled   *bool  `json:"enabled"`
 }
 
-// pickGateway 按 ID / 名称 / 扩展名匹配支付方式，未指定时取第一个启用的网关。
+// pickGateway 按 ID / 名称 / 扩展名匹配支付方式，未指定时优先取第一个非余额类的启用网关，避免误扣余额。
 func pickGateway(gateways []rawGateway, want string) (rawGateway, error) {
 	var enabled []rawGateway
 	for _, gateway := range gateways {
@@ -292,6 +293,11 @@ func pickGateway(gateways []rawGateway, want string) (rawGateway, error) {
 	}
 	want = strings.TrimSpace(want)
 	if want == "" {
+		for _, gateway := range enabled {
+			if !isBalanceGateway(gateway) {
+				return gateway, nil
+			}
+		}
 		return enabled[0], nil
 	}
 	for _, gateway := range enabled {
@@ -305,6 +311,11 @@ func pickGateway(gateways []rawGateway, want string) (rawGateway, error) {
 		}
 	}
 	return rawGateway{}, fmt.Errorf("%w: payment gateway %q not offered", provider.ErrOrderRejected, want)
+}
+
+func isBalanceGateway(g rawGateway) bool {
+	s := strings.ToLower(g.Name + " " + g.Extension)
+	return strings.Contains(s, "balance") || strings.Contains(s, "wallet") || strings.Contains(s, "credit") || strings.Contains(s, "余额")
 }
 
 // PlaceOrder 实现 provider.Orderer：备好购物车后 POST /checkout {gateway_id} 生成待付账单；
@@ -326,8 +337,8 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	coupon := strings.TrimSpace(spec.Coupon)
 	cart, err := p.fillCart(ctx, env, plan, coupon)
 	if err != nil {
+		p.clearCart(ctx, env)
 		if errors.Is(err, provider.ErrCouponInvalid) {
-			p.clearCart(ctx, env)
 			return domain.OrderResult{Total: p.cartQuote(cart, "").Total}, err
 		}
 		return domain.OrderResult{}, err
@@ -350,6 +361,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	err = p.call(ctx, env, http.MethodPost, "/checkout", map[string]any{"gateway_id": gateway.ID}, &resp)
 	timings.Lap("checkout")
 	if err != nil {
+		p.clearCart(ctx, env)
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("checkout: %w; %s", classifyOrderErr(err), timings)
 	}
 	invoiceID, orderID := rawID(resp.InvoiceID), rawID(resp.OrderID)

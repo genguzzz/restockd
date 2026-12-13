@@ -205,8 +205,23 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 		if captchaMessage.MatchString(apiErr.message) {
 			return provider.SessionInfo{}, fmt.Errorf("login captcha not accepted: %s", apiErr.message)
 		}
-		return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
+		if isLoginCredentialFailure(apiErr) {
+			return provider.SessionInfo{}, fmt.Errorf("%w: %s", provider.ErrLoginFailed, apiErr.message)
+		}
+		return provider.SessionInfo{}, fmt.Errorf("login: %w", err)
 	}
+}
+
+func isLoginCredentialFailure(apiErr *apiError) bool {
+	if apiErr.httpStatus >= http.StatusInternalServerError || apiErr.httpStatus == http.StatusTooManyRequests || apiErr.httpStatus == http.StatusForbidden {
+		return false
+	}
+	lower := strings.ToLower(apiErr.message)
+	if strings.Contains(lower, "unexpected html:") || strings.Contains(lower, "too many") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "频繁") {
+		return false
+	}
+	return apiErr.apiStatus == 400 || apiErr.apiStatus == 401 || apiErr.apiStatus == 422 ||
+		(apiErr.httpStatus >= 400 && apiErr.httpStatus < 500)
 }
 
 // solveLoginCaptcha 取 /captcha：Turnstile 插件返回 (turnstile token, "@随机串")，图形验证码返回 (captcha token, 识别结果)。

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,9 +52,12 @@ type cartState struct {
 	html     string
 }
 
-// Quote 实现 provider.Orderer：把套餐放进购物车、改周期、应用优惠码后读购物车总价，不结算。
+// Quote 实现 provider.Orderer：把套餐放进购物车、改周期、应用优惠码后读购物车总价，随后清空购物车，不结算。
 func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.Quote, error) {
 	_, quote, err := p.prepareCart(ctx, env, spec)
+	if err == nil {
+		_ = p.clearCart(ctx, env)
+	}
 	return quote, err
 }
 
@@ -66,13 +70,16 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	timings.Lap("cart")
 	if spec.Coupon != "" && !quote.CouponValid {
+		_ = p.clearCart(ctx, env)
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
 	}
 	updates, gateway, err := checkoutUpdates(cart.data, spec.Gateway)
 	if err != nil {
+		_ = p.clearCart(ctx, env)
 		return domain.OrderResult{Total: quote.Total}, err
 	}
 	if spec.DryRun {
+		_ = p.clearCart(ctx, env)
 		message := fmt.Sprintf("dry run: stopped before checkout; cart item %s, cycle %s, gateway=%s (offered %s); %s", cart.itemID, cart.cycle, gateway, strings.Join(gatewayIDs(cart.data), ","), timings)
 		if quote.Message != "" {
 			message += "; " + quote.Message
@@ -92,6 +99,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		"errors", result.errorText(),
 		"total", quote.Total.String(),
 	)
+	if result.redirect != "" && isLoginURL(result.redirect) {
+		return order, provider.ErrSessionExpired
+	}
 	if m := invoicePattern.FindStringSubmatch(result.redirect); m != nil {
 		order.InvoiceID = m[1]
 		order.OrderID = m[1]
@@ -103,6 +113,12 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	message := result.errorText()
 	if result.redirect != "" && message == "" {
+		if u, err := url.Parse(result.redirect); err == nil {
+			path := strings.TrimRight(strings.ToLower(u.Path), "/")
+			if path == "" || path == "/cart" || path == "/account" || strings.HasSuffix(path, "/cart") {
+				return order, fmt.Errorf("%w: checkout redirected back to %s; %s", provider.ErrOrderRejected, result.redirect, timings)
+			}
+		}
 		// 未知去向（如直接跳到服务列表）：订单多半已生成，交给用户在站点确认。
 		order.Message = timings.Append("checkout redirected to " + result.redirect)
 		return order, nil
@@ -165,8 +181,9 @@ func (p *Provider) prepareCart(ctx context.Context, env provider.Env, spec domai
 		}
 	}
 	fillQuote(cart.data, p.currency, &quote)
-	if spec.Coupon != "" && quote.CouponValid && quote.Discount.Cents == 0 {
-		quote.Message = "coupon accepted but no discount shown"
+	if spec.Coupon != "" && quote.CouponValid && quote.Discount.Cents == 0 && (quote.Subtotal.Cents == 0 || quote.Total.Cents >= quote.Subtotal.Cents) {
+		quote.CouponValid = false
+		quote.Message = "coupon accepted but no discount applied"
 	}
 	env.Logger().Info("paymenter cart prepared",
 		"product", spec.ProductID,
@@ -293,10 +310,18 @@ func (p *Provider) selectPlan(ctx context.Context, env provider.Env, spec domain
 	if err != nil {
 		return err
 	}
+	matchedPlan := false
 	for _, prod := range p.parsePlans(doc.Selection, path.category, pageURL, location{}) {
-		if prod.ID == spec.ProductID && prod.Stock.Status == domain.StockOut {
+		if prod.ID != spec.ProductID {
+			continue
+		}
+		matchedPlan = true
+		if prod.Stock.Status == domain.StockOut {
 			return fmt.Errorf("%w: %s: %s", provider.ErrOutOfStock, prod.Name, cmp.Or(prod.Stock.Reason, "sold out"))
 		}
+	}
+	if !matchedPlan {
+		return fmt.Errorf("%w: product %s not found after selecting region %s", provider.ErrOrderRejected, spec.ProductID, path.region)
 	}
 	osName, err := p.selectOS(ctx, lp, result, pid, spec)
 	if err != nil {

@@ -265,6 +265,7 @@ func pickImage(images []rawImage, want string) (rawImage, bool) {
 				return img, true
 			}
 		}
+		return rawImage{}, false
 	}
 	for _, pref := range []string{"debian-12", "debian", "ubuntu"} {
 		for _, img := range images {
@@ -339,27 +340,32 @@ type priceResp struct {
 
 func (p *Provider) price(ctx context.Context, env provider.Env, sel selection, spec domain.OrderSpec) (domain.Quote, priceResp, error) {
 	config := sel.config
-	if spec.Coupon != "" {
-		config["promo_code"] = spec.Coupon
+	coupon := strings.TrimSpace(spec.Coupon)
+	if coupon != "" {
+		config["promo_code"] = coupon
 	}
+	qty := max(spec.Qty, 1)
 	var resp priceResp
-	body := map[string]any{"id": sel.productID, "qty": max(spec.Qty, 1), "config_options": config}
+	body := map[string]any{"id": sel.productID, "qty": qty, "config_options": config}
 	if err := p.call(ctx, env, http.MethodPost, fmt.Sprintf("/product/%d/config_option", sel.productID), body, &resp, sessionJWT(env.Session) != ""); err != nil {
 		return domain.Quote{}, resp, fmt.Errorf("quote: %w", classify(err))
 	}
 	subtotal, _ := rawMoney(resp.Price)
 	total, ok := rawMoney(resp.PriceTotal)
 	if !ok {
-		total = subtotal
+		total = domain.Money{Cents: subtotal.Cents * int64(qty), Currency: currency}
+	}
+	if qty > 1 && total.Cents > subtotal.Cents {
+		subtotal.Cents *= int64(qty)
 	}
 	promo, _ := rawMoney(resp.PromoDiscount)
 	quote := domain.Quote{
 		Subtotal:    subtotal,
 		Total:       total,
 		Discount:    domain.Money{Cents: max(subtotal.Cents-total.Cents, 0), Currency: currency},
-		CouponValid: spec.Coupon == "" || promo.Cents > 0,
+		CouponValid: coupon == "" || promo.Cents > 0,
 	}
-	if spec.Coupon != "" && promo.Cents <= 0 {
+	if coupon != "" && promo.Cents <= 0 {
 		quote.Message = "promo code did not apply any discount"
 	}
 	return quote, resp, nil
@@ -391,8 +397,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{}, err
 	}
 	timings.Lap("quote")
-	if spec.Coupon != "" && !quote.CouponValid {
-		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, spec.Coupon, quote.Message)
+	coupon := strings.TrimSpace(spec.Coupon)
+	if coupon != "" && !quote.CouponValid {
+		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: %s: %s", provider.ErrCouponInvalid, coupon, quote.Message)
 	}
 	summary := fmt.Sprintf("product=%d line=%s cpu=%v mem=%v duration=%s image=%s", sel.productID, sel.line, sel.config["cpu"], sel.config["memory"], cmp.Or(sel.duration.Name, priced.BillingCycle), sel.image)
 	if spec.DryRun {
@@ -405,7 +412,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		"customfield": map[string]any{
 			"billing_cycle_time": priced.Duration,
 			"event_promotion":    "",
-			"promo_code":         spec.Coupon,
+			"promo_code":         coupon,
 			"scene":              "new",
 		},
 	}
@@ -435,7 +442,10 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}, nil
 }
 
-var outOfStockPattern = regexp.MustCompile(`(?i)库存不足|庫存不足|已售罄|售罄|无货|已售完|out of stock|sold out|insufficient stock`)
+var (
+	outOfStockPattern = regexp.MustCompile(`(?i)库存不足|庫存不足|已售罄|售罄|无货|已售完|out of stock|sold out|insufficient stock`)
+	couponErrPattern  = regexp.MustCompile(`(?i)优惠码|優惠碼|promo\s*code|coupon`)
+)
 
 func classify(err error) error {
 	var apiErr *apiError
@@ -445,6 +455,8 @@ func classify(err error) error {
 	switch {
 	case outOfStockPattern.MatchString(apiErr.message):
 		return fmt.Errorf("%w: %w", provider.ErrOutOfStock, err)
+	case couponErrPattern.MatchString(apiErr.message):
+		return fmt.Errorf("%w: %w", provider.ErrCouponInvalid, err)
 	case apiErr.httpStatus >= http.StatusInternalServerError || apiErr.httpStatus == http.StatusTooManyRequests:
 		return err
 	case apiErr.httpStatus >= http.StatusBadRequest, apiErr.apiStatus == 400, apiErr.apiStatus == 403, apiErr.apiStatus == 422:

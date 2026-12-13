@@ -31,7 +31,7 @@ var (
 
 	pidPattern       = regexp.MustCompile(`/order/(\d+)`)
 	invoiceIDPattern = regexp.MustCompile(`/invoices?/([A-Za-z0-9_-]+)`)
-	outOfStockText   = regexp.MustCompile(`库存不足|已售罄|售罄|缺货|无货|out of stock|sold out`)
+	outOfStockText   = regexp.MustCompile(`(?i)库存不足|已售罄|售罄|缺货|无货|out of stock|sold out`)
 	labelJunk        = regexp.MustCompile(`[^A-Za-z0-9.-]+`)
 )
 
@@ -249,11 +249,14 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 	if err != nil {
 		return domain.Quote{}, err
 	}
-	return quoteFor(price, 1, spec.Coupon), nil
+	return quoteFor(price, max(spec.Qty, 1), strings.TrimSpace(spec.Coupon)), nil
 }
 
 // PlaceOrder 实现 provider.Orderer：每台单独提交一次（下单页一次只开一台）；dry_run 填好表单后停在提交前。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	if coupon := strings.TrimSpace(spec.Coupon); coupon != "" {
+		return domain.OrderResult{}, fmt.Errorf("%w: %s: site does not support promo codes", provider.ErrCouponInvalid, coupon)
+	}
 	form, err := p.loadOrderForm(ctx, env, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
@@ -307,6 +310,12 @@ func (p *Provider) submit(ctx context.Context, env provider.Env, form *orderForm
 }
 
 func parseSubmitResult(resp *fetch.Response) (domain.OrderResult, error) {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return domain.OrderResult{}, provider.ErrSessionExpired
+	}
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
+		return domain.OrderResult{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
+	}
 	doc, err := htmlutil.Parse(resp.Body)
 	if err != nil {
 		return domain.OrderResult{}, err
@@ -331,9 +340,10 @@ func parseSubmitResult(resp *fetch.Response) (domain.OrderResult, error) {
 		out.PayURL = htmlutil.Resolve(resp.URL, href)
 		if match := invoiceIDPattern.FindStringSubmatch(href); match != nil {
 			out.InvoiceID = match[1]
+			return out, nil
 		}
 	}
-	return out, nil
+	return domain.OrderResult{}, fmt.Errorf("%w: unexpected submit page %s (no invoice reference)", provider.ErrOrderRejected, resp.URL)
 }
 
 // errorText 页面上的错误提示（忽略顶部常驻公告 .notice）。

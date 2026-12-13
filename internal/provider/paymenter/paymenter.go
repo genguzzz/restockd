@@ -479,26 +479,32 @@ func sizeMB(value string) int {
 	return int(n)
 }
 
-// parsePlanStock 套餐状态徽标（Available / Low stock / Sold out）。
+// parsePlanStock 套餐状态徽标（Available / Low stock / Sold out）；先查售罄再查有货，避免特征标签（如 IPv6 Available）误判。
 func parsePlanStock(card *goquery.Selection, regionSoldOut bool) domain.Stock {
-	var status string
-	card.Find("span").EachWithBreak(func(_ int, span *goquery.Selection) bool {
+	var soldText, inText string
+	card.Find("span").Each(func(_ int, span *goquery.Selection) {
 		text := htmlutil.CleanText(span.Text())
-		if text != "" && len(text) < 40 && (soldOutPattern.MatchString(text) || inStockPattern.MatchString(text)) {
-			status = text
-			return false
+		if text == "" || len(text) >= 40 {
+			return
 		}
-		return true
+		if soldText == "" && soldOutPattern.MatchString(text) {
+			soldText = text
+		} else if inText == "" && inStockPattern.MatchString(text) {
+			inText = text
+		}
 	})
 	switch {
-	case soldOutPattern.MatchString(status):
+	case soldText != "":
 		zero := 0
-		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: status}
-	case inStockPattern.MatchString(status):
-		stock := domain.Stock{Status: domain.StockIn, Reason: status}
-		if m := qtyPattern.FindStringSubmatch(status); m != nil {
+		return domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: soldText}
+	case inText != "":
+		stock := domain.Stock{Status: domain.StockIn, Reason: inText}
+		if m := qtyPattern.FindStringSubmatch(inText); m != nil {
 			if qty, err := strconv.Atoi(m[1]); err == nil {
 				stock.Qty = &qty
+				if qty == 0 {
+					stock.Status = domain.StockOut
+				}
 			}
 		}
 		return stock
@@ -561,6 +567,9 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 		} else if m := qtyPattern.FindStringSubmatch(text); m != nil {
 			if qty, err := strconv.Atoi(m[1]); err == nil {
 				prod.Stock.Qty = &qty
+				if qty == 0 {
+					prod.Stock.Status = domain.StockOut
+				}
 			}
 		}
 		if priceText := moneyPattern.FindString(text); priceText != "" {

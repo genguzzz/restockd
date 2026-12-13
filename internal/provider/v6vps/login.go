@@ -65,10 +65,13 @@ func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Cre
 	return parseHome(resp.Body)
 }
 
-// captchaFailure 人机验证没过不是账号问题，不能按密码错误处理（否则引擎会停用自动登录）。
-var captchaFailure = []string{"人机验证", "captcha", "verification", "turnstile"}
+// transientLoginFailure 验证码、CSRF 或限流不是账号密码问题，不能触发 ErrLoginFailed（否则引擎会停用自动登录）。
+var transientLoginFailure = []string{"人机验证", "captcha", "verification", "turnstile", "csrf", "token", "too many", "rate limit", "频繁", "稍后"}
 
 func loginError(resp *fetch.Response) error {
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden {
+		return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
+	}
 	doc, err := htmlutil.Parse(resp.Body)
 	if err != nil {
 		return fmt.Errorf("login http %d", resp.StatusCode)
@@ -78,9 +81,9 @@ func loginError(resp *fetch.Response) error {
 		return fmt.Errorf("login http %d: still on login page", resp.StatusCode)
 	}
 	lower := strings.ToLower(message)
-	for _, word := range captchaFailure {
+	for _, word := range transientLoginFailure {
 		if strings.Contains(lower, word) {
-			return fmt.Errorf("login captcha rejected: %s", message)
+			return fmt.Errorf("login transient error: %s", message)
 		}
 	}
 	return fmt.Errorf("%w: %s", provider.ErrLoginFailed, message)
