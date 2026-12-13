@@ -308,7 +308,7 @@ func TestPlaceOrderLandsOnStepFive(t *testing.T) {
 	portal.mu.Lock()
 	portal.invoices, portal.serveNoInvoice = []int{29104}, true
 	portal.mu.Unlock()
-	if _, err := orderer.PlaceOrder(context.Background(), env, spec); !errors.Is(err, provider.ErrOrderRejected) {
+	if _, err := orderer.PlaceOrder(context.Background(), env, spec); !errors.Is(err, provider.ErrOutOfStock) {
 		t.Fatalf("step 5 without a new invoice must fail, got %v", err)
 	}
 }

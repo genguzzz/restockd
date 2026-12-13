@@ -188,7 +188,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		previous := <-before
 		latest := p.latestInvoice(ctx, env)
 		if latest <= previous {
-			return domain.OrderResult{}, fmt.Errorf("%w: checkout reached cart step 5 but no new invoice appeared (latest #%d); probably out of stock", provider.ErrOrderRejected, latest)
+			return domain.OrderResult{}, fmt.Errorf("%w: checkout reached cart step 5 but no new invoice appeared (latest #%d)", provider.ErrOutOfStock, latest)
 		}
 		id := strconv.Itoa(latest)
 		return domain.OrderResult{Total: quote.Total, InvoiceID: id, PayURL: p.baseURL + "/clientarea/invoice/" + id + "/", Message: "order placed: invoice #" + id}, nil
