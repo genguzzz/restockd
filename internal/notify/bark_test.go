@@ -56,6 +56,12 @@ func TestBarkSend(t *testing.T) {
 	if bodies[1].Level != "active" || bodies[1].Body != "价格变动" {
 		t.Fatalf("non-urgent events should be active with body fallback, got %+v", bodies[1])
 	}
+	if err := bark.Send(context.Background(), Message{Title: "站点轮询失败", Body: "racknerd: 404", Event: "poll_error"}); err != nil {
+		t.Fatal(err)
+	}
+	if bodies[2].Level != "timeSensitive" {
+		t.Fatalf("poll_error must be timeSensitive, got %+v", bodies[2])
+	}
 
 	bad := &Bark{Config: BarkConfig{DeviceURLs: server.URL + "/BADKEY"}}
 	err := bad.Send(context.Background(), Message{Title: "x"})
@@ -73,6 +79,29 @@ func TestHubAppliesBark(t *testing.T) {
 	hub.Apply(Settings{Bark: BarkConfig{Enabled: true}})
 	if len(hub.notifiers) != 0 {
 		t.Fatal("bark without device url must be skipped")
+	}
+}
+
+func TestHubPollErrorAlsoDeliversRecovered(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p barkPayload
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		got = append(got, p.Title)
+		_, _ = w.Write([]byte(`{"code":200}`))
+	}))
+	defer srv.Close()
+
+	hub := NewHub()
+	hub.Apply(Settings{
+		Events: []string{"poll_error"},
+		Bark:   BarkConfig{Enabled: true, DeviceURLs: srv.URL + "/KEY"},
+	})
+	hub.Notify(context.Background(), Message{Event: "poll_error", Title: "fail"})
+	hub.Notify(context.Background(), Message{Event: "poll_recovered", Title: "ok"})
+	hub.Notify(context.Background(), Message{Event: "restock", Title: "ignored"})
+	if len(got) != 2 || got[0] != "fail" || got[1] != "ok" {
+		t.Fatalf("want [fail ok], got %v", got)
 	}
 }
 

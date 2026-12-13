@@ -129,7 +129,7 @@ func postJSON(ctx context.Context, client *http.Client, target string, payload [
 }
 
 // barkTimeSensitive 需要立即处理的事件用 timeSensitive（可突破专注模式），其余为普通推送。
-var barkTimeSensitive = map[domain.EventType]bool{domain.EventRestock: true, domain.EventOrder: true, domain.EventChallenge: true, domain.EventAccount: true}
+var barkTimeSensitive = map[domain.EventType]bool{domain.EventRestock: true, domain.EventOrder: true, domain.EventChallenge: true, domain.EventAccount: true, domain.EventPollError: true}
 
 // Bark iOS 推送（也会同步到配对的 Apple Watch）。
 type Bark struct {
@@ -414,10 +414,12 @@ func (h *Hub) Channels() map[string]string {
 }
 
 // Notify 过滤事件类型后并发发送，返回各通道结果；未订阅的事件直接忽略。
+// 订阅了 poll_error 时，站点恢复（poll_recovered）也会一并通知。
 func (h *Hub) Notify(ctx context.Context, message Message) map[string]error {
 	h.mu.RLock()
 	notifiers := h.notifiers
-	allowed := len(h.events) == 0 || message.Event == "" || h.events[message.Event]
+	allowed := len(h.events) == 0 || message.Event == "" || h.events[message.Event] ||
+		(message.Event == string(domain.EventPollRecovered) && h.events[string(domain.EventPollError)])
 	h.mu.RUnlock()
 	results := map[string]error{}
 	if !allowed {

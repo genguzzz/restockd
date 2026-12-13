@@ -141,7 +141,7 @@ func DefaultSettings() Settings {
 		Polling:      PollingSettings{IdleIntervalSec: int(defaultIdleInterval / time.Second), ViewerIntervalSec: int(defaultViewerInterval / time.Second)},
 		Orders:       OrderSettings{MarkHours: int(defaultOrderMarkTTL / time.Hour)},
 		Accounts:     AccountSettings{CheckIntervalMin: int(defaultAccountCheck / time.Minute)},
-		NotifyEvents: []string{string(domain.EventRestock), string(domain.EventOrder), string(domain.EventChallenge), string(domain.EventAccount)},
+		NotifyEvents: []string{string(domain.EventRestock), string(domain.EventOrder), string(domain.EventChallenge), string(domain.EventAccount), string(domain.EventPollError)},
 	}
 }
 

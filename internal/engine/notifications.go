@@ -77,8 +77,8 @@ func stockNotice(site domain.Site, event domain.Event, watched map[string]bool, 
 	return event, &notify.Message{Title: "[" + site.Name + "] " + event.Title, Body: event.Detail, URL: products[event.ProductID].URL}
 }
 
-// pollErrorNotice 轮询失败只记事件（站点状态里也有），不推送。
-func pollErrorNotice(site domain.Site, err error) (domain.Event, *notify.Message) {
+// pollErrorNotice 轮询失败记事件并推送重点告警（由 notify_events 中的 poll_error 控制；Bark 走 timeSensitive）。
+func pollErrorNotice(site domain.Site, err error, publicURL string) (domain.Event, *notify.Message) {
 	detail := err.Error()
 	if fetch.IsChallenge(err) {
 		detail += "；请在站点设置中启用 FlareSolverr，或给监控账号粘贴同一 IP/UA 获取的 cf_clearance Cookie"
@@ -86,12 +86,25 @@ func pollErrorNotice(site domain.Site, err error) (domain.Event, *notify.Message
 	if errors.Is(err, provider.ErrSiteMaintenance) {
 		detail += "；站点本身停机，恢复前会持续失败，无需处理"
 	}
-	return domain.Event{Type: domain.EventPollError, SiteID: site.ID, Title: site.Name + " 轮询失败", Detail: detail}, nil
+	link := ""
+	if publicURL != "" {
+		link = publicURL + "/sites"
+	}
+	title := "🚨 站点轮询失败: " + site.Name
+	body := fmt.Sprintf("站点 %s (%s) 轮询异常，请及时检查：\n%s", site.Name, site.ID, detail)
+	return domain.Event{Type: domain.EventPollError, SiteID: site.ID, Title: site.Name + " 轮询失败", Detail: detail},
+		&notify.Message{Title: title, Body: body, URL: link}
 }
 
-// pollRecoveredNotice 之前失败的站点轮询恢复：只记事件。
-func pollRecoveredNotice(site domain.Site) (domain.Event, *notify.Message) {
-	return domain.Event{Type: domain.EventPollRecovered, SiteID: site.ID, Title: site.Name + " 轮询恢复", Detail: "上次错误：" + site.LastError}, nil
+// pollRecoveredNotice 之前失败的站点轮询恢复：记事件并推送恢复通知（订阅 poll_error 时一同发出）。
+func pollRecoveredNotice(site domain.Site, publicURL string) (domain.Event, *notify.Message) {
+	link := ""
+	if publicURL != "" {
+		link = publicURL + "/sites"
+	}
+	detail := "上次错误：" + site.LastError
+	return domain.Event{Type: domain.EventPollRecovered, SiteID: site.ID, Title: site.Name + " 轮询恢复", Detail: detail},
+		&notify.Message{Title: "✅ 站点轮询恢复: " + site.Name, Body: fmt.Sprintf("站点 %s (%s) 已恢复正常\n%s", site.Name, site.ID, detail), URL: link}
 }
 
 // orderNotice 锁单结果；试下单无论成败都只记事件不推送。

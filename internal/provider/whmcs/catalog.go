@@ -172,13 +172,14 @@ func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current
 
 func (p *Provider) fetchGroup(ctx context.Context, env provider.Env, group string) ([]domain.Product, error) {
 	pageURL := p.GroupURL(group)
-	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	session := env.Session
+	resp, err := env.Client.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusNotFound && p.useRouteParam(group) {
 		pageURL = p.GroupURL(group)
-		if resp, err = env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL}); err != nil {
+		if resp, err = env.Client.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: pageURL}); err != nil {
 			return nil, err
 		}
 	}
@@ -194,10 +195,44 @@ func (p *Provider) fetchGroup(ctx context.Context, env provider.Env, group strin
 	}
 	products, err := p.ParseGroup(resp.Body, group, pageURL)
 	if err != nil {
+		// 部分 WHMCS 站点（如 VPSNerds）带着上次的匿名 WHMCS* 会话 Cookie 访问商品组会渲染空白主内容，
+		// 匿名监控时先去掉 WHMCS*/PHPSESSID Cookie（保留 cf_clearance）重试当前地址。
+		if env.Account == nil && hasWHMCSCookie(session) && !looksNotFound(title) {
+			if clean, sErr := throwawaySession(p.baseURL, session); sErr == nil {
+				if retryResp, rErr := env.Client.Do(ctx, clean, &fetch.Request{Method: http.MethodGet, URL: pageURL}); rErr == nil && retryResp.StatusCode == http.StatusOK {
+					if retryProducts, pErr := p.ParseGroup(retryResp.Body, group, pageURL); pErr == nil {
+						return retryProducts, nil
+					}
+				}
+			}
+		}
+		// 部分站点（如 FlareSolverr 下的 RackNerd）对未开短网址的 /store/<group> 返回 HTTP 200 的 404 页，
+		// 仅看状态码切不到 index.php?rp=/store/<group>；遇到 404 标题或空页时也尝试切一次 routeParam。
+		if p.useRouteParam(group) {
+			return p.fetchGroup(ctx, env, group)
+		}
 		// 带上实际落地页与标题：跳转到登录 / 首页、质询页或改版都能一眼看出。
 		return nil, fmt.Errorf("group %s: %w (got %s, title %q)", group, err, resp.URL, title)
 	}
 	return products, nil
+}
+
+func looksNotFound(title string) bool {
+	lower := strings.ToLower(title)
+	return strings.Contains(lower, "404") || strings.Contains(lower, "not found")
+}
+
+func hasWHMCSCookie(session *fetch.Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, cookie := range session.Cookies() {
+		name := strings.ToLower(cookie.Name)
+		if name == "phpsessid" || strings.HasPrefix(name, "whmcs") {
+			return true
+		}
+	}
+	return false
 }
 
 var productIDPattern = regexp.MustCompile(`^product(\d+)$`)

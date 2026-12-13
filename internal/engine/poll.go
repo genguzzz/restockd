@@ -332,7 +332,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 	site.ActivePromo = catalog.Promo
 	e.markPollResult(ctx, site.ID, nil, catalog.Promo)
 	if site.LastError != "" {
-		event, message := pollRecoveredNotice(site)
+		event, message := pollRecoveredNotice(site, e.publicURL)
 		e.recordEvent(ctx, event, message)
 	}
 	e.log.Debug("polled", "site", site.ID, "products", len(catalog.Products), "promo", promoCode(catalog.Promo), "elapsed", time.Since(started))
@@ -426,7 +426,7 @@ func (e *Engine) reportPollError(ctx context.Context, site domain.Site, err erro
 	if site.LastError == err.Error() {
 		return
 	}
-	event, message := pollErrorNotice(site, err)
+	event, message := pollErrorNotice(site, err, e.publicURL)
 	e.recordEvent(ctx, event, message)
 }
 

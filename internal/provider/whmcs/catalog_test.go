@@ -368,3 +368,77 @@ func TestRefreshProductFetchesOnlyTargetGroup(t *testing.T) {
 		t.Fatalf("empty group on multi-group site should return ErrNotSupported, got %v", err)
 	}
 }
+
+func TestCatalogFallsBackOnHTTP200NotFound(t *testing.T) {
+	const planHTML = `<html><body><div class="products row"><div class="product" id="product7">
+<header><span id="product7-name">KVM Plan</span></header>
+<div class="product-pricing"><span class="price">$10.99</span> / Annually</div>
+<a href="/cart.php?a=add&amp;pid=7" class="btn-order-now">Order Now</a>
+</div></div></body></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/store/kvm-vps":
+			// 模拟 FlareSolverr 对 404 页返回 HTTP 200。
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html><head><title>404 Not Found</title></head><body><h1>Not Found</h1></body></html>`))
+		case r.URL.Path == "/index.php" && r.URL.Query().Get("rp") == "/store/kvm-vps":
+			_, _ = w.Write([]byte(planHTML))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	site := domain.Site{ID: "rn", BaseURL: srv.URL, Config: map[string]string{"groups": "kvm-vps", "currency": "USD"}}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(srv.URL, nil, "")
+	cat, err := inst.Catalog(context.Background(), provider.Env{Site: site, Client: client, Session: session})
+	if err != nil {
+		t.Fatalf("Catalog failed: %v", err)
+	}
+	if len(cat.Products) != 1 || cat.Products[0].ID != "7" {
+		t.Fatalf("unexpected products: %+v", cat.Products)
+	}
+}
+
+func TestCatalogRetriesStatelessOnPoisonedAnonymousSession(t *testing.T) {
+	const planHTML = `<html><body><div class="products row"><div class="product" id="product9">
+<header><span id="product9-name">Cloud Plan</span></header>
+<div class="product-pricing"><span class="price">$5.00</span> / Monthly</div>
+<a href="/cart.php?a=add&amp;pid=9" class="btn-order-now">Order Now</a>
+</div></div></body></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/store/cloud-servers" {
+			// 带 WHMCS 会话 Cookie 时返回空页面，不带 Cookie 时返回正常商品列表（复现 vpsnerds）。
+			if strings.Contains(r.Header.Get("Cookie"), "WHMCS") {
+				_, _ = w.Write([]byte(`<html><head><title>Shopping Cart</title></head><body><div class="main-body"></div></body></html>`))
+				return
+			}
+			_, _ = w.Write([]byte(planHTML))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	site := domain.Site{ID: "vn", BaseURL: srv.URL, Config: map[string]string{"groups": "cloud-servers", "currency": "USD"}}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(srv.URL, []*http.Cookie{{Name: "WHMCS1234", Value: "stale", Path: "/"}}, "")
+	cat, err := inst.Catalog(context.Background(), provider.Env{Site: site, Client: client, Session: session})
+	if err != nil {
+		t.Fatalf("Catalog failed: %v", err)
+	}
+	if len(cat.Products) != 1 || cat.Products[0].ID != "9" {
+		t.Fatalf("unexpected products: %+v", cat.Products)
+	}
+}
