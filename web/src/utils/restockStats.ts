@@ -32,6 +32,21 @@ export function average(values: number[]): number {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
 }
 
+/** 热度的时间尺度：补货后这么久售罄，单次得分 0.5（与「自动关注」的秒没阈值一致） */
+export const HEAT_HALF_MS = 3 * 60 * 1000
+
+/**
+ * 热度指数 0–100：一放就被抢的程度。每次真实补货（不含初始在售）按售罄速度打分
+ * 1 / (1 + 在售时长 / 3 分钟)，在售中的按到现在算；取平均后乘样本置信度 n / (n + 2)，
+ * 次数越多越可信（1 次 ×0.33、2 次 ×0.5、10 次 ×0.83）。没有真实补货为 0。
+ */
+export function heatIndex(windows: StockWindow[], now: number): number {
+  const real = windows.filter((window) => !window.baseline)
+  if (real.length === 0) return 0
+  const speed = average(real.map((window) => 1 / (1 + Math.max(0, endMs(window, now) - startMs(window)) / HEAT_HALF_MS)))
+  return Math.round(100 * speed * (real.length / (real.length + 2)))
+}
+
 const startMs = (window: StockWindow) => new Date(window.started_at).getTime()
 const endMs = (window: StockWindow, now: number) => (window.ended_at ? new Date(window.ended_at).getTime() : now)
 
@@ -102,6 +117,8 @@ export interface ProductStats {
   hours: number[]
   /** 补货最多的小时；无数据为 -1 */
   peakHour: number
+  /** 热度指数 0–100，见 heatIndex */
+  heat: number
 }
 
 export interface RestockStats {
@@ -196,6 +213,7 @@ export function computeRestockStats(windows: StockWindow[], options: StatsOption
       inStock: openKeys.has(key),
       hours: productHours,
       peakHour: argmax(productHours),
+      heat: heatIndex(list, now),
     })
   }
   products.sort((a, b) => b.count - a.count || b.lastRestockAt - a.lastRestockAt)

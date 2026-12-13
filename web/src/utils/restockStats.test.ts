@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StockWindow } from '@/api/types'
-import { computeRestockStats, DAY, durationBucket, HOUR, matchesKeyword, median, productCounts, trendBuckets, weekdayIndex } from './restockStats'
+import { computeRestockStats, DAY, durationBucket, heatIndex, HOUR, matchesKeyword, median, productCounts, trendBuckets, weekdayIndex } from './restockStats'
 
 let nextId = 1
 // 本地时间构造，避免测试依赖时区
@@ -100,5 +100,23 @@ describe('matchesKeyword / productCounts', () => {
   it('counts restocks in range separately from baseline windows', () => {
     const counts = productCounts([win('a', at(10, 1), at(10, 2)), win('a', at(11, 1), at(11, 2), true), win('a', at(1, 1), at(1, 2))], at(5, 0), at(20, 0))
     expect(counts.get('s/a')).toEqual({ restocks: 1, total: 3 })
+  })
+})
+
+describe('heatIndex', () => {
+  const now = at(20, 12)
+  const min = 60 * 1000
+  it('rewards fast sellouts and more samples', () => {
+    expect(heatIndex([], now)).toBe(0)
+    // 只有初始在售：无从判断
+    expect(heatIndex([win('a', at(1, 0), at(1, 0, 1), true)], now)).toBe(0)
+    // 两次 3 分钟售罄：0.5 × 2/4
+    expect(heatIndex([win('a', at(1, 0), at(1, 0, 3)), win('a', at(2, 0), at(2, 0, 3))], now)).toBe(25)
+    const fast = Array.from({ length: 10 }, (_, i) => win('a', at(i + 1, 0), at(i + 1, 0) + min))
+    const slow = Array.from({ length: 10 }, (_, i) => win('b', at(i + 1, 0), at(i + 1, 0) + 30 * min))
+    expect(heatIndex(fast, now)).toBeGreaterThan(60)
+    expect(heatIndex(slow, now)).toBeLessThan(10)
+    // 在售中的按到现在算：挂了一天没卖完拉低热度
+    expect(heatIndex([...fast, win('a', at(19, 12))], now)).toBeLessThan(heatIndex(fast, now))
   })
 })

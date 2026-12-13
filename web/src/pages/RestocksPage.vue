@@ -315,15 +315,19 @@ const timelineRows = computed<TimelineRow[]>(() => {
 })
 
 // ---- 排行与记录 ----
-const rankSort = ref<'count' | 'recent' | 'fast'>('count')
+const rankSort = ref<'heat' | 'count' | 'recent' | 'fast'>('heat')
 const rankExpanded = ref(false)
 const ranking = computed(() => {
   const list = [...stats.value.products]
+  if (rankSort.value === 'heat') list.sort((a, b) => b.heat - a.heat || b.count - a.count)
   if (rankSort.value === 'recent') list.sort((a, b) => b.lastRestockAt - a.lastRestockAt)
   // 抢得快：中位在售时长短的在前
   if (rankSort.value === 'fast') list.sort((a, b) => a.medianDurationMs - b.medianDurationMs || b.count - a.count)
   return list
 })
+const HEAT_HELP =
+  '一放就被抢的程度（0–100）：每次补货按 1/(1+在售时长/3分钟) 打分（3 分钟卖完 0.5，30 分钟 0.09，在售中按到现在算），取平均再乘次数置信度 n/(n+2)。只算当前时间范围内的真实补货，不含初始在售。'
+const heatColor = (heat: number) => (heat >= 50 ? vars.value.errorColor : heat >= 20 ? vars.value.warningColor : vars.value.textColor3)
 const visibleRanking = computed(() => (rankExpanded.value ? ranking.value : ranking.value.slice(0, 15)))
 const rankMax = computed(() => Math.max(1, ...stats.value.products.map((product) => product.count)))
 const sparkMax = (product: ProductStats) => Math.max(1, ...product.hours)
@@ -515,6 +519,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
         <n-card size="small" class="block" title="商品排行">
           <template #header-extra>
             <n-radio-group v-model:value="rankSort" size="small">
+              <n-radio-button value="heat">热度</n-radio-button>
               <n-radio-button value="count">次数</n-radio-button>
               <n-radio-button value="recent">最近</n-radio-button>
               <n-radio-button value="fast">抢得快</n-radio-button>
@@ -523,7 +528,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
           <n-empty v-if="ranking.length === 0" size="small" description="没有补货" />
           <div v-else class="rank">
             <div v-if="!isMobile" class="rank-row rank-head" :style="{ color: vars.textColor3, borderColor: vars.dividerColor }">
-              <span>商品</span><span>补货次数</span><span>中位间隔</span><span>中位在售</span><span>常见时段</span><span>上次补货</span>
+              <span>商品</span><n-tooltip><template #trigger><span class="help">热度</span></template>{{ HEAT_HELP }}</n-tooltip><span>补货次数</span><span>中位间隔</span><span>中位在售</span><span>常见时段</span><span>上次补货</span>
             </div>
             <button
               v-for="product in visibleRanking"
@@ -540,6 +545,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
                 </span>
                 <n-text depth="3" class="meta">{{ siteName(product.siteId) }}<template v-if="product.info?.region"> · {{ product.info.region }}</template><template v-if="product.info?.line"> · {{ product.info.line }}</template></n-text>
               </span>
+              <span class="cell-stat heat" :style="{ color: heatColor(product.heat) }"><small v-if="isMobile">热度 </small><b>{{ product.heat }}</b></span>
               <span class="rank-count">
                 <i :style="{ width: `${(product.count / rankMax) * 100}%`, background: vars.primaryColor }" />
                 <em>{{ product.count }}<small v-if="isMobile"> 次</small></em>
@@ -818,7 +824,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
   all: unset;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.2fr) 1fr 1fr 120px 0.9fr;
+  grid-template-columns: minmax(0, 2.4fr) 56px minmax(0, 1.2fr) 1fr 1fr 120px 0.9fr;
   align-items: center;
   gap: 12px;
   padding: 9px 4px;
@@ -829,6 +835,13 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
 }
 .rank-row:not(.rank-head):hover {
   background: rgba(128, 128, 128, 0.08);
+}
+.help {
+  cursor: help;
+  text-decoration: underline dotted;
+}
+.heat b {
+  font-weight: 600;
 }
 .rank-head {
   font-size: 12px;
@@ -1053,6 +1066,10 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
   }
   .rank-row > .cell-stat:last-child {
     margin-left: auto;
+  }
+  .rank-row > .cell-stat.heat {
+    flex: none;
+    opacity: 1;
   }
   .spark {
     display: none !important;
