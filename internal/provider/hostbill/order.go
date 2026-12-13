@@ -35,7 +35,8 @@ import (
 //  7. 试下单到此为止：读总价、清空购物车。
 //  8. POST cart make=checkout gateway=<支付方式> notes= submit=Checkout：没有 TOS 勾选、没有验证码；
 //     任一支付方式都只是生成未付款账单，余额 0 也能下单。Cloudnium 成功后落在 /cart/&step=5（不带账单号，
-//     购物车里仍留着这件商品，GET 该页会再下一单）：清空购物车后从 /clientarea/invoices/ 取编号最大的账单。
+//     购物车里仍留着这件商品，GET 该页会再下一单）：清空购物车后从 /clientarea/invoices/ 取编号最大的账单，
+//     比结算前大才算成功（缺货时同样落到第 5 步但不生成账单）。
 //     其它站点跳到账单 / 订单完成页时从地址或页面取账单号。
 
 var _ provider.Orderer = (*Provider)(nil)
@@ -117,6 +118,12 @@ func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.Orde
 
 // PlaceOrder 实现 provider.Orderer。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	// 结算前账单列表里最大的编号（与配置购物车并行取，不拖慢锁单）：第 5 步落地页不带账单号，
+	// 要靠「出现了更大的编号」确认这次真的下了单（缺货时也会落到第 5 步，却不生成账单）。
+	before := make(chan int, 1)
+	if !spec.DryRun {
+		go func() { before <- p.latestInvoice(ctx, env) }()
+	}
 	cart, err := p.fillCart(ctx, env, spec)
 	if err != nil {
 		return domain.OrderResult{}, err
@@ -178,12 +185,13 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if confirmedStep.MatchString(result.url()) {
 		// 订单完成步：页面不带账单号，且购物车里还留着这件商品（再打开 step=5 会再下一单），先清空再去账单列表取最新一张。
 		p.clearCart(ctx, env)
-		out := domain.OrderResult{Total: quote.Total, PayURL: result.url(), Message: "order placed (cart step 5)"}
-		if id := p.latestInvoice(ctx, env); id != "" {
-			out.InvoiceID = id
-			out.PayURL = p.baseURL + "/clientarea/invoice/" + id + "/"
+		previous := <-before
+		latest := p.latestInvoice(ctx, env)
+		if latest <= previous {
+			return domain.OrderResult{}, fmt.Errorf("%w: checkout reached cart step 5 but no new invoice appeared (latest #%d); probably out of stock", provider.ErrOrderRejected, latest)
 		}
-		return out, nil
+		id := strconv.Itoa(latest)
+		return domain.OrderResult{Total: quote.Total, InvoiceID: id, PayURL: p.baseURL + "/clientarea/invoice/" + id + "/", Message: "order placed: invoice #" + id}, nil
 	}
 	out := domain.OrderResult{Total: quote.Total, PayURL: result.url()}
 	text := htmlutil.CleanText(result.doc.Find(".section-main, body").First().Text())
@@ -203,12 +211,12 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	return out, nil
 }
 
-// latestInvoice 账单列表里编号最大的一张（刚下的单）；取不到返回空。
-func (p *Provider) latestInvoice(ctx context.Context, env provider.Env) string {
+// latestInvoice 账单列表里最大的账单编号；取不到为 0。
+func (p *Provider) latestInvoice(ctx context.Context, env provider.Env) int {
 	list, err := p.get(ctx, env, "clientarea/invoices/")
 	if err != nil {
 		env.Logger().Warn("hostbill: list invoices", "err", err)
-		return ""
+		return 0
 	}
 	best := 0
 	for _, m := range invoiceLinkPattern.FindAllSubmatch(list.resp.Body, -1) {
@@ -216,10 +224,7 @@ func (p *Provider) latestInvoice(ctx context.Context, env provider.Env) string {
 			best = id
 		}
 	}
-	if best == 0 {
-		return ""
-	}
-	return strconv.Itoa(best)
+	return best
 }
 
 // fillCart 清空购物车、逐件配置加入、套优惠码，返回订单汇总页（带结算表单）。

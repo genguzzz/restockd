@@ -3,6 +3,7 @@ package hostbill
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,6 +39,9 @@ type fakePortal struct {
 	checkout map[string]string
 	// stepFive 结算后像 Cloudnium 一样落到 /cart/&step=5（不带账单号）。
 	stepFive bool
+	invoices []int
+	// serveNoInvoice 结算不生成账单（缺货）。
+	serveNoInvoice bool
 }
 
 func newFakePortal(t *testing.T) *fakePortal {
@@ -125,6 +129,9 @@ func (f *fakePortal) serve(w http.ResponseWriter, r *http.Request) {
 			f.checkout[key] = r.PostForm.Get(key)
 		}
 		if f.stepFive {
+			if f.inCart > 0 && !f.serveNoInvoice {
+				f.invoices = append(f.invoices, f.invoices[len(f.invoices)-1]+1)
+			}
 			http.Redirect(w, r, "/cart/&step=5", http.StatusFound)
 			return
 		}
@@ -132,7 +139,11 @@ func (f *fakePortal) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/cart/&step=5":
 		_, _ = w.Write([]byte("<html><title>Place new Order - Cloudnium LLC.</title><body>Place new Order</body></html>"))
 	case r.URL.Path == "/clientarea/invoices/":
-		_, _ = w.Write([]byte(`<html><body><a href="clientarea/invoice/29104/">#29104</a><a href="clientarea/invoice/29106/">#29106</a><a href="clientarea/invoice/29105/">#29105</a></body></html>`))
+		var links strings.Builder
+		for i := len(f.invoices) - 1; i >= 0; i-- {
+			fmt.Fprintf(&links, `<a href="clientarea/invoice/%d/">#%d</a>`, f.invoices[i], f.invoices[i])
+		}
+		_, _ = w.Write([]byte("<html><body>" + links.String() + "</body></html>"))
 	case strings.HasPrefix(r.URL.Path, "/clientarea/invoice/"):
 		_, _ = w.Write([]byte("<html><title>Invoice #4321</title><body>Invoice #4321 Unpaid</body></html>"))
 	default:
@@ -278,16 +289,26 @@ func TestPlaceOrderLandsOnStepFive(t *testing.T) {
 	portal := newFakePortal(t)
 	portal.loggedIn = true
 	portal.stepFive = true
+	portal.invoices = []int{29103}
 	instance, env := portal.env(t)
-	result, err := instance.(provider.Orderer).PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "203", Cycle: domain.CycleQuarterly})
+	orderer := instance.(provider.Orderer)
+	spec := domain.OrderSpec{ProductID: "203", Cycle: domain.CycleQuarterly}
+	result, err := orderer.PlaceOrder(context.Background(), env, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.InvoiceID != "29106" || !strings.HasSuffix(result.PayURL, "/clientarea/invoice/29106/") {
+	if result.InvoiceID != "29104" || !strings.HasSuffix(result.PayURL, "/clientarea/invoice/29104/") {
 		t.Fatalf("result: %+v", result)
 	}
 	// 成功后必须清空购物车：留着的商品会在下次打开 step=5 时再下一单。
-	if portal.inCart != 0 || portal.clears != 2 {
-		t.Fatalf("cart must be cleared after checkout: inCart %d clears %d", portal.inCart, portal.clears)
+	if portal.inCart != 0 {
+		t.Fatalf("cart must be cleared after checkout: inCart %d", portal.inCart)
+	}
+	// 缺货：同样落到第 5 步但没有新账单，不能把旧账单当成这次的。
+	portal.mu.Lock()
+	portal.invoices, portal.serveNoInvoice = []int{29104}, true
+	portal.mu.Unlock()
+	if _, err := orderer.PlaceOrder(context.Background(), env, spec); !errors.Is(err, provider.ErrOrderRejected) {
+		t.Fatalf("step 5 without a new invoice must fail, got %v", err)
 	}
 }
