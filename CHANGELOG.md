@@ -5,15 +5,26 @@
 
 ## Unreleased
 
+## v0.7.0 - 2026-12-13
+
 ### 新功能
-- **云悠（智简魔方旧版）与 AetherCloud（Paymenter）支持自动登录与锁单**：托管账号密码即可自动登录（云悠邮箱登录，
-  失败多次后的图形验证码交 Solver；AetherCloud 登录页的 Turnstile 交 Solver），下单时清掉购物车残留、加购、
-  应用优惠码后结算，生成未支付账单，不动账户余额。未指定系统时默认 Debian 12。云悠的购物车页有 Cloudflare 质询，
-  站点抓取方式需设为 flaresolverr（新建智简魔方站点已默认）。
+- **新增 13 家主机商适配（监控目录、自动登录与锁单）**：
+  - **IDCsmart v10（`mf_cloud`，如闪盾 ShanDun）**：商品目录抓取、自动登录与推荐配置锁单。
+  - **HostBill（如 Cloudnium）**：通用 HostBill 目录、账号密码登录、会话校验与账单锁单。
+  - **智简魔方旧版 ZJMF（如云悠 Yunyoo）**与 **Paymenter（如 AetherCloud）**：目录抓取、自动登录（图形验证码 / Turnstile 交 Solver）、清车加购、应用优惠码并生成未支付账单。
+  - **Isvoro、BreaCloud**：目录抓取、hCaptcha 登录 / Token 刷新、仅生成未支付账单锁单与取消账单。
+  - **V6VPS、HKCloudX、NewNB（NNB）**：目录抓取、自动登录与锁单。
+  - **PPFlight、PanstarCloud、Zouter**：目录抓取、自动登录与锁单；**Netcup**：目录监控与试下单算价（dry-run）。
+- **Blesta 自动登录**：支持托管账号密码自动登录（无需反复手粘 Cookie）。
+- **WHMCS 增强**：支持旧版 cartbox 布局解析与加购库存探测（如搬瓦工）；支持登录邮箱新设备验证（经 `mailhub` 收码）、结算页必勾复选框、v5 结算金额解析与隐形 reCAPTCHA 真实点击求解。
 
 ### 改进
-- usvps24（干杯云）：账户余额够付这一单时自动用余额支付（站点结算页的「余额」选项，提交即扣款），不够时才用
-  指定的支付方式（未指定时用站点列表第一个，目前是 Stripe）。余额支付后落到订单 / 服务页也按成功处理，避免重复下单。
+- **usvps24（干杯云）**：账户余额够付这一单时自动用余额支付（不够时回落指定支付方式），余额支付后落到订单 / 服务页也按成功处理，避免重复下单。
+- **轮询失败高优先级告警**：默认通知事件新增 `poll_error`，Bark 推送 `poll_error` / `challenge` / `account` 走 `timeSensitive` 穿透静音。
+
+### 修复
+- **SQLite 并发锁**：连接启用 `busy_timeout=5000` 并限制单连接池，消除并发写入时的 `SQLITE_BUSY` 报错。
+- **全量主机商登录、库存与锁单加固**：修复多站点库存识别、会话刷新、支付方式选择与账单取消边界问题；WHMCS 目录抓取增加回退容错。
 
 ## v0.6.0 - 2026-12-10
 
