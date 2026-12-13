@@ -136,6 +136,7 @@ export function normalizeSettings(raw: Settings): Settings {
     accounts: raw.accounts ?? { check_interval_min: 60 },
     sms: raw.sms ?? { url: '', token: '', timeout_sec: 0 },
     mail: raw.mail ?? { url: '', token: '', timeout_sec: 0 },
+    auto_watch: raw.auto_watch ?? { disabled: false, hot_sold_out_min: 3, hot_count: 2, cold_unsold_min: 30 },
     notify_events: raw.notify_events ?? [],
   }
 }

@@ -272,6 +272,8 @@ export function eventTarget(event: AppEvent): RouteLocationRaw | null {
       return '/challenges'
     case 'account':
       return '/accounts'
+    case 'watch':
+      return '/watches'
     case 'poll_error':
     case 'poll_recovered':
       return '/sites'

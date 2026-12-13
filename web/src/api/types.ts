@@ -28,6 +28,7 @@ export type EventType =
   | 'poll_error'
   | 'poll_recovered'
   | 'account'
+  | 'watch'
 export type ChallengeKind = 'turnstile' | 'recaptcha_v2' | 'recaptcha_v3' | 'hcaptcha' | 'image'
 export type FieldType = 'text' | 'list' | 'bool' | 'password'
 
@@ -304,6 +305,11 @@ export interface Watch {
   last_triggered: string
   /** 最近一次自动锁单成功时间，零值表示没有 */
   last_placed?: string
+  /** 'auto'：热门商品自动添加 */
+  origin?: string
+  /** 因冷门（补货后长时间没卖完）被自动停用；再变热门时自动恢复 */
+  auto_paused?: boolean
+  enabled_at?: string
 }
 
 export type WatchInput = Omit<Watch, 'id' | 'orders_placed' | 'created_at' | 'last_triggered' | 'last_placed' | 'product_name'>
@@ -441,6 +447,8 @@ export interface Settings {
   sms: { url: string; token: string; timeout_sec: number }
   /** mailhub：站点登录要邮件验证码（如搬瓦工新设备验证）时收码；url 为空不启用 */
   mail: { url: string; token: string; timeout_sec: number }
+  /** 按补货后多久售罄自动增减关注；0 为默认值 */
+  auto_watch: { disabled: boolean; hot_sold_out_min: number; hot_count: number; cold_unsold_min: number }
   notify_events: EventType[]
 }
 

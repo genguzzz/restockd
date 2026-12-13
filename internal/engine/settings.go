@@ -39,6 +39,7 @@ type Settings struct {
 	Accounts     AccountSettings       `json:"accounts"`
 	SMS          SMSSettings           `json:"sms"`
 	Mail         MailSettings          `json:"mail"`
+	AutoWatch    AutoWatchSettings     `json:"auto_watch"`
 	NotifyEvents []string              `json:"notify_events"`
 }
 
@@ -123,6 +124,47 @@ type MailSettings struct {
 	TimeoutSec int    `json:"timeout_sec"`
 }
 
+// AutoWatchSettings 按补货后多久售罄自动增减关注；0 表示使用默认值。
+type AutoWatchSettings struct {
+	// Disabled 关闭自动添加 / 停用关注。
+	Disabled bool `json:"disabled"`
+	// HotSoldOutMin 补货后多少分钟内售罄算一次「秒没」（默认 3）。
+	HotSoldOutMin int `json:"hot_sold_out_min"`
+	// HotCount 30 天内「秒没」达到几次自动加关注（有可用账号时同时开号池自动锁单，默认 2）。
+	HotCount int `json:"hot_count"`
+	// ColdUnsoldMin 关注的商品在售超过多少分钟仍没卖完就自动停用关注（默认 30）。
+	ColdUnsoldMin int `json:"cold_unsold_min"`
+}
+
+const (
+	defaultHotSoldOut = 3 * time.Minute
+	defaultHotCount   = 2
+	defaultColdUnsold = 30 * time.Minute
+	// hotLookback 统计「秒没」次数的时间范围。
+	hotLookback = 30 * 24 * time.Hour
+)
+
+func (a AutoWatchSettings) hotSoldOut() time.Duration {
+	if a.HotSoldOutMin > 0 {
+		return time.Duration(a.HotSoldOutMin) * time.Minute
+	}
+	return defaultHotSoldOut
+}
+
+func (a AutoWatchSettings) hotCount() int {
+	if a.HotCount > 0 {
+		return a.HotCount
+	}
+	return defaultHotCount
+}
+
+func (a AutoWatchSettings) coldUnsold() time.Duration {
+	if a.ColdUnsoldMin > 0 {
+		return time.Duration(a.ColdUnsoldMin) * time.Minute
+	}
+	return defaultColdUnsold
+}
+
 // AccountSettings 账号巡检。
 type AccountSettings struct {
 	// CheckIntervalMin 定期校验登录状态的间隔（分钟），0 关闭。会话失效时自动登录，密码被拒则移出号池并告警。
@@ -141,7 +183,8 @@ func DefaultSettings() Settings {
 		Polling:      PollingSettings{IdleIntervalSec: int(defaultIdleInterval / time.Second), ViewerIntervalSec: int(defaultViewerInterval / time.Second)},
 		Orders:       OrderSettings{MarkHours: int(defaultOrderMarkTTL / time.Hour)},
 		Accounts:     AccountSettings{CheckIntervalMin: int(defaultAccountCheck / time.Minute)},
-		NotifyEvents: []string{string(domain.EventRestock), string(domain.EventOrder), string(domain.EventChallenge), string(domain.EventAccount), string(domain.EventPollError)},
+		AutoWatch:    AutoWatchSettings{HotSoldOutMin: int(defaultHotSoldOut / time.Minute), HotCount: defaultHotCount, ColdUnsoldMin: int(defaultColdUnsold / time.Minute)},
+		NotifyEvents: []string{string(domain.EventRestock), string(domain.EventOrder), string(domain.EventChallenge), string(domain.EventAccount), string(domain.EventPollError), string(domain.EventWatch)},
 	}
 }
 

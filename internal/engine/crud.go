@@ -168,11 +168,25 @@ func (e *Engine) SaveWatch(ctx context.Context, watch domain.Watch) (domain.Watc
 	if product, err := e.store.GetProduct(ctx, watch.SiteID, watch.ProductID); err == nil {
 		watch.ProductName = product.Name
 	}
+	now := time.Now().UTC()
 	if watch.ID == "" {
 		watch.ID = newID()
-		watch.CreatedAt = time.Now().UTC()
+		watch.CreatedAt = now
+		watch.EnabledAt = time.Time{}
+		if watch.Enabled {
+			watch.EnabledAt = now
+		}
 	} else if existing, err := e.store.GetWatch(ctx, watch.ID); err == nil {
 		watch.CreatedAt, watch.OrdersPlaced, watch.LastTriggered, watch.LastPlaced = existing.CreatedAt, existing.OrdersPlaced, existing.LastTriggered, existing.LastPlaced
+		watch.Origin, watch.EnabledAt = existing.Origin, existing.EnabledAt
+		if watch.Enabled && !existing.Enabled {
+			watch.EnabledAt = now // 重新启用：冷门判定从现在重新计时
+		}
+		// 自动停用的关注被手动编辑但仍停用时保留标记，变热门时照样自动恢复。
+		watch.AutoPaused = !watch.Enabled && existing.AutoPaused
+	}
+	if watch.Enabled {
+		watch.AutoPaused = false
 	}
 	if err := e.store.SaveWatch(ctx, watch); err != nil {
 		return domain.Watch{}, err

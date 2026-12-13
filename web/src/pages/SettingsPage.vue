@@ -13,6 +13,7 @@ import EgressCard from '@/components/settings/EgressCard.vue'
 import EmailCard from '@/components/settings/EmailCard.vue'
 import OrdersCard from '@/components/settings/OrdersCard.vue'
 import AccountsCard from '@/components/settings/AccountsCard.vue'
+import AutoWatchCard from '@/components/settings/AutoWatchCard.vue'
 import SmsCard from '@/components/settings/SmsCard.vue'
 import MailCard from '@/components/settings/MailCard.vue'
 import PollingCard from '@/components/settings/PollingCard.vue'
@@ -20,7 +21,7 @@ import SolverCard from '@/components/settings/SolverCard.vue'
 import TelegramCard from '@/components/settings/TelegramCard.vue'
 import UpdateCard from '@/components/settings/UpdateCard.vue'
 
-const notifyEventOrder: EventType[] = ['restock', 'order', 'challenge', 'account', 'price_change', 'new_product', 'sold_out', 'poll_error']
+const notifyEventOrder: EventType[] = ['restock', 'order', 'challenge', 'account', 'price_change', 'new_product', 'sold_out', 'poll_error', 'watch']
 const notifyOptions = notifyEventOrder.map((item) => ({ value: item, label: eventMeta[item].label }))
 
 const act = useAction()
@@ -98,6 +99,7 @@ onMounted(() => {
         <PollingCard v-model="form.polling" />
         <OrdersCard v-model="form.orders" />
         <AccountsCard v-model="form.accounts" />
+        <AutoWatchCard v-model="form.auto_watch" />
         <SmsCard v-model="form.sms" />
         <MailCard v-model="form.mail" />
 

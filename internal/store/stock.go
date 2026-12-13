@@ -334,3 +334,26 @@ func (s *Store) SeenProducts(ctx context.Context, siteID string) (map[string]boo
 	}
 	return seen, rows.Err()
 }
+
+// OpenStockWindows 站点下在售中的在售期，按商品 ID。
+func (s *Store) OpenStockWindows(ctx context.Context, siteID string) (map[string]domain.StockWindow, error) {
+	windows, err := queryStockWindows(ctx, s.db, `SELECT `+stockWindowColumns+` FROM stock_windows WHERE site_id=? AND ended_at IS NULL ORDER BY started_at`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.StockWindow, len(windows))
+	for _, window := range windows {
+		if _, ok := out[window.ProductID]; !ok {
+			out[window.ProductID] = window
+		}
+	}
+	return out, nil
+}
+
+// CountQuickSellouts since 之后结束、在售不超过 within 的真实补货（不含 Baseline）次数。
+func (s *Store) CountQuickSellouts(ctx context.Context, siteID, productID string, within time.Duration, since time.Time) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM stock_windows WHERE site_id=? AND product_id=? AND NOT baseline AND ended_at IS NOT NULL AND ended_at>=? AND ended_at-started_at<=?`,
+		siteID, productID, since.UnixMilli(), within.Milliseconds()).Scan(&count)
+	return count, err
+}

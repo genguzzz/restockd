@@ -235,9 +235,16 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       compareText(siteNames.value[a.site_id] ?? a.site_id, siteNames.value[b.site_id] ?? b.site_id),
     render: (row) => {
       const name = watchProductName(row, productMap.value)
+      const badges = [
+        row.origin === 'auto' ? h(NTag, { size: 'tiny', type: 'info', bordered: false }, () => '自动') : null,
+        row.auto_paused ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, () => '冷门停用') : null,
+      ].filter(Boolean)
       return h('div', [
         h('div', { style: 'word-break: break-word' }, name),
-        h(NText, { depth: 3, style: 'font-size: 12px' }, () => siteNames.value[row.site_id] ?? row.site_id),
+        h(NSpace, { size: 4, align: 'center' }, () => [
+          h(NText, { depth: 3, style: 'font-size: 12px' }, () => siteNames.value[row.site_id] ?? row.site_id),
+          ...badges,
+        ]),
       ])
     },
   },

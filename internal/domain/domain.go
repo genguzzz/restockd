@@ -314,6 +314,23 @@ type Watch struct {
 	LastTriggered    time.Time `json:"last_triggered,omitempty"`
 	// LastPlaced 最近一次自动锁单成功的时间（冷却从这里算）。
 	LastPlaced time.Time `json:"last_placed,omitempty"`
+	// Origin 来源：空为手动添加，WatchOriginAuto 为热门商品自动添加。
+	Origin string `json:"origin,omitempty"`
+	// EnabledAt 最近一次启用的时间（冷门判定从这里和补货时间里取较晚者算起）；零值回落 CreatedAt。
+	EnabledAt time.Time `json:"enabled_at,omitempty"`
+	// AutoPaused 因冷门（补货后长时间没卖完）被自动停用；再次变热门时自动恢复，手动停用的不会。
+	AutoPaused bool `json:"auto_paused,omitempty"`
+}
+
+// WatchOriginAuto 热门商品自动添加的关注。
+const WatchOriginAuto = "auto"
+
+// ActiveSince 冷门判定的起点：最近一次启用，旧数据回落创建时间。
+func (w Watch) ActiveSince() time.Time {
+	if w.EnabledAt.IsZero() {
+		return w.CreatedAt
+	}
+	return w.EnabledAt
 }
 
 // EffectiveAccounts 返回去重保序的下单账号列表；未填 AccountIDs 时兼容读取单账号 AccountID。
@@ -416,6 +433,8 @@ const (
 	EventPollRecovered EventType = "poll_recovered"
 	// EventAccount 账号异常：会话失效且无法自动恢复、自动登录被拒。
 	EventAccount EventType = "account"
+	// EventWatch 关注被自动添加 / 停用 / 恢复（热门与冷门判定）。
+	EventWatch EventType = "watch"
 )
 
 // Event 事件流记录。

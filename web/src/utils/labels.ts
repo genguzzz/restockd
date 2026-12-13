@@ -45,6 +45,7 @@ export const eventMeta: Record<EventType, TagMeta> = {
   poll_error: { label: '轮询失败', type: 'error' },
   poll_recovered: { label: '轮询恢复', type: 'success' },
   account: { label: '账号异常', type: 'error' },
+  watch: { label: '自动关注', type: 'info' },
 }
 
 export const fetchModeMeta: Record<FetchMode, TagMeta> = {
