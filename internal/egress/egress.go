@@ -29,6 +29,8 @@ const Direct = "direct"
 const (
 	// connectCooldown 连不上时的冷却时间：代理本身连不上对所有站点生效，目标站点连不上只冷却该 host。
 	connectCooldown = 2 * time.Minute
+	// challengeCooldown 某条出口即使过浏览器仍被 Cloudflare 拦截时的短冷却，让同站点优先换干净出口。
+	challengeCooldown = 5 * time.Minute
 	// defaultRateLimitCooldown 站点 429 未带 Retry-After、且 Client 未指定时的冷却时间。
 	defaultRateLimitCooldown = time.Hour
 )
@@ -73,10 +75,18 @@ type Registry struct {
 	chromeDirect  fetch.Client
 	timeout       time.Duration
 	health        *Health
+	clearances    *ClearanceCache
 	proxies       map[string]Proxy
 	defaults      []string
 	clients       map[string]fetch.Client
 	chromeClients map[string]fetch.Client
+}
+
+// SetClearances 绑定共享 Cloudflare 放行凭证缓存：代理地址变更时顺手清除该出口下的旧 cf_clearance。
+func (r *Registry) SetClearances(cache *ClearanceCache) {
+	r.mu.Lock()
+	r.clearances = cache
+	r.mu.Unlock()
 }
 
 // NewRegistry direct 为服务器默认出口客户端，timeout 用于新建代理客户端；
@@ -116,10 +126,16 @@ func (r *Registry) Apply(settings Settings) {
 	}
 	r.proxies = proxies
 	r.defaults = append([]string(nil), settings.Default...)
+	clearances := r.clearances
 	r.mu.Unlock()
 	if r.health != nil {
 		for _, id := range changed {
 			r.health.reset(id)
+		}
+	}
+	if clearances != nil {
+		for _, id := range changed {
+			clearances.ResetRoute(id)
 		}
 	}
 }
@@ -287,9 +303,15 @@ func (h *Health) RateLimitedRoutes(siteID string) int {
 	return len(routes)
 }
 
-// Cooling 出口对该请求剩余的冷却时间（取连接冷却与限流冷却的较大者）。
+// Cooling 出口对该请求剩余的冷却时间（取连接冷却、站点域名冷却与路径限流冷却的最大者）。
 func (h *Health) Cooling(siteID, routeID, rawURL string) time.Duration {
-	return h.cooling(coolKey{route: routeID}, coolKey{route: routeID, scope: hostOf(rawURL)}, limitKey(siteID, routeID, rawURL))
+	host := hostOf(rawURL)
+	return h.cooling(
+		coolKey{route: routeID},
+		coolKey{route: routeID, scope: host},
+		coolKey{site: siteID, route: routeID, scope: host},
+		limitKey(siteID, routeID, rawURL),
+	)
 }
 
 // limitKey 限流范围：站点 + 出口 + host + 路径第一段。
@@ -319,9 +341,14 @@ type Client struct {
 	SiteID string
 	Routes []Route
 	Health *Health
-	Log    *slog.Logger
+	// Clearances 跨会话共享的 Cloudflare 放行凭证缓存与单飞锁（可为 nil）。
+	Clearances *ClearanceCache
+	Log        *slog.Logger
 	// Browser 非空时遇到质询在同一出口上用浏览器重试；为空则把质询错误原样返回。
 	Browser Browser
+	// PreferChrome 为 true 时（站点设为 flaresolverr）始终优先用 Chrome TLS/H2 指纹客户端；
+	// 为 false（direct）时普通请求走标准客户端，命中缓存或过完质询拿到 cf_clearance 后自动切换 Chrome 客户端。
+	PreferChrome bool
 	// RateLimitCooldown 429 未带 Retry-After 时的冷却，0 为 1 小时（见 provider.Meta.RateLimitCooldown）。
 	RateLimitCooldown time.Duration
 }
@@ -351,14 +378,14 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	var err error
 	for i, route := range candidates {
 		resp, err = c.attempt(ctx, session, req, route)
-		if err == nil {
+		if err == nil && !fetch.IsCloudflareBlock(resp) {
 			return resp, nil
 		}
-		reason, ok := c.fallbackReason(ctx, req, route, err)
-		if !ok {
+		reason, ok := c.fallbackReason(ctx, req, route, resp, err)
+		if !ok || i == len(candidates)-1 {
 			return resp, err
 		}
-		if i < len(candidates)-1 && c.Log != nil {
+		if c.Log != nil {
 			c.Log.Info("egress fallback", "site", c.SiteID, "route", route.ID, "next", candidates[i+1].ID, "reason", reason, "err", err)
 		}
 	}
@@ -379,35 +406,103 @@ func (c *Client) ProxyFor(rawURL string) string {
 // cfClearance Cloudflare 过质询后下发的放行 Cookie（绑定出口 IP 与 UA）。
 const cfClearance = "cf_clearance"
 
-// attempt 用一个出口发请求；遇到质询且配置了浏览器时在同一出口上过质询。
-// 配置了浏览器且出口具备 Chrome TLS/H2 指纹客户端时优先使用 Chrome 客户端，以直接复用浏览器拿到的 cf_clearance。
-// 浏览器能原样表达的请求（GET / 表单 POST、无自定义头）直接用浏览器的响应；其余请求先让浏览器 GET 页面
-// 拿到 cf_clearance 与 UA（写回会话），再用原客户端重发，保留 JSON 与请求头。
+// chromeOrClient 有 Chrome TLS/H2 指纹客户端时优先用它，否则回落标准 HTTP 客户端。
+func chromeOrClient(route Route) fetch.Client {
+	if route.Chrome != nil {
+		return route.Chrome
+	}
+	return route.Client
+}
+
+// canDirectBrowser 浏览器（FlareSolverr）能否原样表达该请求：普通 GET 或表单 POST，无自定义头、无 JSON、需跟随跳转。
+func canDirectBrowser(req *fetch.Request) bool {
+	if req.JSON != nil || len(req.Header) > 0 || req.NoRedirect {
+		return false
+	}
+	return req.Method == "" || req.Method == http.MethodGet || req.Method == http.MethodPost
+}
+
+// attempt 用一个出口发请求；遇到 Cloudflare 质询且配置了 Browser 时自动在同一出口过质询、
+// 缓存 (cf_clearance, UA) 供同出口同域名所有会话复用，并用 Chrome 指纹客户端重放原始请求。
 func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route) (*fetch.Response, error) {
+	host := hostOf(req.URL)
+	if c.Clearances != nil && session != nil && session.Cookie(cfClearance) == "" {
+		if cached, ok := c.Clearances.Get(route.ID, host); ok {
+			applyClearance(session, cached)
+		}
+	}
 	httpClient := route.Client
-	if c.Browser != nil && route.Chrome != nil {
+	if route.Chrome != nil && (c.PreferChrome || (c.Browser != nil && session != nil && session.Cookie(cfClearance) != "")) {
 		httpClient = route.Chrome
 	}
 	resp, err := httpClient.Do(ctx, session, req)
-	if (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) && session != nil && session.DropCookie(cfClearance) {
-		// 失效或不匹配的 cf_clearance（站点改了 Cloudflare 规则、换了出口 IP 或浏览器升级）会被直接拦截，
-		// 带着它连浏览器也过不去（FlareSolverr 会误报 IP 被封）：去掉后重试一次。
-		resp, err = httpClient.Do(ctx, session, req)
+	if (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) && session != nil {
+		if stale := session.Cookie(cfClearance); stale != "" {
+			// 失效或不匹配的 cf_clearance（站点改了 Cloudflare 规则、换了出口 IP 或浏览器升级）会被直接拦截，
+			// 带着它连浏览器也过不去（FlareSolverr 会误报 IP 被封）：清缓存、丢 Cookie 后重试一次。
+			c.Clearances.Invalidate(route.ID, host, stale)
+			session.DropCookie(cfClearance)
+			resp, err = httpClient.Do(ctx, session, req)
+		}
 	}
 	if c.Browser == nil || !fetch.IsChallenge(err) {
 		return resp, err
 	}
-	if req.JSON == nil && len(req.Header) == 0 && (req.Method == "" || req.Method == http.MethodGet || req.Method == http.MethodPost) {
-		return c.Browser.Do(ctx, session, req, route.Proxy)
-	}
-	if _, err := c.Browser.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: req.URL}, route.Proxy); err != nil {
+	return c.solveChallenge(ctx, session, req, route, host)
+}
+
+// solveChallenge 经由 Browser 过 Cloudflare 质询（同 route+host 单飞去重），并把拿到的
+// cf_clearance + UA 写入共享缓存与当前会话，再按请求形态返回结果或用 Chrome 客户端重放原始请求。
+func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route, host string) (*fetch.Response, error) {
+	directBrowser := canDirectBrowser(req)
+	var browserResp *fetch.Response
+
+	cl, shared, err := c.Clearances.Do(ctx, route.ID, host, func() (Clearance, error) {
+		browserReq := req
+		if !directBrowser {
+			browserReq = &fetch.Request{Method: http.MethodGet, URL: req.URL}
+		}
+		if c.Log != nil {
+			c.Log.Info("cloudflare challenge solving", "site", c.SiteID, "route", route.ID, "host", host, "url", browserReq.URL)
+		}
+		resp, bErr := c.Browser.Do(ctx, session, browserReq, route.Proxy)
+		if bErr != nil {
+			return Clearance{}, bErr
+		}
+		browserResp = resp
+		cookie := extractClearance(session)
+		ua := ""
+		if session != nil {
+			ua = session.UserAgent()
+		}
+		return Clearance{Cookie: cookie, UserAgent: ua}, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return httpClient.Do(ctx, session, req)
+	if shared {
+		applyClearance(session, cl)
+		return chromeOrClient(route).Do(ctx, session, req)
+	}
+	if directBrowser && browserResp != nil {
+		// Chrome 打开 JSON / 纯文本接口时会包一层 <html>...<body><pre>...</pre></body></html>；
+		// 拿到 cf_clearance 后用 Chrome 指纹客户端重放原始请求以取得裸响应与完整响应头，
+		// 若重放失败再回落剥离 <pre> 壳。
+		if unwrapped, wrapped := fetch.UnwrapChromePre(browserResp.Body); wrapped {
+			if replay, rErr := chromeOrClient(route).Do(ctx, session, req); rErr == nil {
+				return replay, nil
+			}
+			copied := *browserResp
+			copied.Body = unwrapped
+			return &copied, nil
+		}
+		return browserResp, nil
+	}
+	return chromeOrClient(route).Do(ctx, session, req)
 }
 
 // fallbackReason 判断能否换下一个出口，并按原因冷却当前出口。
-func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route Route, err error) (string, bool) {
+func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route Route, resp *fetch.Response, err error) (string, bool) {
 	if ctx.Err() != nil {
 		return "", false
 	}
@@ -431,6 +526,10 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 		}
 		c.Health.cool(key, connectCooldown)
 		return "connect failed", true
+	}
+	if idempotent(req.Method) && (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) {
+		c.Health.cool(coolKey{site: c.SiteID, route: route.ID, scope: hostOf(req.URL)}, challengeCooldown)
+		return "cloudflare blocked", true
 	}
 	if idempotent(req.Method) && isNetworkError(err) {
 		// 请求可能已到达站点；只有幂等请求可以安全重发。

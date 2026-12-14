@@ -81,7 +81,7 @@ func stockNotice(site domain.Site, event domain.Event, watched map[string]bool, 
 func pollErrorNotice(site domain.Site, err error, publicURL string) (domain.Event, *notify.Message) {
 	detail := err.Error()
 	if fetch.IsChallenge(err) {
-		detail += "；请在站点设置中启用 FlareSolverr，或给监控账号粘贴同一 IP/UA 获取的 cf_clearance Cookie"
+		detail += "；自动过 Cloudflare 质询失败，请检查「设置 → 验证码求解」中的 FlareSolverr 状态或切换站点出口"
 	}
 	if errors.Is(err, provider.ErrSiteMaintenance) {
 		detail += "；站点本身停机，恢复前会持续失败，无需处理"

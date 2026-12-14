@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -45,6 +47,7 @@ type flareCookie struct {
 	Domain   string  `json:"domain,omitempty"`
 	Path     string  `json:"path,omitempty"`
 	Expires  float64 `json:"expires,omitempty"`
+	Expiry   float64 `json:"expiry,omitempty"`
 	HTTPOnly bool    `json:"httpOnly,omitempty"`
 	Secure   bool    `json:"secure,omitempty"`
 }
@@ -166,10 +169,29 @@ func toHTTPCookies(cookies []flareCookie) []*http.Cookie {
 	out := make([]*http.Cookie, 0, len(cookies))
 	for _, cookie := range cookies {
 		item := &http.Cookie{Name: cookie.Name, Value: cookie.Value, Path: cookie.Path, HttpOnly: cookie.HTTPOnly, Secure: cookie.Secure}
-		if cookie.Expires > 0 {
-			item.Expires = time.Unix(int64(cookie.Expires), 0)
+		exp := cookie.Expires
+		if exp <= 0 {
+			exp = cookie.Expiry
+		}
+		if exp > 0 {
+			item.Expires = time.Unix(int64(exp), 0)
 		}
 		out = append(out, item)
 	}
 	return out
+}
+
+var chromePreBodyPattern = regexp.MustCompile(`(?is)^\s*<html[^>]*>\s*<head[^>]*>.*?</head>\s*<body[^>]*>\s*<pre[^>]*>(.*?)</pre>(?:\s*<div[^>]*class="json-formatter-container"[^>]*>.*?</div>)?\s*</body>\s*</html>\s*$`)
+
+// UnwrapChromePre 识别并剥离 Chrome 打开 JSON / 纯文本接口时自动包裹的
+// <html><head>...</head><body><pre>...</pre></body></html> 视图壳。
+func UnwrapChromePre(body []byte) ([]byte, bool) {
+	if len(body) == 0 || !bytes.Contains(body[:min(len(body), 512)], []byte("<pre")) {
+		return nil, false
+	}
+	m := chromePreBodyPattern.FindSubmatch(body)
+	if len(m) != 2 {
+		return nil, false
+	}
+	return []byte(html.UnescapeString(string(m[1]))), true
 }

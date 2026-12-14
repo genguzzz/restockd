@@ -209,7 +209,9 @@ func buildChromeRequest(ctx context.Context, req *Request, ua string, major int)
 		return nil, err
 	}
 
-	isXHR := req.JSON != nil || strings.EqualFold(req.Header.Get("X-Requested-With"), "XMLHttpRequest")
+	isXHR := req.JSON != nil ||
+		strings.EqualFold(req.Header.Get("X-Requested-With"), "XMLHttpRequest") ||
+		strings.Contains(strings.ToLower(req.Header.Get("Accept")), "application/json")
 	secSite := "none"
 	if isXHR || method == http.MethodPost || sameOriginReferer(req.URL, req.Header.Get("Referer")) {
 		secSite = "same-origin"

@@ -50,9 +50,10 @@ type Engine struct {
 	broker    *solver.ManualBroker
 	publicURL string
 
-	// egress 出口登记表（直连 + 设置里的代理）与共享冷却状态。
-	egress       *egress.Registry
-	egressHealth *egress.Health
+	// egress 出口登记表（直连 + 设置里的代理）、共享冷却状态与 Cloudflare 放行凭证缓存。
+	egress           *egress.Registry
+	egressHealth     *egress.Health
+	egressClearances *egress.ClearanceCache
 
 	// 锁顺序：docMu → mu，反之不允许。
 	mu       sync.RWMutex
@@ -93,22 +94,26 @@ func New(options Options) (*Engine, error) {
 		logger = slog.Default()
 	}
 	health := egress.NewHealth()
+	clearances := egress.NewClearanceCache()
+	registry := egress.NewRegistry(direct, httpTimeout, health)
+	registry.SetClearances(clearances)
 	engine := &Engine{
-		defaults:     options.SolverDefaults,
-		store:        options.Store,
-		log:          logger,
-		bus:          NewBus(),
-		hub:          notify.NewHub(),
-		broker:       solver.NewManualBroker(defaultManualTimeout),
-		publicURL:    strings.TrimRight(options.PublicURL, "/"),
-		egress:       egress.NewRegistry(direct, httpTimeout, health),
-		egressHealth: health,
-		sites:        map[string]*siteRunner{},
-		sessions:     map[string]*fetch.Session{},
-		loginPauses:  map[string]time.Time{},
-		phantoms:     phantomStock{until: map[string]time.Time{}},
-		poolHeads:    map[string]string{},
-		autoChecks:   map[string]time.Time{},
+		defaults:         options.SolverDefaults,
+		store:            options.Store,
+		log:              logger,
+		bus:              NewBus(),
+		hub:              notify.NewHub(),
+		broker:           solver.NewManualBroker(defaultManualTimeout),
+		publicURL:        strings.TrimRight(options.PublicURL, "/"),
+		egress:           registry,
+		egressHealth:     health,
+		egressClearances: clearances,
+		sites:            map[string]*siteRunner{},
+		sessions:         map[string]*fetch.Session{},
+		loginPauses:      map[string]time.Time{},
+		phantoms:         phantomStock{until: map[string]time.Time{}},
+		poolHeads:        map[string]string{},
+		autoChecks:       map[string]time.Time{},
 	}
 	engine.broker.OnNew = engine.onChallenge
 	engine.broker.OnDone = func(id string) { engine.bus.Publish("challenge_done", map[string]string{"id": id}) }
@@ -228,11 +233,20 @@ func (e *Engine) clientForEgress(site domain.Site, preferred []string, routeInde
 		return errClient{err: err}, ""
 	}
 	routes = rotateRoutes(routes, routeIndex)
-	client := &egress.Client{SiteID: site.ID, Routes: routes, Health: e.egressHealth, Log: e.log}
+	client := &egress.Client{
+		SiteID:       site.ID,
+		Routes:       routes,
+		Health:       e.egressHealth,
+		Clearances:   e.egressClearances,
+		PreferChrome: site.FetchMode == domain.FetchFlareSolverr,
+		Log:          e.log,
+	}
 	if meta, ok := provider.Lookup(site.Kind); ok {
 		client.RateLimitCooldown = meta.RateLimitCooldown // 站点 429 无 Retry-After 时的冷却（usvps24 封禁约 6 小时）
 	}
-	if site.FetchMode == domain.FetchFlareSolverr && flare != nil {
+	// 只要全局配置了 FlareSolverr，任何站点（含 direct）遇到 Cloudflare 质询都自动过盾并缓存 cf_clearance，
+	// 无需再手动切换站点抓取方式；direct 站点在未触发质询前仍走零开销标准客户端。
+	if flare != nil {
 		client.Browser = flare
 	}
 	primaryID := ""

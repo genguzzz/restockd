@@ -174,3 +174,20 @@ func TestFlareSolverrUsesRouteProxy(t *testing.T) {
 		t.Fatalf("postData spaces must be %%20-encoded, got %q", postData)
 	}
 }
+
+func TestFlareSolverrParsesExpiryAndUnwrapsChromePre(t *testing.T) {
+	exp := time.Now().Add(2 * time.Hour).Unix()
+	cookies := toHTTPCookies([]flareCookie{{Name: "cf_clearance", Value: "v", Expiry: float64(exp)}})
+	if len(cookies) != 1 || cookies[0].Expires.Unix() != exp {
+		t.Fatalf("expiry field not parsed: %+v", cookies)
+	}
+
+	wrapped := []byte(`<html><head><meta name="color-scheme" content="light dark"><meta charset="utf-8"></head><body><pre>{"ok":true,"x":"a&amp;b"}</pre><div class="json-formatter-container"></div></body></html>`)
+	got, ok := UnwrapChromePre(wrapped)
+	if !ok || string(got) != `{"ok":true,"x":"a&b"}` {
+		t.Fatalf("UnwrapChromePre failed: ok=%v got=%q", ok, got)
+	}
+	if _, ok := UnwrapChromePre([]byte(`<html><head></head><body><h1>Hello</h1></body></html>`)); ok {
+		t.Fatal("normal HTML must not match Chrome <pre> wrapper")
+	}
+}

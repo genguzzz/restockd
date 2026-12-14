@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,12 +18,15 @@ import (
 
 // stubClient 按 URL 返回预设结果并计数。
 type stubClient struct {
+	mu     sync.Mutex
 	calls  int
 	result func(req *fetch.Request) (*fetch.Response, error)
 }
 
 func (s *stubClient) Do(_ context.Context, _ *fetch.Session, req *fetch.Request) (*fetch.Response, error) {
+	s.mu.Lock()
 	s.calls++
+	s.mu.Unlock()
 	return s.result(req)
 }
 
@@ -387,7 +392,7 @@ func TestRateLimitedRoutes(t *testing.T) {
 func TestFallbackOnBlocked(t *testing.T) {
 	c := &Client{SiteID: "netcup", Health: NewHealth()}
 	req := &fetch.Request{Method: http.MethodGet, URL: "https://www.netcup.com/en/server/vps"}
-	reason, ok := c.fallbackReason(context.Background(), req, Route{ID: "direct"}, &fetch.BlockedError{Kind: "anubis", URL: req.URL})
+	reason, ok := c.fallbackReason(context.Background(), req, Route{ID: "direct"}, nil, &fetch.BlockedError{Kind: "anubis", URL: req.URL})
 	if !ok || reason != "blocked by anubis" {
 		t.Fatalf("got %q %v, want fallback", reason, ok)
 	}
@@ -396,5 +401,186 @@ func TestFallbackOnBlocked(t *testing.T) {
 	}
 	if c.Health.RateLimitedRoutes("netcup") != 1 {
 		t.Fatal("blocked route should count for throttling")
+	}
+}
+
+func TestDirectModeAutoSolvesCFReplaysWithChromeAndSharesClearance(t *testing.T) {
+	clearances := NewClearanceCache()
+	var stdCalls, chromeCalls atomic.Int32
+	stdRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		stdCalls.Add(1)
+		return &fetch.Response{StatusCode: 403}, &fetch.ChallengeError{Kind: "cloudflare", URL: req.URL}
+	}}
+	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		chromeCalls.Add(1)
+		return &fetch.Response{StatusCode: 200, Body: []byte(`{"status":200}`)}, nil
+	}}
+	browser := &stubBrowser{}
+	client := &Client{
+		SiteID:       "shandun",
+		Routes:       []Route{{ID: Direct, Client: stdRoute, Chrome: chromeRoute}},
+		Health:       NewHealth(),
+		Clearances:   clearances,
+		Browser:      browser,
+		PreferChrome: false, // direct 模式未显式开启 flaresolverr
+	}
+
+	// 1) 匿名会话请求带自定义头的 JSON 接口遇 CF 质询：自动过盾，并用 Chrome 客户端重放拿到原始 JSON。
+	anonSession, _ := fetch.NewSession("https://www.shandun.net", nil, "")
+	apiReq := &fetch.Request{
+		Method: http.MethodGet,
+		URL:    "https://www.shandun.net/console/v1/product?page=1&limit=100",
+		Header: http.Header{"Accept": {"application/json"}},
+	}
+	resp, err := client.Do(context.Background(), anonSession, apiReq)
+	if err != nil || string(resp.Body) != `{"status":200}` {
+		t.Fatalf("expected automatic CF solve + Chrome replay: err=%v body=%q", err, resp.Body)
+	}
+	if stdCalls.Load() != 1 || chromeCalls.Load() != 1 || len(browser.reqs) != 1 {
+		t.Fatalf("unexpected call counts: std=%d chrome=%d browser=%d", stdCalls.Load(), chromeCalls.Load(), len(browser.reqs))
+	}
+
+	// 2) 另一个账号会话访问同域名：直接命中 ClearanceCache 复用 cf_clearance 并走 Chrome 客户端，零次浏览器调用。
+	acctSession, _ := fetch.NewSession("https://www.shandun.net", []*http.Cookie{{Name: "idcsmart_jwt", Value: "tok"}}, "")
+	resp, err = client.Do(context.Background(), acctSession, apiReq)
+	if err != nil || string(resp.Body) != `{"status":200}` {
+		t.Fatalf("expected cached clearance reuse for second session: err=%v", err)
+	}
+	if stdCalls.Load() != 1 || chromeCalls.Load() != 2 || len(browser.reqs) != 1 {
+		t.Fatalf("second session must reuse cache without calling browser: std=%d chrome=%d browser=%d", stdCalls.Load(), chromeCalls.Load(), len(browser.reqs))
+	}
+	if acctSession.Cookie("cf_clearance") != "ok" || acctSession.Cookie("idcsmart_jwt") != "tok" {
+		t.Fatalf("clearance must be injected while preserving account cookies: cf=%q jwt=%q", acctSession.Cookie("cf_clearance"), acctSession.Cookie("idcsmart_jwt"))
+	}
+}
+
+type blockingBrowser struct {
+	calls atomic.Int32
+	gate  chan struct{}
+}
+
+func (b *blockingBrowser) Do(_ context.Context, session *fetch.Session, req *fetch.Request, _ string) (*fetch.Response, error) {
+	b.calls.Add(1)
+	<-b.gate
+	session.SetUserAgent("Mozilla/5.0 Chrome/152.0.0.0")
+	session.SetCookies([]*http.Cookie{{Name: "cf_clearance", Value: "shared-cc", Expires: time.Now().Add(time.Hour)}})
+	return &fetch.Response{StatusCode: 200, Body: []byte("ok")}, nil
+}
+
+func TestClearanceSingleflightDeduplicatesConcurrentSolves(t *testing.T) {
+	clearances := NewClearanceCache()
+	browser := &blockingBrowser{gate: make(chan struct{})}
+	stdRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 403}, &fetch.ChallengeError{Kind: "cloudflare", URL: req.URL}
+	}}
+	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 200, Body: []byte("chrome-json")}, nil
+	}}
+	client := &Client{
+		SiteID:     "shandun",
+		Routes:     []Route{{ID: Direct, Client: stdRoute, Chrome: chromeRoute}},
+		Health:     NewHealth(),
+		Clearances: clearances,
+		Browser:    browser,
+	}
+
+	const n = 5
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			s, _ := fetch.NewSession("https://www.shandun.net", nil, "")
+			req := &fetch.Request{URL: "https://www.shandun.net/console/v1/product", Header: http.Header{"Accept": {"application/json"}}}
+			resp, err := client.Do(context.Background(), s, req)
+			if err == nil && string(resp.Body) != "chrome-json" {
+				err = errors.New("unexpected body: " + string(resp.Body))
+			}
+			errs[idx] = err
+		}(i)
+	}
+	// 等第一个协程进入浏览器后再放行。
+	for browser.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(15 * time.Millisecond)
+	close(browser.gate)
+	wg.Wait()
+
+	if browser.calls.Load() != 1 {
+		t.Fatalf("expected singleflight to invoke browser once, got %d", browser.calls.Load())
+	}
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("goroutine %d failed: %v", i, err)
+		}
+	}
+}
+
+type preWrapBrowser struct{}
+
+func (preWrapBrowser) Do(_ context.Context, session *fetch.Session, _ *fetch.Request, _ string) (*fetch.Response, error) {
+	session.SetCookies([]*http.Cookie{{Name: "cf_clearance", Value: "cc"}})
+	return &fetch.Response{
+		StatusCode: 200,
+		Body:       []byte(`<html><head><meta charset="utf-8"></head><body><pre>{"status":200,"msg":"a&amp;b"}</pre></body></html>`),
+	}, nil
+}
+
+func TestChromePreWrappedJSONReplaysAndUnwrapsFallback(t *testing.T) {
+	// 1) 有可用 Chrome 客户端时，重放拿到原始裸 JSON。
+	session, _ := fetch.NewSession("https://api.test", nil, "")
+	stdRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 403}, &fetch.ChallengeError{Kind: "cloudflare", URL: req.URL}
+	}}
+	chromeRoute := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 200, Body: []byte(`{"status":200,"source":"chrome"}`)}, nil
+	}}
+	client := &Client{
+		SiteID:  "api",
+		Routes:  []Route{{ID: Direct, Client: stdRoute, Chrome: chromeRoute}},
+		Health:  NewHealth(),
+		Browser: preWrapBrowser{},
+	}
+	resp, err := client.Do(context.Background(), session, &fetch.Request{URL: "https://api.test/v1/list"})
+	if err != nil || string(resp.Body) != `{"status":200,"source":"chrome"}` {
+		t.Fatalf("expected Chrome replay for <pre>-wrapped JSON: err=%v body=%q", err, resp.Body)
+	}
+
+	// 2) 重放也失败时，自动剥离 <pre> 壳并反转义 HTML 实体。
+	session2, _ := fetch.NewSession("https://api.test", nil, "")
+	client2 := &Client{
+		SiteID:  "api",
+		Routes:  []Route{{ID: Direct, Client: stdRoute}},
+		Health:  NewHealth(),
+		Browser: preWrapBrowser{},
+	}
+	resp, err = client2.Do(context.Background(), session2, &fetch.Request{URL: "https://api.test/v1/list"})
+	if err != nil || string(resp.Body) != `{"status":200,"msg":"a&b"}` {
+		t.Fatalf("expected <pre> unwrap fallback: err=%v body=%q", err, resp.Body)
+	}
+}
+
+func TestCloudflareBlockFallsBackToNextRoute(t *testing.T) {
+	health := NewHealth()
+	blocked := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 403, Body: []byte("<title>Attention Required! | Cloudflare</title>")}, nil
+	}}
+	clean := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 200, Body: []byte("clean-ok")}, nil
+	}}
+	client := &Client{
+		SiteID: "s",
+		Routes: []Route{{ID: "r1", Client: blocked}, {ID: "r2", Client: clean}},
+		Health: health,
+	}
+	session, _ := fetch.NewSession("https://shop.test", nil, "")
+	resp, err := client.Do(context.Background(), session, &fetch.Request{Method: http.MethodGet, URL: "https://shop.test/store"})
+	if err != nil || string(resp.Body) != "clean-ok" || blocked.calls != 1 || clean.calls != 1 {
+		t.Fatalf("CF block must fall back to clean route: err=%v body=%q r1=%d r2=%d", err, resp.Body, blocked.calls, clean.calls)
+	}
+	if wait := health.Cooling("s", "r1", "https://shop.test/other"); wait <= 0 {
+		t.Fatalf("blocked route should be cooled for the host, got %s", wait)
 	}
 }
