@@ -306,7 +306,21 @@ func TestSameAccountWatchesSerializeOrders(t *testing.T) {
 	if _, err := engine.PollNow(ctx, site.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "both watches placed sequentially", func() bool { return serialCartState.placed.Load() == 2 })
+	waitFor(t, "both watches placed sequentially", func() bool {
+		if serialCartState.placed.Load() != 2 {
+			return false
+		}
+		orders, _ := st.ListOrders(ctx, 10)
+		if len(orders) != 2 {
+			return false
+		}
+		for _, ord := range orders {
+			if ord.Status != domain.OrderPlaced {
+				return false
+			}
+		}
+		return true
+	})
 	if got := serialCartState.maxConcurrent.Load(); got != 1 {
 		t.Fatalf("same-account orders overlapped: maxConcurrent=%d, want 1", got)
 	}

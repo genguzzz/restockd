@@ -33,6 +33,8 @@ const (
 	challengeCooldown = 5 * time.Minute
 	// defaultRateLimitCooldown 站点 429 未带 Retry-After、且 Client 未指定时的冷却时间。
 	defaultRateLimitCooldown = time.Hour
+	// defaultRetryDelay 单出口遇到瞬时网络/超时或网关 5xx 时的短暂重试间隔。
+	defaultRetryDelay = time.Second
 )
 
 // ErrNoEgress 站点指定的出口都不可用（未登记或已停用）。
@@ -351,6 +353,8 @@ type Client struct {
 	PreferChrome bool
 	// RateLimitCooldown 429 未带 Retry-After 时的冷却，0 为 1 小时（见 provider.Meta.RateLimitCooldown）。
 	RateLimitCooldown time.Duration
+	// RetryDelay 单出口瞬时错误重试前的等待时间；0 默认 1 秒。
+	RetryDelay time.Duration
 }
 
 // Do 实现 fetch.Client。
@@ -378,11 +382,24 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	var err error
 	for i, route := range candidates {
 		resp, err = c.attempt(ctx, session, req, route)
-		if err == nil && !fetch.IsCloudflareBlock(resp) {
+		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && isTransientGateway(resp)) {
 			return resp, nil
 		}
 		reason, ok := c.fallbackReason(ctx, req, route, resp, err)
-		if !ok || i == len(candidates)-1 {
+		if !ok {
+			return resp, err
+		}
+		if i == len(candidates)-1 {
+			// 只有一条可用出口时，对幂等请求的瞬时超时/断连或网关 5xx 原线快速重试一次，避免单次网络抖动直接判失败。
+			if len(candidates) == 1 && canSingleRouteRetry(ctx, req, resp, err) {
+				delay := cmp.Or(c.RetryDelay, defaultRetryDelay)
+				if c.Log != nil {
+					c.Log.Info("egress retry", "site", c.SiteID, "route", route.ID, "reason", reason, "delay", delay, "err", err)
+				}
+				if sleepContext(ctx, delay) {
+					resp, err = c.attempt(ctx, session, req, route)
+				}
+			}
 			return resp, err
 		}
 		if c.Log != nil {
@@ -531,11 +548,64 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 		c.Health.cool(coolKey{site: c.SiteID, route: route.ID, scope: hostOf(req.URL)}, challengeCooldown)
 		return "cloudflare blocked", true
 	}
+	if idempotent(req.Method) && isTransientGateway(resp) {
+		return fmt.Sprintf("http %d", resp.StatusCode), true
+	}
 	if idempotent(req.Method) && isNetworkError(err) {
 		// 请求可能已到达站点；只有幂等请求可以安全重发。
 		return "network error", true
 	}
 	return "", false
+}
+
+// isTransientGateway 源站或 Cloudflare 边缘偶发网关错误（不含 Cloudflare 人机质询页）。
+func isTransientGateway(resp *fetch.Response) bool {
+	if resp == nil || fetch.IsCloudflareChallenge(resp) {
+		return false
+	}
+	switch resp.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+		520, 522, 524:
+		return true
+	}
+	return false
+}
+
+// canSingleRouteRetry 单出口时是否值得原地快速重试一次：仅限幂等请求的瞬时网关 5xx，
+// 或非明确拒绝连接的传输层超时/断连（调用方 ctx 仍未取消）。
+func canSingleRouteRetry(ctx context.Context, req *fetch.Request, resp *fetch.Response, err error) bool {
+	if ctx.Err() != nil || !idempotent(req.Method) {
+		return false
+	}
+	if isTransientGateway(resp) {
+		return true
+	}
+	if !isNetworkError(err) {
+		return false
+	}
+	return !isConnectError(err) || isTimeoutError(err)
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func idempotent(method string) bool {

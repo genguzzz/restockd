@@ -213,7 +213,7 @@ type HTTPClient struct {
 func NewHTTPClient(timeout time.Duration, proxyURL string) (*HTTPClient, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 16
-	transport.IdleConnTimeout = 90 * time.Second
+	transport.IdleConnTimeout = 45 * time.Second
 	transport.Proxy = nil
 	if proxyURL != "" {
 		parsed, err := url.Parse(proxyURL)

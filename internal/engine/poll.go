@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +22,8 @@ const (
 	maxBackoff = 10 * time.Minute
 	// pollTimeout 单次轮询上限，须容得下一次 FlareSolverr 过质询（flareTimeout）再加几个页面。
 	pollTimeout = 180 * time.Second
+	// pollAlertThreshold 瞬时网络/超时/5xx 轮询错误连续失败达到此次数才推送告警，避免单次网络抖动刷屏。
+	pollAlertThreshold = 2
 )
 
 // siteRunner 单站点调度协程。
@@ -32,6 +36,8 @@ type siteRunner struct {
 	done     chan struct{}
 	// hiddenWarned 已记过「商品隐藏、跳过自动锁单」日志的关注（只在调度协程内访问）。
 	hiddenWarned map[string]bool
+	// errorNotified 当前连续失败期间是否已推送过「轮询失败」通知（只在调度协程内访问）。
+	errorNotified bool
 }
 
 // pollResult 一次轮询的结果：商品数与错误。
@@ -245,7 +251,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 		}
 		pollCtx, probe := fetch.WithProbe(ctx)
 		started := time.Now()
-		products, err := e.pollSite(pollCtx, runner)
+		products, err := e.pollSite(pollCtx, runner, failures)
 		// 只用对齐轮询的样本：它们与下一轮的连接状态一致（间隔短于连接空闲回收时复用、长于时重连）；
 		// 启动首轮总是冷连接，手动轮询的连接状态也不定，用来定提前量会让下一轮早到。
 		if took, ok := probe.Arrival(); ok && planned {
@@ -287,7 +293,7 @@ func (r *siteRunner) minGap(interval time.Duration) time.Duration {
 }
 
 // pollSite 抓取目录 → 比对 → 落库 → 广播 → 触发关注规则，返回商品数。
-func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) {
+func (e *Engine) pollSite(ctx context.Context, runner *siteRunner, prevFailures int) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	site, err := e.store.GetSite(ctx, runner.site.ID)
@@ -312,7 +318,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 	}
 	if err != nil {
 		e.markPollResult(ctx, site.ID, err, nil)
-		e.reportPollError(ctx, site, err)
+		e.reportPollError(ctx, runner, site, err, prevFailures+1)
 		return 0, err
 	}
 	previous, err := e.store.ListProducts(ctx, site.ID)
@@ -336,8 +342,12 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner) (int, error) 
 	e.markPollResult(ctx, site.ID, nil, catalog.Promo)
 	if site.LastError != "" {
 		event, message := pollRecoveredNotice(site, e.publicURL)
+		if !runner.errorNotified && site.ConsecutiveFail < pollAlertThreshold {
+			message = nil
+		}
 		e.recordEvent(ctx, event, message)
 	}
+	runner.errorNotified = false
 	e.log.Debug("polled", "site", site.ID, "products", len(catalog.Products), "promo", promoCode(catalog.Promo), "elapsed", time.Since(started))
 	watched := watchIndex(watches)
 	if idSchemeChanged(previous, catalog.Products) {
@@ -423,16 +433,60 @@ func watchIndex(watches []domain.Watch) map[string]bool {
 
 // reportPollError 记轮询失败事件；监控账号会话失效时更新账号状态（变为失效时才通知，
 // 自动登录失败已在 login 里按同样规则通知）。
-func (e *Engine) reportPollError(ctx context.Context, site domain.Site, err error) {
+// 瞬时网络/超时/5xx 错误首次出现只记事件不推告警，连续失败达到 pollAlertThreshold 后再推送，
+// 避免单次抖动造成「轮询失败 → 轮询恢复」成对刷屏。
+func (e *Engine) reportPollError(ctx context.Context, runner *siteRunner, site domain.Site, err error, failures int) {
 	if errors.Is(err, provider.ErrSessionExpired) && site.MonitorAccount != "" {
 		e.markAccountStatus(ctx, site.MonitorAccount, domain.AccountExpired, err.Error())
 	}
-	// 与上次相同的错误不再记事件（站点状态里有连续失败次数），避免事件流和通知每轮刷屏。
+	shouldNotify := !isTransientPollError(err) || failures >= pollAlertThreshold
+	// 与上次相同的错误不再重复记事件；若之前因首轮瞬时错误压住了通知，此次达到阈值则补发告警。
 	if site.LastError == err.Error() {
+		if shouldNotify && !runner.errorNotified {
+			event, message := pollErrorNotice(site, err, e.publicURL)
+			runner.errorNotified = true
+			e.sendNotice(event.Type, message)
+		}
 		return
 	}
 	event, message := pollErrorNotice(site, err, e.publicURL)
+	if !shouldNotify {
+		message = nil
+	} else {
+		runner.errorNotified = true
+	}
 	e.recordEvent(ctx, event, message)
+}
+
+// isTransientPollError 判断轮询失败是否属于单次可自愈的瞬时错误（超时、断连、限流、网关 5xx 等）。
+func isTransientPollError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	var rateLimit *fetch.RateLimitError
+	if errors.As(err, &rateLimit) {
+		return true
+	}
+	var blocked *fetch.BlockedError
+	if errors.As(err, &blocked) {
+		return true
+	}
+	var httpErr *fetch.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode >= 500 || httpErr.StatusCode == 429
+	}
+	return false
 }
 
 func (e *Engine) markPollResult(ctx context.Context, siteID string, pollErr error, promo *domain.Promo) {

@@ -584,3 +584,65 @@ func TestCloudflareBlockFallsBackToNextRoute(t *testing.T) {
 		t.Fatalf("blocked route should be cooled for the host, got %s", wait)
 	}
 }
+
+func TestSingleRouteRetriesTransientTimeout(t *testing.T) {
+	timeoutErr := &url.Error{Op: "Get", URL: "https://shop.test/store", Err: context.DeadlineExceeded}
+	var calls int
+	only := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, timeoutErr
+		}
+		return &fetch.Response{StatusCode: 200, Body: []byte("retry-ok")}, nil
+	}}
+	client := &Client{SiteID: "s", Routes: []Route{{ID: Direct, Client: only}}, Health: NewHealth(), RetryDelay: time.Millisecond}
+	session, _ := fetch.NewSession("https://shop.test", nil, "")
+
+	resp, err := client.Do(context.Background(), session, &fetch.Request{Method: http.MethodGet, URL: "https://shop.test/store"})
+	if err != nil || string(resp.Body) != "retry-ok" || calls != 2 {
+		t.Fatalf("single route GET timeout should retry once: err=%v body=%q calls=%d", err, resp.Body, calls)
+	}
+
+	// POST 超时不原地重试，避免重复下单。
+	postCalls := 0
+	onlyPost := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) {
+		postCalls++
+		return nil, timeoutErr
+	}}
+	postClient := &Client{SiteID: "s", Routes: []Route{{ID: Direct, Client: onlyPost}}, Health: NewHealth(), RetryDelay: time.Millisecond}
+	if _, err := postClient.Do(context.Background(), session, &fetch.Request{Method: http.MethodPost, URL: "https://shop.test/order", JSON: []byte(`{}`)}); err == nil || postCalls != 1 {
+		t.Fatalf("POST timeout must not retry: err=%v calls=%d", err, postCalls)
+	}
+}
+
+func TestTransientGatewayFallbackAndRetry(t *testing.T) {
+	session, _ := fetch.NewSession("https://shop.test", nil, "")
+
+	// 多出口遇到 Cloudflare 522 自动回退到下一条出口。
+	gw522 := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 522, Body: []byte("origin timed out")}, nil
+	}}
+	backup := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 200, Body: []byte("backup-ok")}, nil
+	}}
+	multi := &Client{SiteID: "s", Routes: []Route{{ID: "r1", Client: gw522}, {ID: "r2", Client: backup}}, Health: NewHealth(), RetryDelay: time.Millisecond}
+	resp, err := multi.Do(context.Background(), session, &fetch.Request{Method: http.MethodGet, URL: "https://shop.test/store"})
+	if err != nil || resp.StatusCode != 200 || string(resp.Body) != "backup-ok" || gw522.calls != 1 || backup.calls != 1 {
+		t.Fatalf("522 should fall back to next route: err=%v resp=%+v r1=%d r2=%d", err, resp, gw522.calls, backup.calls)
+	}
+
+	// 单出口遇到 520 原地重试一次。
+	var singleCalls int
+	flaky := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) {
+		singleCalls++
+		if singleCalls == 1 {
+			return &fetch.Response{StatusCode: 520, Body: []byte("web server error")}, nil
+		}
+		return &fetch.Response{StatusCode: 200, Body: []byte("recovered")}, nil
+	}}
+	single := &Client{SiteID: "s", Routes: []Route{{ID: Direct, Client: flaky}}, Health: NewHealth(), RetryDelay: time.Millisecond}
+	resp, err = single.Do(context.Background(), session, &fetch.Request{Method: http.MethodGet, URL: "https://shop.test/store"})
+	if err != nil || resp.StatusCode != 200 || string(resp.Body) != "recovered" || singleCalls != 2 {
+		t.Fatalf("single route 520 should retry once: err=%v resp=%+v calls=%d", err, resp, singleCalls)
+	}
+}

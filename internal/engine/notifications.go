@@ -28,7 +28,16 @@ func (e *Engine) recordEvent(ctx context.Context, event domain.Event, message *n
 	if message == nil {
 		return
 	}
-	message.Event = string(event.Type)
+	e.sendNotice(event.Type, message)
+}
+
+// sendNotice 按事件类型异步发送通知（供延迟告警在连续失败达到阈值时补发，不重复写事件）。
+func (e *Engine) sendNotice(eventType domain.EventType, message *notify.Message) {
+	if message == nil {
+		return
+	}
+	msg := *message
+	msg.Event = string(eventType)
 	e.wg.Add(1)
 	go func(message notify.Message) {
 		defer e.wg.Done()
@@ -39,7 +48,7 @@ func (e *Engine) recordEvent(ctx context.Context, event domain.Event, message *n
 				e.log.Warn("notify failed", "channel", channel, "err", err)
 			}
 		}
-	}(*message)
+	}(msg)
 }
 
 // onChallenge 人工验证挂起：推送界面并通知用户去处理。
