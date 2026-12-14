@@ -60,6 +60,16 @@ func (e *ChallengeError) Error() string {
 	return fmt.Sprintf("challenge %s at %s", e.Kind, e.URL)
 }
 
+// BlockedError 站点的反爬墙拦下了当前出口（如 Anubis 工作量证明页）：换出口可绕过，该出口暂时冷却。
+type BlockedError struct {
+	Kind string
+	URL  string
+}
+
+func (e *BlockedError) Error() string {
+	return fmt.Sprintf("blocked by %s at %s", e.Kind, e.URL)
+}
+
 // RateLimitError 站点限流；RetryAfter 为 0 表示站点没说多久。
 type RateLimitError struct {
 	RetryAfter time.Duration
@@ -282,7 +292,23 @@ func Classify(resp *Response) error {
 	if IsCloudflareChallenge(resp) {
 		return &ChallengeError{Kind: "cloudflare", URL: resp.URL}
 	}
+	if IsAnubisWall(resp) {
+		return &BlockedError{Kind: "anubis", URL: resp.URL}
+	}
 	return nil
+}
+
+// IsAnubisWall 识别 Anubis 反爬页（工作量证明质询，按 IP 打分；被盯上的出口直接 403）。
+func IsAnubisWall(resp *Response) bool {
+	if resp == nil || resp.StatusCode < http.StatusBadRequest {
+		return false
+	}
+	head := resp.Body
+	if len(head) > 64<<10 {
+		head = head[:64<<10]
+	}
+	return bytes.Contains(head, []byte("anubis_challenge")) || bytes.Contains(head, []byte("Verifying that you're not a bot")) ||
+		(bytes.Contains(head, []byte("Anubis")) && bytes.Contains(head, []byte("Proof of Work")))
 }
 
 // IsCloudflareChallenge 识别 Cloudflare 托管质询页。

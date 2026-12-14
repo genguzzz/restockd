@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <script id="anubis_version" type="application/json">"v1.27.0"
+</script><script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":3},"challenge":{"issuedAt":"2026-12-14T14:55:38.462064558+01:00","metadata":{"User-Agent":"Mozilla/5.0","X-Real-Ip":"2a0e:6a81:1d:4c::"},"id":"01a274d6-695e-70e7-bb81-85f4547ed82a","method":"fast","randomData":"745c594c06f83326fb4308b2f7f93c8aad922fb9f32654eb44f058403c768bc3bc9e9d8a42be9b0bb48d59ebfffc8538d73f71f21288cfe54b9bb4139303eb27","policyRuleHash":"9afee210770a9031","difficulty":3,"spent":false}}
+</script><script id="anubis_base_prefix" type="application/json">""
+</script><script id="anubis_public_url" type="application/json">""
+</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="robots" content="noindex,nofollow"/>
+    <meta name="color-scheme" content="light dark"/>
+    <title>Verifying that you're not a bot...</title>
+    <link rel="icon" type="image/png"
+          href="data:image/png;base64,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"/>
+    <style>:root {
+        color-scheme: light dark;
+        --background: #fbfbfb;
+        --heading: #212836;
+        --text: #373e4a;
+        --subtle: #646972;
+        --accent: #4733f6;
+        --link: #4733f6;
+        --track: #00000014;
+        --trace-background: #0000000a;
+        --border: #d3d4d7;
+        --indicator: #212836;
+        --page-padding: 128px;
+        --panel-width: 432px
+    }
+
+    @media (prefers-color-scheme: dark) {
+        :root {
+        --background: #fbfbfb;
+        --heading: #212836;
+        --text: #373e4a;
+        --subtle: #646972;
+        --accent: #4733f6;
+        --link: #4733f6;
+        --track: #00000014;
+        --trace-background: #0000000a;
+        --border: #d3d4d7;
+        --indicator: #212836;
+        --page-padding: 128px;
+        --panel-width: 432px
+        }
+    }
+
+    *, :before, :after {
+        box-sizing: border-box
+    }
+
+    body {
+        background: var(--background);
+        min-height: 100dvh;
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+        flex-direction: column;
+        margin: 0;
+        font: 400 16px/24px Arial, sans-serif;
+        display: flex
+    }
+
+    p, h1 {
+        margin: 0
+    }
+
+    main {
+        width: 100%;
+        padding: 80px var(--page-padding);
+        flex: 1 0 auto
+    }
+
+    .customer-logo {
+        width: min(100%, var(--panel-width));
+        object-fit: contain;
+        height: 13rem;
+        margin-inline: auto;
+        display: block
+    }
+
+    .intro {
+        text-align: center;
+        overflow-wrap: anywhere;
+        max-width: 888px;
+        margin: 120px auto 72px
+    }
+
+    h1 {
+        color: var(--heading);
+        letter-spacing: -.8px;
+        font: 400 48px/56px Arial, sans-serif
+    }
+
+    .intro p {
+        color: var(--subtle);
+        margin-top: 24px
+    }
+
+    .challenge-panel {
+        width: min(100%, var(--panel-width));
+        margin-inline: auto
+    }
+
+    .challenge-progress {
+        flex-direction: column;
+        gap: 12px;
+        display: flex
+    }
+
+    .progress-labels {
+        letter-spacing: .2px;
+        color: var(--heading);
+        order: 1;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 14px;
+        line-height: 20px;
+        display: flex
+    }
+
+    .progress-labels[hidden] {
+        display: none
+    }
+
+    #percentage {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+        font-weight: 600
+    }
+
+    .runtime {
+        display: contents
+    }
+
+    #image {
+        display: none
+    }
+
+    #status {
+        letter-spacing: .4px;
+        color: var(--subtle);
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+        order: 3;
+        font-size: 12px;
+        line-height: 16px
+    }
+
+    #progress {
+        background: var(--track);
+        border: 0;
+        border-radius: 5px;
+        outline: none;
+        order: 2;
+        width: 100%;
+        height: 10px;
+        margin: 0;
+        display: none;
+        overflow: hidden
+    }
+
+    #progress .bar-inner {
+        border-radius: inherit;
+        background-color: var(--accent);
+        width: 0;
+        height: 100%
+    }
+
+    #progress[role=button] {
+        background: var(--accent);
+        color: #fff;
+        min-height: 44px;
+        font: inherit;
+        padding: 8px 16px
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .bar-inner {
+            transition: width .25s ease-in
+        }
+    }
+
+    details {
+        --line-hover: #4d535e;
+        --line-pressed: #373e4a;
+        --line-open-hover: #212836;
+        --icon: #212836;
+        --icon-hover: #4733f6;
+        --icon-hover-bg: #4733f614;
+        --icon-pressed: #373e4a;
+        --icon-pressed-bg: #00000014;
+        --icon-open: #fff;
+        --icon-open-bg: #212836;
+        --icon-open-hover-bg: #4733f6;
+        --icon-open-pressed: #fff;
+        --icon-open-pressed-bg: #373e4a;
+        border-bottom: 1px solid var(--border);
+        margin-top: 16px
+    }
+
+    @media (prefers-color-scheme: dark) {
+        details {
+            --line-hover: #bcbfc3;
+            --line-pressed: #d3d4d7;
+            --line-open-hover: #fff;
+            --icon: #fff;
+            --icon-hover: #bfadff;
+            --icon-hover-bg: #bfadff29;
+            --icon-pressed: #bcbfc3;
+            --icon-pressed-bg: #ffffff29;
+            --icon-open: #212836;
+            --icon-open-bg: #fbfbfb;
+            --icon-open-hover-bg: #6c5cf8;
+            --icon-open-pressed: #212836;
+            --icon-open-pressed-bg: #d3d4d7
+        }
+    }
+
+    details[open] {
+        border-color: var(--link)
+    }
+
+    summary {
+        cursor: pointer;
+        outline-offset: 0;
+        border-radius: 2px;
+        outline: 0 solid #9185fa;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 20px;
+        min-height: 64px;
+        padding: 20px 2px;
+        list-style: none;
+        display: flex
+    }
+
+    summary::-webkit-details-marker {
+        display: none
+    }
+
+    .indicator {
+        height: 24px;
+        color: var(--icon);
+        border-radius: 50%;
+        flex: 0 0 24px;
+        place-items: center;
+        display: grid
+    }
+
+    .indicator > span {
+        width: 16px;
+        height: 16px;
+        mask: var(--glyph) center / contain no-repeat;
+        background: currentColor
+    }
+
+    .plus {
+        --glyph: url(data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJsdWNpZGUgaWNvbiAvIHBsdXMiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNMy4zMzMzMyA4SDEyLjY2NjdNOCAzLjMzMzMzVjEyLjY2NjciIHN0cm9rZT0iIzIxMjgzNiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=)
+    }
+
+    .minus {
+        --glyph: url(data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJsdWNpZGUgaWNvbiAvIG1pbnVzIj4KPHBhdGggaWQ9IlZlY3RvciIgZD0iTTMuMzMzMzMgOEgxMi42NjY3IiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjwvZz4KPC9zdmc+Cg==);
+        display: none
+    }
+
+    details[open] .indicator {
+        color: var(--icon-open);
+        background: var(--icon-open-bg)
+    }
+
+    details[open] .plus {
+        display: none
+    }
+
+    details[open] .minus {
+        display: block
+    }
+
+    @media (hover: hover) {
+        details:has(>summary:hover) {
+            border-color: var(--line-hover)
+        }
+
+        summary:hover .indicator {
+            color: var(--icon-hover);
+            background: var(--icon-hover-bg)
+        }
+
+        details[open]:has(>summary:hover) {
+            border-color: var(--line-open-hover)
+        }
+
+        details[open] > summary:hover .indicator {
+            color: #fff;
+            background: var(--icon-open-hover-bg)
+        }
+    }
+
+    details:has(>summary:focus-visible) {
+        border-color: var(--line-hover)
+    }
+
+    summary:focus-visible {
+        outline-width: 2px
+    }
+
+    summary:focus-visible .indicator {
+        color: var(--icon-hover);
+        background: var(--icon-hover-bg)
+    }
+
+    details[open]:has(>summary:focus-visible) {
+        border-color: var(--line-open-hover)
+    }
+
+    details[open] > summary:focus-visible .indicator {
+        color: #fff;
+        background: var(--icon-open-hover-bg)
+    }
+
+    details:has(>summary:is(:active,[data-pressed])), details[open]:has(>summary:is(:active,[data-pressed])) {
+        border-color: var(--line-pressed)
+    }
+
+    summary:is(:active,[data-pressed]) .indicator {
+        color: var(--icon-pressed);
+        background: var(--icon-pressed-bg)
+    }
+
+    details[open] > summary:is(:active,[data-pressed]) .indicator {
+        color: var(--icon-open-pressed);
+        background: var(--icon-open-pressed-bg)
+    }
+
+    @media (forced-colors: active) {
+        summary:focus-visible {
+            outline-color: highlight
+        }
+
+        .indicator {
+            forced-color-adjust: none;
+            color: buttontext;
+            background: buttonface
+        }
+
+        details[open] .indicator {
+            color: highlighttext;
+            background: highlight
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        details, summary, .indicator {
+            transition: color .15s, background-color .15s, border-color .15s
+        }
+
+        @supports (interpolate-size:allow-keywords) {
+            details {
+                interpolate-size: allow-keywords
+            }
+
+            details::details-content {
+                opacity: 0;
+                height: 0;
+                transition: height .2s ease-out, opacity .2s ease-out, content-visibility .2s allow-discrete;
+                overflow: clip
+            }
+
+            details[open]::details-content {
+                opacity: 1;
+                height: auto
+            }
+        }
+    }
+
+    .explanation {
+        letter-spacing: .2px;
+        overflow-wrap: anywhere;
+        padding: 0 2px 20px;
+        font-size: 14px;
+        line-height: 20px
+    }
+
+    a {
+        color: var(--accent);
+        text-decoration: none
+    }
+
+    .explanation a {
+        font-weight: 600
+    }
+
+    a:hover {
+        text-decoration: underline
+    }
+
+    a:focus-visible, #progress:focus-visible {
+        outline-offset: 4px;
+        outline: 2px solid var(--link) !important
+    }
+
+    noscript p {
+        margin-top: 16px
+    }
+
+    footer {
+        padding: 0 var(--page-padding) 32px;
+        color: var(--subtle);
+        letter-spacing: .2px;
+        flex: none;
+        justify-content: center;
+        font-size: 14px;
+        line-height: 20px;
+        display: flex
+    }
+
+    .protected {
+        flex-direction: column;
+        align-items: center;
+        display: flex
+    }
+
+    .protected > span {
+        min-height: 40px;
+        padding-top: 12px
+    }
+
+    .brand, .brand svg {
+        width: 318px;
+        max-width: 100%;
+        height: 40px;
+        display: block
+    }
+
+    .brand .logo-dark {
+        display: block
+    }
+
+    @media (prefers-color-scheme: dark) {
+        .brand .logo-light {
+            display: block
+        }
+
+        .brand .logo-dark {
+            display: none
+        }
+    }
+
+    .trace {
+        background: var(--trace-background);
+        letter-spacing: .4px;
+        text-align: center;
+        border-radius: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 0 8px;
+        min-height: 32px;
+        margin-top: 16px;
+        padding: 8px 16px;
+        font-size: 12px;
+        line-height: 16px;
+        display: flex
+    }
+
+    #tracespan {
+        overflow-wrap: anywhere;
+        min-width: 0
+    }
+
+    @media (width >= 1200px) and (height < 1000px) {
+        main {
+            padding-block: 32px 16px
+        }
+
+        .intro {
+            margin-block: 48px 40px
+        }
+    }
+
+    @media (width >= 1200px) and (height < 768px) {
+        main {
+            padding-block: 16px 8px
+        }
+
+        .intro {
+            margin-block: 24px
+        }
+
+        footer {
+            padding-bottom: 16px
+        }
+    }
+
+    @media (width < 1200px) {
+        :root {
+            --page-padding: 40px;
+            --panel-width: 464px
+        }
+
+        .intro {
+            max-width: 704px
+        }
+    }
+
+    @media (width < 600px) {
+        :root {
+            --page-padding: 28px;
+            --panel-width: 100%
+        }
+
+        main {
+            padding-block: 32px 16px
+        }
+
+        .intro {
+            margin-block: 40px
+        }
+
+        h1 {
+            letter-spacing: -.6px;
+            font-size: 36px;
+            line-height: 48px
+        }
+
+        #progress {
+            border-radius: 2px;
+            height: 4px
+        }
+
+        summary {
+            gap: 12px
+        }
+    }</style>
+</head>
+<body id="top">
+<main><img class="customer-logo" src="/.within.website/x/cmd/anubis/static/img/pensive.webp" alt="Logo"/>
+    <div class="intro"><h1 id="title">Verifying that you're not a bot...</h1>
+        <p>You will shortly be redirected to the requested page.</p></div>
+    <div class="challenge-panel">
+        <div class="challenge-progress">
+            <div class="progress-labels" hidden><span>Calculating...</span><span id="percentage"
+                                                                                 aria-hidden="true"></span></div>
+            <div class="runtime"><div class="centered-div"><p id="status">Loading...</p><p id="anubis-script-error" style="display:none;">Anubis could not load its JavaScript. The server may be overloaded. Please reload the page to try again.</p><script id="anubis-main" defer type="module" src="/.within.website/x/cmd/anubis/static/js/main.mjs?cacheBuster=v1.27.0"></script><script>/*
+@licstart  The following is the entire license notice for the
+JavaScript code in this page.
+
+Copyright (c) 2026 Xe Iaso <xe.iaso@techaro.lol>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+@licend  The above is the entire license notice
+for the JavaScript code in this page.
+
+## Rationale
+
+This script catches `main.mjs` failing to load and re-injects it with
+jittered exponential backoff.
+
+Without this any failures loading `main.mjs` leaves the challenge page
+sitting on the "Loading..." message forever with no error messaging
+outside of the browser console, which is unavailable on mobile browsers.
+
+Disable loading this script at your peril. You have been warned.
+*/
+(()=>{var f=(e,t=750,n=1e4)=>Math.random()*Math.min(n,t*Math.pow(e,2));var d=(e,t={},n=[])=>{let s=typeof e=="function"?e(t):Object.assign(document.createElement(e),t);return Array.isArray(n)||(n=[n]),s.append(...n),s};var i=e=>document.getElementById(e);var _=e=>e.map(i);(()=>{let e=i("anubis-main");if(!e){console.debug("can't find anubis main.mjs element via ID `anubis-main`, bailing");return}let t=e.getAttribute("src");if(!t){console.debug("can't find src attribute of script element `anubis-main`, bailing");return}let n=t.indexOf("?")===-1?"?":"&",s=4,E=750,A=1e4,c=1e4,a=0,l=0,u=()=>window.__anubisBooted===!0,p=()=>{let r=_(["anubis-script-error","status","progress"]);if(r.filter(D=>D==null).length!==0){console.debug("missing one of the following elements: anubis-script-error, status, progress. cannot proceed, bailing.");return}let[o,M,T]=r;o.style.display="block",M.style.display="none",T.style.display="none"},m=r=>()=>{if(u()||r!==l)return;if(l++,a++,a>s){p();return}let o=f(a,E,A);setTimeout(y,o)},y=()=>{if(u())return;let r=m(l),o=d("script",{async:!0,type:"module",src:t+n+"anubisRetry="+a,onerror:r});document.head.appendChild(o),setTimeout(r,c)},b=m(0);e.onerror=b,setTimeout(b,c)})();})();
+</script><div id="progress" role="progressbar" aria-labelledby="status"><div class="bar-inner"></div></div><div id="testarea"></div></div></div>
+        </div>
+        <p class="trace"><span>Trace ID:</span><span id="tracespan" data-unavailable="unavailable">pending...</span></p>
+        <img id="image" hidden alt=""
+             src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"/>
+        <details>
+            <summary><span>Detailed explanation</span><span class="indicator" aria-hidden="true"><span
+                    class="plus"></span><span class="minus"></span></span></summary>
+            <p class="explanation"> This is a measure against bots and malicious requests similar to a CAPTCHA. Your
+                browser is given a calculation task that it has to solve to ensure that it is a valid client. The
+                concept is called <a href="https://en.wikipedia.org/wiki/Proof_of_work">Proof of Work</a>. The task is
+                calculated in a few seconds and you are granted access to the website. Thank you for your understanding.
+            </p></details>
+        <noscript><p>You must enable JavaScript to get past this challenge.</p></noscript>
+        <div id="testarea"></div>
+    </div>
+</main>
+<footer>
+    <div class="protected"><span>This site is protected by</span><a class="brand" href="https://www.anexia.com/"
+                                                                    aria-label="Anexia Cloud Solutions">
+        <svg class="logo-light" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet"
+             overflow="visible" width="318" height="40" viewBox="0 0 318 40" fill="none"
+             xmlns="http://www.w3.org/2000/svg">
+            <g>
+                <path d="M31.6194 13.1882C33.8748 13.1882 35.7049 15.0012 35.7049 17.2355V26.7716H32.8838V15.6923H26.3099V26.7645H23.6955V13.1858H26.3099V15.5219C26.3598 14.2225 27.4364 13.1858 28.7578 13.1858H31.6194V13.1882Z"
+                      fill="#212836"/>
+                <path d="M58.7135 18.3456L62.1407 13.1669H65.1852L61.8745 18.3385C61.2091 19.3775 60.1562 19.9527 59.0605 20.0615C60.0754 20.1964 61.0427 20.7337 61.6868 21.6781L65.1496 26.7527H62.0979L58.704 21.8675L55.2174 26.7527H52.0778L55.3767 21.7302C56.0445 20.7148 57.0855 20.1515 58.1669 20.045C57.1354 19.9077 56.1515 19.3538 55.5098 18.3811L52.066 13.1645H55.1366L58.7135 18.3432V18.3456Z"
+                      fill="#212836"/>
+                <path d="M70.036 26.7503H67.4217V13.1716H70.036V26.7503Z" fill="#212836"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M40.9621 13.2308H46.6828C48.4867 13.2308 49.9507 14.6817 49.9507 16.4686V21.555H40.9645V24.1396H49.7891V26.7266H40.8005C39.4458 26.7266 38.3501 25.6402 38.3501 24.2982V15.6592C38.3501 14.3172 39.4482 13.2308 40.8005 13.2308H40.9645H40.9621ZM40.9621 19.0485H47.4172V15.6544H40.9621V19.0485Z"
+                      fill="#212836"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M80.1678 13.1716C82.4257 13.1716 84.2534 14.9799 84.2534 17.2118V26.6675H81.6366V24.2817C81.6176 25.6024 80.5291 26.6675 79.191 26.6675H75.9183C74.1121 26.6675 72.6504 25.2213 72.6504 23.4343V21.5763C72.6504 19.7917 74.1144 18.3432 75.9183 18.3432H81.6366V15.7586H73.4656V13.1716H80.1678ZM75.1839 24.2438H81.6366V20.8497H75.1839V24.2438Z"
+                      fill="#212836"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M17.0218 13.1716C19.2773 13.1716 21.1073 14.9846 21.1073 17.2189V26.6675H18.493V24.329C18.4454 25.6284 17.3688 26.6675 16.0474 26.6675H12.7747C10.9708 26.6675 9.50673 25.2189 9.50673 23.4343V21.5763C9.50673 19.7917 10.9708 18.3432 12.7747 18.3432H18.493V15.7562H10.3219V13.1692H17.0218V13.1716ZM12.0403 24.2438H18.493V20.8497H12.0403V24.2438Z"
+                      fill="#212836"/>
+                <path d="M302.927 27.0107C301.565 27.0107 300.46 26.8308 299.612 26.471C298.763 26.097 298.124 25.5858 297.694 24.9349C297.275 24.284 297.033 23.5503 296.964 22.7337H298.59C298.632 23.3988 298.853 23.9385 299.257 24.3527C299.659 24.755 300.189 25.0509 300.843 25.245C301.508 25.4391 302.238 25.5361 303.032 25.5361C304.199 25.5361 305.123 25.3349 305.805 24.9349C306.485 24.5207 306.827 23.9101 306.827 23.1077C306.827 22.6225 306.654 22.2367 306.304 21.9456C305.972 21.6402 305.52 21.3917 304.95 21.1976C304.393 21.0035 303.783 20.8308 303.115 20.6793C302.447 20.5136 301.772 20.3408 301.092 20.1609C300.424 19.9811 299.807 19.7515 299.236 19.4746C298.68 19.1976 298.228 18.845 297.881 18.4166C297.546 17.974 297.38 17.413 297.38 16.7337C297.38 15.6118 297.81 14.6982 298.673 13.9929C299.55 13.2876 300.847 12.9349 302.573 12.9349C303.797 12.9349 304.805 13.1219 305.596 13.4959C306.388 13.8556 306.979 14.3337 307.369 14.9278C307.771 15.5243 307.994 16.168 308.037 16.8592H306.43C306.347 16.168 306 15.5858 305.387 15.1148C304.776 14.6296 303.837 14.3882 302.573 14.3882C301.793 14.3882 301.161 14.4639 300.674 14.6178C300.189 14.7692 299.814 14.9704 299.55 15.2189C299.298 15.4533 299.124 15.7041 299.027 15.9669C298.944 16.2296 298.903 16.4781 298.903 16.7148C298.903 17.1716 299.07 17.5456 299.402 17.8367C299.749 18.1136 300.203 18.3479 300.757 18.542C301.328 18.7219 301.955 18.8876 302.635 19.0414C303.317 19.1929 303.989 19.3657 304.657 19.5598C305.339 19.7396 305.957 19.974 306.514 20.2651C307.084 20.542 307.535 20.9018 307.868 21.3444C308.218 21.787 308.391 22.355 308.391 23.0462C308.391 24.3195 307.904 25.3018 306.932 25.9953C305.957 26.6746 304.624 27.013 302.927 27.013V27.0107Z"
+                      fill="#212836"/>
+                <path d="M282.483 26.845V13.0982H284.296L292.826 24.6651V13.0982H294.39V26.845H292.577L284.047 15.2355V26.845H282.483Z"
+                      fill="#212836"/>
+                <path d="M272.767 27.0107C271.724 27.0107 270.771 26.8308 269.91 26.471C269.047 26.1112 268.304 25.6047 267.679 24.9562C267.065 24.3053 266.592 23.5574 266.26 22.7124C265.927 21.8533 265.761 20.9396 265.761 19.9716C265.761 19.0035 265.927 18.0757 266.26 17.2308C266.592 16.3858 267.065 15.6379 267.679 14.987C268.304 14.3361 269.047 13.832 269.91 13.4722C270.771 13.1124 271.724 12.9325 272.767 12.9325C273.81 12.9325 274.761 13.1124 275.624 13.4722C276.484 13.832 277.221 14.3385 277.834 14.987C278.459 15.6379 278.939 16.3858 279.272 17.2308C279.605 18.0757 279.773 18.9893 279.773 19.9716C279.773 20.9538 279.605 21.8556 279.272 22.7124C278.939 23.5574 278.459 24.3053 277.834 24.9562C277.221 25.6071 276.484 26.1112 275.624 26.471C274.761 26.8308 273.808 27.0107 272.767 27.0107ZM272.767 25.4959C273.891 25.4959 274.858 25.2544 275.664 24.7692C276.484 24.2698 277.109 23.6071 277.542 22.7763C277.986 21.9314 278.21 20.9964 278.21 19.974C278.21 18.9515 277.986 18 277.542 17.1716C277.109 16.3408 276.484 15.6828 275.664 15.1976C274.858 14.6982 273.891 14.4497 272.767 14.4497C271.643 14.4497 270.687 14.6982 269.867 15.1976C269.047 15.6828 268.415 16.3408 267.971 17.1716C267.538 18.0024 267.324 18.9373 267.324 19.974C267.324 21.0107 267.538 21.9337 267.971 22.7763C268.415 23.6071 269.047 24.2722 269.867 24.7692C270.687 25.2544 271.655 25.4959 272.767 25.4959Z"
+                      fill="#212836"/>
+                <path d="M261.478 26.845V13.0982H263.042V26.845H261.478Z" fill="#212836"/>
+                <path d="M252.898 26.845V14.5728H248.083V13.0982H259.279V14.5728H254.462V26.845H252.898Z"
+                      fill="#212836"/>
+                <path d="M240.178 27.0107C239.04 27.0107 238.025 26.7621 237.136 26.2627C236.261 25.7515 235.572 25.0367 235.07 24.1231C234.569 23.2095 234.319 22.1444 234.319 20.9254V13.0959H235.883V20.9657C235.883 22.0308 236.085 22.897 236.487 23.5621C236.905 24.2272 237.44 24.7172 238.094 25.0367C238.761 25.342 239.455 25.4935 240.178 25.4935C240.9 25.4935 241.611 25.342 242.265 25.0367C242.918 24.7172 243.453 24.2272 243.869 23.5621C244.287 22.897 244.496 22.0331 244.496 20.9657V13.0959H246.06V20.9254C246.06 22.1302 245.808 23.1882 245.309 24.1018C244.808 25.0154 244.114 25.7278 243.222 26.2414C242.348 26.7527 241.333 27.0107 240.178 27.0107Z"
+                      fill="#212836"/>
+                <path d="M223.872 26.845V13.0982H225.435V25.3515H232.962V26.8473H223.872V26.845Z" fill="#212836"/>
+                <path d="M214.156 27.0107C213.112 27.0107 212.162 26.8308 211.299 26.471C210.436 26.1112 209.692 25.6047 209.067 24.9562C208.456 24.3053 207.983 23.5574 207.648 22.7124C207.316 21.8533 207.147 20.9396 207.147 19.9716C207.147 19.0035 207.313 18.0757 207.648 17.2308C207.981 16.3858 208.454 15.6379 209.067 14.987C209.692 14.3361 210.436 13.832 211.299 13.4722C212.162 13.1124 213.112 12.9325 214.156 12.9325C215.199 12.9325 216.15 13.1124 217.012 13.4722C217.875 13.832 218.612 14.3385 219.223 14.987C219.848 15.6379 220.328 16.3858 220.661 17.2308C220.993 18.0757 221.162 18.9893 221.162 19.9716C221.162 20.9538 220.996 21.8556 220.661 22.7124C220.328 23.5574 219.848 24.3053 219.223 24.9562C218.612 25.6071 217.875 26.1112 217.012 26.471C216.15 26.8308 215.199 27.0107 214.156 27.0107ZM214.156 25.4959C215.282 25.4959 216.247 25.2544 217.055 24.7692C217.875 24.2698 218.5 23.6071 218.933 22.7763C219.377 21.9314 219.601 20.9964 219.601 19.974C219.601 18.9515 219.377 18 218.933 17.1716C218.503 16.3408 217.875 15.6828 217.055 15.1976C216.25 14.6982 215.282 14.4497 214.156 14.4497C213.029 14.4497 212.078 14.6982 211.256 15.1976C210.436 15.6828 209.804 16.3408 209.36 17.1716C208.929 18.0024 208.713 18.9373 208.713 19.974C208.713 21.0107 208.929 21.9337 209.36 22.7763C209.804 23.6071 210.436 24.2722 211.256 24.7692C212.076 25.2544 213.043 25.4959 214.156 25.4959Z"
+                      fill="#212836"/>
+                <path d="M199.929 27.0107C198.567 27.0107 197.462 26.8308 196.613 26.471C195.765 26.097 195.126 25.5858 194.695 24.9349C194.277 24.284 194.035 23.5503 193.966 22.7337H195.591C195.632 23.3988 195.855 23.9385 196.259 24.3527C196.663 24.755 197.191 25.0509 197.844 25.245C198.512 25.4391 199.242 25.5361 200.033 25.5361C201.2 25.5361 202.125 25.3349 202.807 24.9349C203.489 24.5207 203.829 23.9101 203.829 23.1077C203.829 22.6225 203.655 22.2367 203.308 21.9456C202.976 21.6402 202.524 21.3917 201.954 21.1976C201.398 21.0035 200.787 20.8308 200.119 20.6793C199.451 20.5136 198.779 20.3408 198.096 20.1609C197.429 19.9811 196.811 19.7515 196.24 19.4746C195.684 19.1976 195.233 18.845 194.886 18.4166C194.553 17.974 194.384 17.413 194.384 16.7337C194.384 15.6118 194.814 14.6982 195.677 13.9929C196.552 13.2876 197.852 12.9349 199.577 12.9349C200.801 12.9349 201.809 13.1219 202.6 13.4959C203.392 13.8556 203.983 14.3337 204.373 14.9278C204.777 15.5243 204.998 16.168 205.041 16.8592H203.434C203.351 16.168 203.004 15.5858 202.391 15.1148C201.78 14.6296 200.841 14.3882 199.577 14.3882C198.798 14.3882 198.165 14.4639 197.68 14.6178C197.193 14.7692 196.818 14.9704 196.554 15.2189C196.304 15.4533 196.131 15.7041 196.033 15.9669C195.95 16.2296 195.907 16.4781 195.907 16.7148C195.907 17.1716 196.074 17.5456 196.409 17.8367C196.756 18.1136 197.208 18.3479 197.764 18.542C198.334 18.7219 198.959 18.8876 199.641 19.0414C200.323 19.1929 200.996 19.3657 201.664 19.5598C202.346 19.7396 202.964 19.974 203.52 20.2651C204.09 20.542 204.542 20.9018 204.875 21.3444C205.222 21.787 205.395 22.355 205.395 23.0462C205.395 24.3195 204.908 25.3018 203.936 25.9953C202.964 26.6746 201.628 27.013 199.931 27.013L199.929 27.0107Z"
+                      fill="#212836"/>
+                <path d="M175.468 26.845V13.0982H181.286C182.106 13.0982 182.893 13.2568 183.641 13.5763C184.407 13.8817 185.086 14.3314 185.685 14.9254C186.284 15.5219 186.755 16.2414 187.104 17.084C187.451 17.929 187.625 18.8899 187.625 19.9716C187.625 21.0533 187.451 22.0142 187.104 22.8592C186.757 23.7041 186.284 24.4237 185.685 25.0178C185.086 25.6118 184.407 26.0686 183.641 26.3882C182.89 26.6935 182.106 26.845 181.286 26.845H175.468ZM177.032 25.3704H181.224C182.211 25.3704 183.066 25.1219 183.789 24.6225C184.511 24.1231 185.067 23.4675 185.457 22.6485C185.861 21.832 186.061 20.9396 186.061 19.9692C186.061 18.9988 185.859 18.0876 185.457 17.2686C185.067 16.4521 184.511 15.8012 183.789 15.316C183.066 14.8166 182.211 14.568 181.224 14.568H177.032V25.3704Z"
+                      fill="#212836"/>
+                <path d="M166.168 27.0107C165.027 27.0107 164.012 26.7621 163.124 26.2627C162.249 25.7515 161.56 25.0367 161.058 24.1231C160.557 23.2095 160.307 22.1444 160.307 20.9254V13.0959H161.871V20.9657C161.871 22.0308 162.073 22.897 162.475 23.5621C162.891 24.2272 163.428 24.7172 164.081 25.0367C164.749 25.342 165.443 25.4935 166.166 25.4935C166.888 25.4935 167.599 25.342 168.25 25.0367C168.904 24.7172 169.438 24.2272 169.857 23.5621C170.273 22.897 170.482 22.0331 170.482 20.9657V13.0959H172.046V20.9254C172.046 22.1302 171.796 23.1882 171.295 24.1018C170.793 25.0154 170.099 25.7278 169.21 26.2414C168.336 26.7527 167.318 27.0107 166.166 27.0107H166.168Z"
+                      fill="#212836"/>
+                <path d="M150.758 27.0107C149.714 27.0107 148.764 26.8308 147.901 26.471C147.038 26.1112 146.294 25.6047 145.669 24.9562C145.058 24.3053 144.585 23.5574 144.25 22.7124C143.918 21.8533 143.749 20.9396 143.749 19.9716C143.749 19.0035 143.915 18.0757 144.25 17.2308C144.583 16.3858 145.056 15.6379 145.669 14.987C146.294 14.3361 147.038 13.832 147.901 13.4722C148.764 13.1124 149.714 12.9325 150.758 12.9325C151.801 12.9325 152.752 13.1124 153.614 13.4722C154.477 13.832 155.214 14.3385 155.825 14.987C156.45 15.6379 156.93 16.3858 157.263 17.2308C157.595 18.0757 157.764 18.9893 157.764 19.9716C157.764 20.9538 157.598 21.8556 157.263 22.7124C156.93 23.5574 156.45 24.3053 155.825 24.9562C155.214 25.6071 154.477 26.1112 153.614 26.471C152.752 26.8308 151.801 27.0107 150.758 27.0107ZM150.758 25.4959C151.884 25.4959 152.849 25.2544 153.657 24.7692C154.477 24.2698 155.102 23.6071 155.535 22.7763C155.979 21.9314 156.203 20.9964 156.203 19.974C156.203 18.9515 155.979 18 155.535 17.1716C155.105 16.3408 154.477 15.6828 153.657 15.1976C152.852 14.6982 151.884 14.4497 150.758 14.4497C149.631 14.4497 148.68 14.6982 147.858 15.1976C147.038 15.6828 146.406 16.3408 145.962 17.1716C145.531 18.0024 145.315 18.9373 145.315 19.974C145.315 21.0107 145.531 21.9337 145.962 22.7763C146.406 23.6071 147.038 24.2722 147.858 24.7692C148.678 25.2544 149.645 25.4959 150.758 25.4959Z"
+                      fill="#212836"/>
+                <path d="M133.912 26.845V13.0982H135.476V25.3515H143.003V26.8473H133.912V26.845Z" fill="#212836"/>
+                <path d="M125.101 27.0107C123.725 27.0107 122.537 26.6982 121.536 26.0757C120.536 25.4391 119.763 24.587 119.221 23.5219C118.694 22.4568 118.43 21.2734 118.43 19.9716C118.43 18.6698 118.694 17.4864 119.221 16.4213C119.763 15.3562 120.536 14.5112 121.536 13.8888C122.537 13.2521 123.725 12.9325 125.101 12.9325C126.145 12.9325 127.084 13.1195 127.918 13.4935C128.752 13.8533 129.46 14.3527 130.045 14.9893C130.63 15.626 131.067 16.3669 131.359 17.2118H129.712C129.365 16.3669 128.816 15.697 128.065 15.1976C127.314 14.6982 126.368 14.4497 125.23 14.4497C124.091 14.4497 123.164 14.6982 122.373 15.1976C121.593 15.6828 121.004 16.3408 120.6 17.1716C120.196 18.0024 119.996 18.9373 119.996 19.974C119.996 21.0107 120.198 21.9337 120.6 22.7763C121.004 23.6071 121.593 24.2722 122.373 24.7692C123.164 25.2544 124.117 25.4959 125.23 25.4959C126.342 25.4959 127.314 25.2473 128.065 24.7479C128.816 24.2509 129.365 23.5787 129.712 22.7337H131.359C131.067 23.5645 130.63 24.3053 130.045 24.9562C129.46 25.5929 128.752 26.0994 127.918 26.471C127.084 26.8308 126.145 27.0107 125.101 27.0107Z"
+                      fill="#212836"/>
+                <g>
+                    <path d="M91.6615 21.0296V23.8769L96.2509 22.3621C97.5129 21.9456 98.4635 20.8947 98.8486 19.6308C99.2122 18.3598 98.9745 17.0556 98.1403 16.026L92.8403 9.44615C92.1249 10.0118 91.4713 10.6509 90.8843 11.3467L97.2205 19.1953L91.6615 21.0296Z"
+                          fill="#4733F6"/>
+                    <path d="M100.246 10.426H97.3869L98.908 14.9965C99.3263 16.2533 100.382 17.2 101.651 17.5834C102.927 17.9456 104.237 17.7089 105.27 16.8781L111.875 11.6024C111.307 10.8899 110.665 10.2391 109.967 9.65444L102.088 15.9621L100.246 10.426Z"
+                          fill="#4733F6"/>
+                    <path d="M111.666 28.6533L105.332 20.8071L110.891 18.9728V16.1254L106.302 17.6402C105.04 18.0568 104.089 19.1077 103.704 20.3716C103.34 21.6426 103.578 22.9467 104.412 23.9763L109.71 30.5538C110.425 29.9858 111.079 29.3491 111.666 28.6533Z"
+                          fill="#4733F6"/>
+                    <path d="M102.307 29.5763H105.166L103.645 25.0059C103.226 23.7491 102.171 22.8024 100.902 22.4189C99.6257 22.0568 98.3162 22.2935 97.2823 23.1243L90.6775 28.4C91.2479 29.1124 91.8873 29.7633 92.586 30.3479L100.465 24.0402L102.307 29.5763Z"
+                          fill="#4733F6"/>
+                </g>
+            </g>
+        </svg>
+        <svg class="logo-dark" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet"
+             overflow="visible" width="318" height="40" viewBox="0 0 318 40" fill="none"
+             xmlns="http://www.w3.org/2000/svg">
+            <g>
+                <path d="M31.6194 13.1882C33.8748 13.1882 35.7049 15.0012 35.7049 17.2355V26.7716H32.8838V15.6923H26.3099V26.7645H23.6955V13.1858H26.3099V15.5219C26.3598 14.2225 27.4364 13.1858 28.7578 13.1858H31.6194V13.1882Z"
+                      fill="white"/>
+                <path d="M58.7135 18.3456L62.1407 13.1669H65.1852L61.8745 18.3385C61.2091 19.3775 60.1562 19.9527 59.0605 20.0615C60.0754 20.1964 61.0427 20.7337 61.6868 21.6781L65.1496 26.7527H62.0979L58.704 21.8675L55.2174 26.7527H52.0778L55.3767 21.7302C56.0445 20.7148 57.0855 20.1515 58.1669 20.045C57.1354 19.9077 56.1515 19.3538 55.5098 18.3811L52.066 13.1645H55.1366L58.7135 18.3432V18.3456Z"
+                      fill="white"/>
+                <path d="M70.036 26.7503H67.4217V13.1716H70.036V26.7503Z" fill="white"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M40.9621 13.2308H46.6828C48.4867 13.2308 49.9507 14.6817 49.9507 16.4686V21.555H40.9645V24.1396H49.7891V26.7266H40.8005C39.4458 26.7266 38.3501 25.6402 38.3501 24.2982V15.6592C38.3501 14.3172 39.4482 13.2308 40.8005 13.2308H40.9645H40.9621ZM40.9621 19.0485H47.4172V15.6544H40.9621V19.0485Z"
+                      fill="white"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M80.1678 13.1716C82.4257 13.1716 84.2534 14.9799 84.2534 17.2118V26.6675H81.6366V24.2817C81.6176 25.6024 80.5291 26.6675 79.191 26.6675H75.9183C74.1121 26.6675 72.6504 25.2213 72.6504 23.4343V21.5763C72.6504 19.7917 74.1144 18.3432 75.9183 18.3432H81.6366V15.7586H73.4656V13.1716H80.1678ZM75.1839 24.2438H81.6366V20.8497H75.1839V24.2438Z"
+                      fill="white"/>
+                <path fill-rule="evenodd" clip-rule="evenodd"
+                      d="M17.0218 13.1716C19.2773 13.1716 21.1073 14.9846 21.1073 17.2189V26.6675H18.493V24.329C18.4454 25.6284 17.3688 26.6675 16.0474 26.6675H12.7747C10.9708 26.6675 9.50673 25.2189 9.50673 23.4343V21.5763C9.50673 19.7917 10.9708 18.3432 12.7747 18.3432H18.493V15.7562H10.3219V13.1692H17.0218V13.1716ZM12.0403 24.2438H18.493V20.8497H12.0403V24.2438Z"
+                      fill="white"/>
+                <path d="M302.927 27.0107C301.565 27.0107 300.46 26.8308 299.612 26.471C298.763 26.097 298.124 25.5858 297.694 24.9349C297.275 24.284 297.033 23.5503 296.964 22.7337H298.59C298.632 23.3988 298.853 23.9385 299.257 24.3527C299.659 24.755 300.189 25.0509 300.843 25.245C301.508 25.4391 302.238 25.5361 303.032 25.5361C304.199 25.5361 305.123 25.3349 305.805 24.9349C306.485 24.5207 306.827 23.9101 306.827 23.1077C306.827 22.6225 306.654 22.2367 306.304 21.9456C305.972 21.6402 305.52 21.3917 304.95 21.1976C304.393 21.0035 303.783 20.8308 303.115 20.6793C302.447 20.5136 301.772 20.3408 301.092 20.1609C300.424 19.9811 299.807 19.7515 299.236 19.4746C298.68 19.1976 298.228 18.845 297.881 18.4166C297.546 17.974 297.38 17.413 297.38 16.7337C297.38 15.6118 297.81 14.6982 298.673 13.9929C299.55 13.2876 300.847 12.9349 302.573 12.9349C303.797 12.9349 304.805 13.1219 305.596 13.4959C306.388 13.8556 306.979 14.3337 307.369 14.9278C307.771 15.5243 307.994 16.168 308.037 16.8592H306.43C306.347 16.168 306 15.5858 305.387 15.1148C304.776 14.6296 303.837 14.3882 302.573 14.3882C301.793 14.3882 301.161 14.4639 300.674 14.6178C300.189 14.7692 299.814 14.9704 299.55 15.2189C299.298 15.4533 299.124 15.7041 299.027 15.9669C298.944 16.2296 298.903 16.4781 298.903 16.7148C298.903 17.1716 299.07 17.5456 299.402 17.8367C299.749 18.1136 300.203 18.3479 300.757 18.542C301.328 18.7219 301.955 18.8876 302.635 19.0414C303.317 19.1929 303.989 19.3657 304.657 19.5598C305.339 19.7396 305.957 19.974 306.514 20.2651C307.084 20.542 307.535 20.9018 307.868 21.3444C308.218 21.787 308.391 22.355 308.391 23.0462C308.391 24.3195 307.904 25.3018 306.932 25.9953C305.957 26.6746 304.624 27.013 302.927 27.013V27.0107Z"
+                      fill="white"/>
+                <path d="M282.483 26.845V13.0982H284.296L292.826 24.6651V13.0982H294.39V26.845H292.577L284.047 15.2355V26.845H282.483Z"
+                      fill="white"/>
+                <path d="M272.767 27.0107C271.724 27.0107 270.771 26.8308 269.91 26.471C269.047 26.1112 268.304 25.6047 267.679 24.9562C267.065 24.3053 266.592 23.5574 266.26 22.7124C265.927 21.8533 265.761 20.9396 265.761 19.9716C265.761 19.0035 265.927 18.0757 266.26 17.2308C266.592 16.3858 267.065 15.6379 267.679 14.987C268.304 14.3361 269.047 13.832 269.91 13.4722C270.771 13.1124 271.724 12.9325 272.767 12.9325C273.81 12.9325 274.761 13.1124 275.624 13.4722C276.484 13.832 277.221 14.3385 277.834 14.987C278.459 15.6379 278.939 16.3858 279.272 17.2308C279.605 18.0757 279.773 18.9893 279.773 19.9716C279.773 20.9538 279.605 21.8556 279.272 22.7124C278.939 23.5574 278.459 24.3053 277.834 24.9562C277.221 25.6071 276.484 26.1112 275.624 26.471C274.761 26.8308 273.808 27.0107 272.767 27.0107ZM272.767 25.4959C273.891 25.4959 274.858 25.2544 275.664 24.7692C276.484 24.2698 277.109 23.6071 277.542 22.7763C277.986 21.9314 278.21 20.9964 278.21 19.974C278.21 18.9515 277.986 18 277.542 17.1716C277.109 16.3408 276.484 15.6828 275.664 15.1976C274.858 14.6982 273.891 14.4497 272.767 14.4497C271.643 14.4497 270.687 14.6982 269.867 15.1976C269.047 15.6828 268.415 16.3408 267.971 17.1716C267.538 18.0024 267.324 18.9373 267.324 19.974C267.324 21.0107 267.538 21.9337 267.971 22.7763C268.415 23.6071 269.047 24.2722 269.867 24.7692C270.687 25.2544 271.655 25.4959 272.767 25.4959Z"
+                      fill="white"/>
+                <path d="M261.478 26.845V13.0982H263.042V26.845H261.478Z" fill="white"/>
+                <path d="M252.898 26.845V14.5728H248.083V13.0982H259.279V14.5728H254.462V26.845H252.898Z" fill="white"/>
+                <path d="M240.178 27.0107C239.04 27.0107 238.025 26.7621 237.136 26.2627C236.261 25.7515 235.572 25.0367 235.07 24.1231C234.569 23.2095 234.319 22.1444 234.319 20.9254V13.0959H235.883V20.9657C235.883 22.0308 236.085 22.897 236.487 23.5621C236.905 24.2272 237.44 24.7172 238.094 25.0367C238.761 25.342 239.455 25.4935 240.178 25.4935C240.9 25.4935 241.611 25.342 242.265 25.0367C242.918 24.7172 243.453 24.2272 243.869 23.5621C244.287 22.897 244.496 22.0331 244.496 20.9657V13.0959H246.06V20.9254C246.06 22.1302 245.808 23.1882 245.309 24.1018C244.808 25.0154 244.114 25.7278 243.222 26.2414C242.348 26.7527 241.333 27.0107 240.178 27.0107Z"
+                      fill="white"/>
+                <path d="M223.872 26.845V13.0982H225.435V25.3515H232.962V26.8473H223.872V26.845Z" fill="white"/>
+                <path d="M214.156 27.0107C213.112 27.0107 212.162 26.8308 211.299 26.471C210.436 26.1112 209.692 25.6047 209.067 24.9562C208.456 24.3053 207.983 23.5574 207.648 22.7124C207.316 21.8533 207.147 20.9396 207.147 19.9716C207.147 19.0035 207.313 18.0757 207.648 17.2308C207.981 16.3858 208.454 15.6379 209.067 14.987C209.692 14.3361 210.436 13.832 211.299 13.4722C212.162 13.1124 213.112 12.9325 214.156 12.9325C215.199 12.9325 216.15 13.1124 217.012 13.4722C217.875 13.832 218.612 14.3385 219.223 14.987C219.848 15.6379 220.328 16.3858 220.661 17.2308C220.993 18.0757 221.162 18.9893 221.162 19.9716C221.162 20.9538 220.996 21.8556 220.661 22.7124C220.328 23.5574 219.848 24.3053 219.223 24.9562C218.612 25.6071 217.875 26.1112 217.012 26.471C216.15 26.8308 215.199 27.0107 214.156 27.0107ZM214.156 25.4959C215.282 25.4959 216.247 25.2544 217.055 24.7692C217.875 24.2698 218.5 23.6071 218.933 22.7763C219.377 21.9314 219.601 20.9964 219.601 19.974C219.601 18.9515 219.377 18 218.933 17.1716C218.503 16.3408 217.875 15.6828 217.055 15.1976C216.25 14.6982 215.282 14.4497 214.156 14.4497C213.029 14.4497 212.078 14.6982 211.256 15.1976C210.436 15.6828 209.804 16.3408 209.36 17.1716C208.929 18.0024 208.713 18.9373 208.713 19.974C208.713 21.0107 208.929 21.9337 209.36 22.7763C209.804 23.6071 210.436 24.2722 211.256 24.7692C212.076 25.2544 213.043 25.4959 214.156 25.4959Z"
+                      fill="white"/>
+                <path d="M199.929 27.0107C198.567 27.0107 197.462 26.8308 196.613 26.471C195.765 26.097 195.126 25.5858 194.695 24.9349C194.277 24.284 194.035 23.5503 193.966 22.7337H195.591C195.632 23.3988 195.855 23.9385 196.259 24.3527C196.663 24.755 197.191 25.0509 197.844 25.245C198.512 25.4391 199.242 25.5361 200.033 25.5361C201.2 25.5361 202.125 25.3349 202.807 24.9349C203.489 24.5207 203.829 23.9101 203.829 23.1077C203.829 22.6225 203.655 22.2367 203.308 21.9456C202.976 21.6402 202.524 21.3917 201.954 21.1976C201.398 21.0035 200.787 20.8308 200.119 20.6793C199.451 20.5136 198.779 20.3408 198.096 20.1609C197.429 19.9811 196.811 19.7515 196.24 19.4746C195.684 19.1976 195.233 18.845 194.886 18.4166C194.553 17.974 194.384 17.413 194.384 16.7337C194.384 15.6118 194.814 14.6982 195.677 13.9929C196.552 13.2876 197.852 12.9349 199.577 12.9349C200.801 12.9349 201.809 13.1219 202.6 13.4959C203.392 13.8556 203.983 14.3337 204.373 14.9278C204.777 15.5243 204.998 16.168 205.041 16.8592H203.434C203.351 16.168 203.004 15.5858 202.391 15.1148C201.78 14.6296 200.841 14.3882 199.577 14.3882C198.798 14.3882 198.165 14.4639 197.68 14.6178C197.193 14.7692 196.818 14.9704 196.554 15.2189C196.304 15.4533 196.131 15.7041 196.033 15.9669C195.95 16.2296 195.907 16.4781 195.907 16.7148C195.907 17.1716 196.074 17.5456 196.409 17.8367C196.756 18.1136 197.208 18.3479 197.764 18.542C198.334 18.7219 198.959 18.8876 199.641 19.0414C200.323 19.1929 200.996 19.3657 201.664 19.5598C202.346 19.7396 202.964 19.974 203.52 20.2651C204.09 20.542 204.542 20.9018 204.875 21.3444C205.222 21.787 205.395 22.355 205.395 23.0462C205.395 24.3195 204.908 25.3018 203.936 25.9953C202.964 26.6746 201.628 27.013 199.931 27.013L199.929 27.0107Z"
+                      fill="white"/>
+                <path d="M175.468 26.845V13.0982H181.286C182.106 13.0982 182.893 13.2568 183.641 13.5763C184.407 13.8817 185.086 14.3314 185.685 14.9254C186.284 15.5219 186.755 16.2414 187.104 17.084C187.451 17.929 187.625 18.8899 187.625 19.9716C187.625 21.0533 187.451 22.0142 187.104 22.8592C186.757 23.7041 186.284 24.4237 185.685 25.0178C185.086 25.6118 184.407 26.0686 183.641 26.3882C182.89 26.6935 182.106 26.845 181.286 26.845H175.468ZM177.032 25.3704H181.224C182.211 25.3704 183.066 25.1219 183.789 24.6225C184.511 24.1231 185.067 23.4675 185.457 22.6485C185.861 21.832 186.061 20.9396 186.061 19.9692C186.061 18.9988 185.859 18.0876 185.457 17.2686C185.067 16.4521 184.511 15.8012 183.789 15.316C183.066 14.8166 182.211 14.568 181.224 14.568H177.032V25.3704Z"
+                      fill="white"/>
+                <path d="M166.168 27.0107C165.027 27.0107 164.012 26.7621 163.124 26.2627C162.249 25.7515 161.56 25.0367 161.058 24.1231C160.557 23.2095 160.307 22.1444 160.307 20.9254V13.0959H161.871V20.9657C161.871 22.0308 162.073 22.897 162.475 23.5621C162.891 24.2272 163.428 24.7172 164.081 25.0367C164.749 25.342 165.443 25.4935 166.166 25.4935C166.888 25.4935 167.599 25.342 168.25 25.0367C168.904 24.7172 169.438 24.2272 169.857 23.5621C170.273 22.897 170.482 22.0331 170.482 20.9657V13.0959H172.046V20.9254C172.046 22.1302 171.796 23.1882 171.295 24.1018C170.793 25.0154 170.099 25.7278 169.21 26.2414C168.336 26.7527 167.318 27.0107 166.166 27.0107H166.168Z"
+                      fill="white"/>
+                <path d="M150.758 27.0107C149.714 27.0107 148.764 26.8308 147.901 26.471C147.038 26.1112 146.294 25.6047 145.669 24.9562C145.058 24.3053 144.585 23.5574 144.25 22.7124C143.918 21.8533 143.749 20.9396 143.749 19.9716C143.749 19.0035 143.915 18.0757 144.25 17.2308C144.583 16.3858 145.056 15.6379 145.669 14.987C146.294 14.3361 147.038 13.832 147.901 13.4722C148.764 13.1124 149.714 12.9325 150.758 12.9325C151.801 12.9325 152.752 13.1124 153.614 13.4722C154.477 13.832 155.214 14.3385 155.825 14.987C156.45 15.6379 156.93 16.3858 157.263 17.2308C157.595 18.0757 157.764 18.9893 157.764 19.9716C157.764 20.9538 157.598 21.8556 157.263 22.7124C156.93 23.5574 156.45 24.3053 155.825 24.9562C155.214 25.6071 154.477 26.1112 153.614 26.471C152.752 26.8308 151.801 27.0107 150.758 27.0107ZM150.758 25.4959C151.884 25.4959 152.849 25.2544 153.657 24.7692C154.477 24.2698 155.102 23.6071 155.535 22.7763C155.979 21.9314 156.203 20.9964 156.203 19.974C156.203 18.9515 155.979 18 155.535 17.1716C155.105 16.3408 154.477 15.6828 153.657 15.1976C152.852 14.6982 151.884 14.4497 150.758 14.4497C149.631 14.4497 148.68 14.6982 147.858 15.1976C147.038 15.6828 146.406 16.3408 145.962 17.1716C145.531 18.0024 145.315 18.9373 145.315 19.974C145.315 21.0107 145.531 21.9337 145.962 22.7763C146.406 23.6071 147.038 24.2722 147.858 24.7692C148.678 25.2544 149.645 25.4959 150.758 25.4959Z"
+                      fill="white"/>
+                <path d="M133.912 26.845V13.0982H135.476V25.3515H143.003V26.8473H133.912V26.845Z" fill="white"/>
+                <path d="M125.101 27.0107C123.725 27.0107 122.537 26.6982 121.536 26.0757C120.536 25.4391 119.763 24.587 119.221 23.5219C118.694 22.4568 118.43 21.2734 118.43 19.9716C118.43 18.6698 118.694 17.4864 119.221 16.4213C119.763 15.3562 120.536 14.5112 121.536 13.8888C122.537 13.2521 123.725 12.9325 125.101 12.9325C126.145 12.9325 127.084 13.1195 127.918 13.4935C128.752 13.8533 129.46 14.3527 130.045 14.9893C130.63 15.626 131.067 16.3669 131.359 17.2118H129.712C129.365 16.3669 128.816 15.697 128.065 15.1976C127.314 14.6982 126.368 14.4497 125.23 14.4497C124.091 14.4497 123.164 14.6982 122.373 15.1976C121.593 15.6828 121.004 16.3408 120.6 17.1716C120.196 18.0024 119.996 18.9373 119.996 19.974C119.996 21.0107 120.198 21.9337 120.6 22.7763C121.004 23.6071 121.593 24.2722 122.373 24.7692C123.164 25.2544 124.117 25.4959 125.23 25.4959C126.342 25.4959 127.314 25.2473 128.065 24.7479C128.816 24.2509 129.365 23.5787 129.712 22.7337H131.359C131.067 23.5645 130.63 24.3053 130.045 24.9562C129.46 25.5929 128.752 26.0994 127.918 26.471C127.084 26.8308 126.145 27.0107 125.101 27.0107Z"
+                      fill="white"/>
+                <g>
+                    <path d="M91.7969 21.0296V23.8769L96.3863 22.3621C97.6483 21.9456 98.599 20.8947 98.984 19.6308C99.3477 18.3598 99.11 17.0556 98.2758 16.026L92.9758 9.44615C92.2604 10.0118 91.6068 10.6509 91.0198 11.3467L97.356 19.1953L91.7969 21.0296Z"
+                          fill="white"/>
+                    <path d="M100.382 10.426H97.5224L99.0435 14.9965C99.4618 16.2533 100.517 17.2 101.786 17.5834C103.062 17.9456 104.372 17.7089 105.406 16.8781L112.011 11.6024C111.443 10.8899 110.801 10.2391 110.102 9.65444L102.223 15.9621L100.382 10.426Z"
+                          fill="white"/>
+                    <path d="M111.801 28.6533L105.468 20.8071L111.027 18.9728V16.1254L106.437 17.6402C105.175 18.0568 104.225 19.1077 103.84 20.3716C103.476 21.6426 103.714 22.9467 104.548 23.9763L109.845 30.5538C110.561 29.9858 111.214 29.3491 111.801 28.6533Z"
+                          fill="white"/>
+                    <path d="M102.442 29.5763H105.301L103.78 25.0059C103.362 23.7491 102.307 22.8024 101.037 22.4189C99.7612 22.0568 98.4517 22.2935 97.4178 23.1243L90.813 28.4C91.3834 29.1124 92.0227 29.7633 92.7215 30.3479L100.6 24.0402L102.442 29.5763Z"
+                          fill="white"/>
+                </g>
+            </g>
+        </svg>
+    </a></div>
+</footer>
+<script>(() => {
+    const r = document.querySelector("summary");
+    r.addEventListener("keydown", t => {
+        (t.key === " " || t.key === "Enter") && r.setAttribute("data-pressed", "")
+    });
+    const a = () => r.removeAttribute("data-pressed");
+    r.addEventListener("keyup", a), r.addEventListener("blur", a);
+    const e = document.getElementById("progress"), s = document.getElementById("status"),
+        l = document.querySelector(".progress-labels"), d = document.getElementById("percentage");
+    if (!e) return;
+    const o = document.querySelector(".challenge-progress");
+    o.append(e), s && o.append(s);
+    const i = () => {
+        const t = e.querySelector(".bar-inner"), c = !!t && getComputedStyle(e).display !== "none";
+        if (l.hidden = !c, t) {
+            e.setAttribute("role", "progressbar"), e.setAttribute("aria-valuemin", "0"), e.setAttribute("aria-valuemax", "100"), e.setAttribute("aria-labelledby", "title");
+            const n = e.getAttribute("aria-valuenow") ?? t.style.width.replace("%", ""), u = Number.parseFloat(n);
+            d.textContent = Number.isFinite(u) ? `${Math.round(Math.min(100, Math.max(0, u)))}%` : ""
+        } else if (e.textContent.trim()) {
+            e.setAttribute("role", "button"), e.tabIndex = 0;
+            for (const n of ["aria-valuenow", "aria-valuemin", "aria-valuemax", "aria-labelledby"]) e.removeAttribute(n)
+        }
+    };
+    e.addEventListener("keydown", t => {
+        e.getAttribute("role") === "button" && (t.key === "Enter" || t.key === " ") && (t.preventDefault(), e.click())
+    }), new MutationObserver(i).observe(e, {
+        attributes: !0,
+        attributeFilter: ["style", "aria-valuenow"],
+        childList: !0,
+        subtree: !0
+    }), i()
+})();</script>
+<script id="trace-loader">(() => {
+    const e = document.getElementById("tracespan"), t = new XMLHttpRequest;
+    t.open("GET", "/.within.website/trace-id"), t.timeout = 5e3;
+    const n = () => {
+        e.textContent = e.dataset.unavailable
+    };
+    t.onload = () => {
+        e.textContent = t.status === 200 && t.responseText.trim() ? t.responseText.trim() : e.dataset.unavailable
+    }, t.onerror = n, t.ontimeout = n, t.send()
+})();</script>
+</body>
+</html>

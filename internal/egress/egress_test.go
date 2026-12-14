@@ -383,3 +383,18 @@ func TestRateLimitedRoutes(t *testing.T) {
 		t.Fatal("nil health should report 0")
 	}
 }
+
+func TestFallbackOnBlocked(t *testing.T) {
+	c := &Client{SiteID: "netcup", Health: NewHealth()}
+	req := &fetch.Request{Method: http.MethodGet, URL: "https://www.netcup.com/en/server/vps"}
+	reason, ok := c.fallbackReason(context.Background(), req, Route{ID: "direct"}, &fetch.BlockedError{Kind: "anubis", URL: req.URL})
+	if !ok || reason != "blocked by anubis" {
+		t.Fatalf("got %q %v, want fallback", reason, ok)
+	}
+	if c.Health.Cooling("netcup", "direct", req.URL) <= 0 {
+		t.Fatal("blocked route should be cooling")
+	}
+	if c.Health.RateLimitedRoutes("netcup") != 1 {
+		t.Fatal("blocked route should count for throttling")
+	}
+}

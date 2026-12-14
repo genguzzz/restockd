@@ -418,6 +418,12 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), wait)
 		return "rate limited", true
 	}
+	var blocked *fetch.BlockedError
+	if errors.As(err, &blocked) {
+		// 反爬墙按 IP 拦截：该出口对这个站点冷却，换下一个出口；调度器按限流同样放慢节奏。
+		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
+		return "blocked by " + blocked.Kind, true
+	}
 	if isConnectError(err) {
 		key := coolKey{route: route.ID, scope: hostOf(req.URL)}
 		if proxyFault(route, err) {
