@@ -106,3 +106,16 @@ func TestBackoff(t *testing.T) {
 		t.Fatalf("retry-after %s", got)
 	}
 }
+
+func TestThrottled(t *testing.T) {
+	last := time.Date(2026, 12, 14, 5, 0, 0, 0, time.UTC)
+	cases := []struct {
+		cooling int
+		want    time.Duration
+	}{{0, 0}, {1, 2 * time.Minute}, {2, 4 * time.Minute}, {3, 8 * time.Minute}, {9, 8 * time.Minute}}
+	for _, c := range cases {
+		if got := throttled(last, time.Minute, c.cooling).Sub(last); got != c.want {
+			t.Errorf("cooling=%d: got %v, want %v", c.cooling, got, c.want)
+		}
+	}
+}

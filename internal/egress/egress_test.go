@@ -361,3 +361,25 @@ func TestChromeClientPreferredAndRecoversFromCFBlock(t *testing.T) {
 		t.Fatalf("expected refreshed cf_clearance from browser, got %q", session.Cookie("cf_clearance"))
 	}
 }
+
+func TestRateLimitedRoutes(t *testing.T) {
+	h := NewHealth()
+	now := time.Date(2026, 12, 14, 5, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	h.cool(limitKey("vmiss", "dmit", "https://app.vmiss.com/store/a"), time.Hour)
+	h.cool(limitKey("vmiss", "dmit", "https://app.vmiss.com/cart.php"), time.Hour)
+	h.cool(limitKey("vmiss", "direct", "https://app.vmiss.com/store/a"), time.Minute)
+	h.cool(limitKey("other", "zouter", "https://x.example/"), time.Hour)
+	h.cool(coolKey{route: "kddi"}, time.Hour) // connection cooldown is not a rate limit
+	if got := h.RateLimitedRoutes("vmiss"); got != 2 {
+		t.Fatalf("got %d routes, want 2", got)
+	}
+	now = now.Add(2 * time.Minute)
+	if got := h.RateLimitedRoutes("vmiss"); got != 1 {
+		t.Fatalf("after direct expired: got %d, want 1", got)
+	}
+	var nilHealth *Health
+	if nilHealth.RateLimitedRoutes("vmiss") != 0 {
+		t.Fatal("nil health should report 0")
+	}
+}

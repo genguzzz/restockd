@@ -89,6 +89,19 @@ func backoff(last, now time.Time, interval time.Duration, failures int, err erro
 	return until
 }
 
+// maxThrottle 限流出口拉长轮询间隔的倍数上限。
+const maxThrottle = 8
+
+// throttled 站点有出口被限流时的下次最早抵达时刻：本轮靠回退出口成功了，就放慢节奏
+// （每个冷却中的出口翻一倍，至多 maxThrottle 倍），而不是按原速把剩下的出口也打到被封。
+func throttled(last time.Time, interval time.Duration, coolingRoutes int) time.Time {
+	if coolingRoutes <= 0 {
+		return last
+	}
+	factor := min(1<<min(coolingRoutes, 3), maxThrottle)
+	return last.Add(interval * time.Duration(factor))
+}
+
 func later(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a

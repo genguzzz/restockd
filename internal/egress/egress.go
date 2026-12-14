@@ -269,6 +269,24 @@ func (h *Health) reset(routeID string) {
 	}
 }
 
+// RateLimitedRoutes 站点当前因 429 处于冷却的出口数（任意路径范围）。非零时调度器拉长轮询间隔，
+// 免得回退到下一个出口后仍按原节奏请求，把出口一个个都轮封。
+func (h *Health) RateLimitedRoutes(siteID string) int {
+	if h == nil || siteID == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	routes := map[string]bool{}
+	for key, until := range h.until {
+		if key.site == siteID && until.After(now) {
+			routes[key.route] = true
+		}
+	}
+	return len(routes)
+}
+
 // Cooling 出口对该请求剩余的冷却时间（取连接冷却与限流冷却的较大者）。
 func (h *Health) Cooling(siteID, routeID, rawURL string) time.Duration {
 	return h.cooling(coolKey{route: routeID}, coolKey{route: routeID, scope: hostOf(rawURL)}, limitKey(siteID, routeID, rawURL))

@@ -270,6 +270,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			nextAllowed = earliest
 		} else {
 			failures = 0
+			earliest = later(earliest, throttled(lastArrival, interval, e.egressHealth.RateLimitedRoutes(runner.site.ID)))
 		}
 		plan(interval, earliest)
 	}

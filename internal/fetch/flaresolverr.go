@@ -21,7 +21,13 @@ type FlareSolverrClient struct {
 	endpoint   string
 	httpClient *http.Client
 	maxTimeout time.Duration
+	// slots 限制并发：每个请求在共享的 FlareSolverr 容器里开一个 Chrome 标签页，
+	// 多个 Cloudflare 站点的 cf_clearance 同时过期时曾把标签页挤崩。
+	slots chan struct{}
 }
+
+// flareConcurrency FlareSolverr 同时处理的请求数上限。
+const flareConcurrency = 3
 
 // NewFlareSolverrClient endpoint 形如 http://127.0.0.1:8191。
 func NewFlareSolverrClient(endpoint string, maxTimeout time.Duration) *FlareSolverrClient {
@@ -29,6 +35,7 @@ func NewFlareSolverrClient(endpoint string, maxTimeout time.Duration) *FlareSolv
 		endpoint:   strings.TrimRight(endpoint, "/") + "/v1",
 		httpClient: &http.Client{Timeout: maxTimeout + 15*time.Second},
 		maxTimeout: maxTimeout,
+		slots:      make(chan struct{}, flareConcurrency),
 	}
 }
 
@@ -107,6 +114,12 @@ func (c *FlareSolverrClient) Do(ctx context.Context, session *Session, req *Requ
 		return nil, err
 	}
 	payload.Proxy = proxy
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	for _, cookie := range session.Cookies() {
 		payload.Cookies = append(payload.Cookies, flareCookie{Name: cookie.Name, Value: cookie.Value})
 	}
