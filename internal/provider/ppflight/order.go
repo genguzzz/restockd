@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
@@ -42,11 +43,21 @@ const (
 )
 
 var (
-	pidPattern     = regexp.MustCompile(`[?&]pid=(\d+)`)
-	invoicePattern = regexp.MustCompile(`/invoices?/(\d+)`)
-	uuidPattern    = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	pidPattern = regexp.MustCompile(`[?&]pid=(\d+)`)
+	// invoicePattern 账单页：旧账单是数字 ID，2026-12 起是 UUID（/dashboard/invoices/f3b9a590-…）。
+	invoicePattern = regexp.MustCompile(`/invoices?/([0-9A-Za-z][0-9A-Za-z-]*)`)
+	// invoiceLinkPattern 页面里的账单链接（排队页跳转 / 链接）。
+	invoiceLinkPattern = regexp.MustCompile(`/dashboard/invoices/([0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+)`)
+	uuidPattern        = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
 	errUnrecognizedResult = errors.New("unrecognized checkout result")
+)
+
+// 下单排队（高峰时结算 303 到 /purchase-queue/<token>，排到后跳账单页）的跟进节奏：
+// 订单已提交、站点会自己出账单，等不到也按已下单处理，不能重下。
+var (
+	queuePollInterval = 2 * time.Second
+	queueWait         = 60 * time.Second
 )
 
 // checkout 准备好的结算表单。
@@ -482,6 +493,8 @@ func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *f
 	}
 	path := parsed.Path
 	switch {
+	case strings.HasPrefix(path, "/purchase-queue/"):
+		return p.followQueue(ctx, env, target, result)
 	case isLoginURL(target):
 		return result, fmt.Errorf("%w: checkout redirected to login", provider.ErrSessionExpired)
 	case path == "/" || strings.HasPrefix(path, "/buy"):
@@ -506,6 +519,59 @@ func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *f
 		return result, nil
 	}
 	return result, fmt.Errorf("%w: checkout redirected to unexpected internal page %s", provider.ErrOrderRejected, path)
+}
+
+// followQueue 跟进下单排队页直到跳到账单页。排队页本身不是失败：结算已被站点接受。
+//   - 跳到 / 链到账单页：成功，记账单号；
+//   - 跳回套餐页 / 首页：排队后被拒（售罄等），读提示；跳登录：会话失效；
+//   - 等到 queueWait 还在排队：按已下单返回（附排队页地址），避免重复下单。
+func (p *Provider) followQueue(ctx context.Context, env provider.Env, queueURL string, result domain.OrderResult) (domain.OrderResult, error) {
+	deadline := time.Now().Add(queueWait)
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			if time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				result.PayURL, result.Message = queueURL, "order queued by site, invoice not seen yet (check invoices)"
+				return result, nil
+			case <-time.After(queuePollInterval):
+			}
+		}
+		page, err := p.get(ctx, env, queueURL)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		final := cmp.Or(page.URL, queueURL)
+		finalPath := pathOf(final)
+		if match := invoicePattern.FindStringSubmatch(finalPath); match != nil && strings.Contains(finalPath, "/invoice") {
+			result.InvoiceID, result.PayURL, result.Message = match[1], final, "order placed via purchase queue, invoice unpaid"
+			return result, nil
+		}
+		if match := invoiceLinkPattern.FindSubmatch(page.Body); match != nil {
+			result.InvoiceID = string(match[1])
+			result.PayURL = htmlutil.Resolve(p.baseURL+"/", "/dashboard/invoices/"+result.InvoiceID)
+			result.Message = "order placed via purchase queue, invoice unpaid"
+			return result, nil
+		}
+		switch {
+		case isLoginURL(final):
+			return result, fmt.Errorf("%w: purchase queue redirected to login", provider.ErrSessionExpired)
+		case finalPath == "/" || strings.HasPrefix(finalPath, "/buy"):
+			message := pageMessage(page.Body)
+			lower := strings.ToLower(message)
+			if strings.Contains(lower, "sold out") || strings.Contains(lower, "out of stock") || strings.Contains(message, "售罄") {
+				return result, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+			}
+			return result, fmt.Errorf("%w: purchase queue returned to %s: %s", provider.ErrOrderRejected, finalPath, cmp.Or(message, "no message"))
+		}
+	}
+	env.Logger().Warn("ppflight purchase queue still pending", "queue", queueURL, "err", lastErr)
+	result.PayURL, result.Message = queueURL, "order queued by site, invoice not seen yet (check invoices)"
+	return result, nil
 }
 
 func jsonMessage(body []byte) string {

@@ -277,3 +277,64 @@ func TestCheckoutResultReturnsToConfigure(t *testing.T) {
 		t.Fatalf("invoice: %+v %v", result, err)
 	}
 }
+
+func TestCheckoutResultFollowsPurchaseQueue(t *testing.T) {
+	queuePollInterval, queueWait = 10*time.Millisecond, 200*time.Millisecond
+	const invoice = "f3b9a590-4801-40a8-b809-4078ae031f57"
+	var polls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/purchase-queue/ready", func(w http.ResponseWriter, r *http.Request) {
+		if polls++; polls < 3 {
+			_, _ = io.WriteString(w, "<html><body>Processing your order…</body></html>")
+			return
+		}
+		http.Redirect(w, r, "/dashboard/invoices/"+invoice, http.StatusFound)
+	})
+	mux.HandleFunc("/purchase-queue/link", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `<html><body><a href="/dashboard/invoices/`+invoice+`">View invoice</a></body></html>`)
+	})
+	mux.HandleFunc("/purchase-queue/stuck", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "<html><body>Processing your order…</body></html>")
+	})
+	mux.HandleFunc("/purchase-queue/rejected", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/buy?locale=en_US", http.StatusFound)
+	})
+	mux.HandleFunc("/dashboard/invoices/", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "<html><body>Invoice INV-005318</body></html>")
+	})
+	mux.HandleFunc("/buy", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "<html><body>buy</body></html>")
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	site := domain.Site{ID: "ppflight", Name: "PPFlight", Kind: Kind, BaseURL: server.URL}
+	inst, err := provider.New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := inst.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: session}
+	checkout := func(token string) (domain.OrderResult, error) {
+		resp := &fetch.Response{StatusCode: http.StatusSeeOther, Header: http.Header{"Location": {server.URL + "/purchase-queue/" + token}}}
+		return p.checkoutResult(context.Background(), env, resp, domain.Quote{})
+	}
+	for _, token := range []string{"ready", "link"} {
+		result, err := checkout(token)
+		if err != nil || result.InvoiceID != invoice || !strings.HasSuffix(result.PayURL, "/dashboard/invoices/"+invoice) {
+			t.Fatalf("%s: %+v %v", token, result, err)
+		}
+	}
+	if polls != 3 {
+		t.Fatalf("polls = %d, want 3", polls)
+	}
+	// 一直排队：按已下单返回，不报错（避免重复下单）。
+	result, err := checkout("stuck")
+	if err != nil || result.InvoiceID != "" || !strings.Contains(result.PayURL, "/purchase-queue/stuck") {
+		t.Fatalf("stuck: %+v %v", result, err)
+	}
+	if _, err := checkout("rejected"); !errors.Is(err, provider.ErrOrderRejected) {
+		t.Fatalf("rejected: %v", err)
+	}
+}
