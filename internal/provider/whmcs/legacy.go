@@ -232,6 +232,7 @@ func (p *Provider) probeStocks(ctx context.Context, env provider.Env, products [
 		if err != nil {
 			env.Logger().Warn("whmcs add-to-cart stock probe failed", "product", products[index].ID, "error", err)
 			products[index].Stock.Reason = "probe failed: " + err.Error()
+			fetch.NoteDegraded(ctx, "部分商品库存探测失败")
 			break
 		}
 		products[index].Stock = stock

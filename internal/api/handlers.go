@@ -820,3 +820,13 @@ func (s *Server) handleVerifyPhone(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, newAccountDTO(account))
 }
+
+// handleSLA 站点轮询可用性：?hours=72&buckets=72&site_id=（指定站点时附异常轮询明细）。
+func (s *Server) handleSLA(w http.ResponseWriter, r *http.Request) {
+	report, err := s.engine.SLA(r.Context(), queryInt(r, "hours", 72), queryInt(r, "buckets", 72), r.URL.Query().Get("site_id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}

@@ -14,6 +14,7 @@ import type {
   StockWindow,
   StockWindowQuery,
   StockWindowsResult,
+  SlaReport,
   ProviderMeta,
   Quote,
   Settings,
@@ -76,6 +77,11 @@ export const productsApi = {
 export const stockApi = {
   /** 跨站点 / 商品的在售期（补货统计） */
   windows: (query: StockWindowQuery = {}) => http.get<StockWindowsResult>('/api/stock-windows', { ...query }),
+}
+
+export const slaApi = {
+  /** 站点轮询可用性；指定 site_id 时附异常轮询明细 */
+  report: (query: { hours: number; buckets: number; site_id?: string }) => http.get<SlaReport>('/api/sla', { ...query }),
 }
 
 export const accountsApi = {

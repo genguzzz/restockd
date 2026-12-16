@@ -162,7 +162,7 @@ func (e *Engine) Stop() {
 	e.wg.Wait()
 }
 
-// housekeeping 定期清理过期的事件、订单与在售期记录。
+// housekeeping 定期清理过期的事件、订单、在售期与轮询记录。
 func (e *Engine) housekeeping() {
 	defer e.wg.Done()
 	ticker := time.NewTicker(6 * time.Hour)
@@ -180,6 +180,9 @@ func (e *Engine) housekeeping() {
 			}
 			if err := e.store.PruneStockWindows(e.rootCtx, time.Now().Add(-stockWindowRetention)); err != nil {
 				e.log.Warn("prune stock windows", "err", err)
+			}
+			if err := e.store.PrunePollSamples(e.rootCtx, time.Now().Add(-pollSampleRetention)); err != nil {
+				e.log.Warn("prune poll samples", "err", err)
 			}
 		}
 	}

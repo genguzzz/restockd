@@ -50,6 +50,7 @@ type pollResult struct {
 func (e *Engine) ReloadSite(site domain.Site) error {
 	e.StopSite(site.ID)
 	if !site.Enabled {
+		e.markPaused(site.ID)
 		return nil
 	}
 	instance, err := provider.New(site)
@@ -250,6 +251,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			// 有人来看：无关注站点立即刷一次。
 		}
 		pollCtx, probe := fetch.WithProbe(ctx)
+		pollCtx, report := fetch.WithReport(pollCtx)
 		started := time.Now()
 		products, err := e.pollSite(pollCtx, runner, failures)
 		// 只用对齐轮询的样本：它们与下一轮的连接状态一致（间隔短于连接空闲回收时复用、长于时重连）；
@@ -279,6 +281,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			earliest = later(earliest, throttled(lastArrival, interval, e.egressHealth.RateLimitedRoutes(runner.site.ID)))
 		}
 		plan(interval, earliest)
+		e.recordPoll(runner.site.ID, started, slot, products, err, report)
 	}
 }
 

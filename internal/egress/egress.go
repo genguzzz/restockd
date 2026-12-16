@@ -364,11 +364,15 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	}
 	candidates := make([]Route, 0, len(c.Routes))
 	var soonest time.Duration
+	var skipped []string
 	for _, route := range c.Routes {
 		wait := c.Health.Cooling(c.SiteID, route.ID, req.URL)
 		if wait <= 0 {
 			candidates = append(candidates, route)
 			continue
+		}
+		if len(candidates) == 0 {
+			skipped = append(skipped, route.ID)
 		}
 		if soonest == 0 || wait < soonest {
 			soonest = wait
@@ -378,11 +382,16 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		// 全部冷却：不发请求。被限流的页面再访问只会让站点重新计时。
 		return nil, fmt.Errorf("all egress routes cooling down: %w", &fetch.RateLimitError{RetryAfter: soonest})
 	}
+	for _, id := range skipped {
+		// 首选出口还在冷却（被限流 / 拦截 / 连不上）：本轮能成功也只是靠备用出口，算降级。
+		fetch.NoteDegraded(ctx, "出口 "+id+" 冷却中")
+	}
 	var resp *fetch.Response
 	var err error
 	for i, route := range candidates {
 		resp, err = c.attempt(ctx, session, req, route)
 		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && isTransientGateway(resp)) {
+			fetch.NoteRoute(ctx, route.ID)
 			return resp, nil
 		}
 		reason, ok := c.fallbackReason(ctx, req, route, resp, err)
@@ -396,8 +405,12 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 				if c.Log != nil {
 					c.Log.Info("egress retry", "site", c.SiteID, "route", route.ID, "reason", reason, "delay", delay, "err", err)
 				}
+				fetch.NoteDegraded(ctx, "出口 "+route.ID+" 重试（"+reason+"）")
 				if sleepContext(ctx, delay) {
 					resp, err = c.attempt(ctx, session, req, route)
+				}
+				if err == nil && resp != nil && !fetch.IsCloudflareBlock(resp) && !isTransientGateway(resp) {
+					fetch.NoteRoute(ctx, route.ID)
 				}
 			}
 			return resp, err
@@ -405,6 +418,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		if c.Log != nil {
 			c.Log.Info("egress fallback", "site", c.SiteID, "route", route.ID, "next", candidates[i+1].ID, "reason", reason, "err", err)
 		}
+		fetch.NoteDegraded(ctx, "出口 "+route.ID+" "+reason+"，改走 "+candidates[i+1].ID)
 	}
 	return resp, err
 }
@@ -482,6 +496,7 @@ func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req
 		if c.Log != nil {
 			c.Log.Info("cloudflare challenge solving", "site", c.SiteID, "route", route.ID, "host", host, "url", browserReq.URL)
 		}
+		fetch.NoteChallenge(ctx)
 		resp, bErr := c.Browser.Do(ctx, session, browserReq, route.Proxy)
 		if bErr != nil {
 			return Clearance{}, bErr

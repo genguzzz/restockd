@@ -132,6 +132,16 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 （`site_id`、`id`、`name`、`group`、`category`、`region`、`line`、`url`、`status`、`price`），已下架的商品不在其中。
 单个商品的在售期也可用 `GET /api/sites/{site_id}/products/{product_id}/stock-history?limit=`（默认 100）。
 
+**站点可用性（SLA）**：`GET /api/sla?hours=72&buckets=72&site_id=` → `{"since", "until", "step_sec", "generated_at", "sites": SiteSla[]}`。
+每次整站轮询记一条（保留 8 天），按时长加权还原成状态时间线：
+`up` 正常（首选出口一次成功）、`degraded` 降级（拿到数据但靠备用出口 / 重试 / 首选出口冷却中 / 部分数据缺失）、
+`down` 不可用（轮询失败，库存停在上次成功时）、`paused` 已停用（手动停用站点期间）、`nodata` 无数据（服务没在运行、调度卡住）。
+`hours` 1–168，`buckets` 12–720（桶宽取整到分钟、边界对齐）。时间桶多一个 `partial`（部分不可用：失败累计 ≥ 2 分钟但不到一半；
+不到 2 分钟的短暂失败算降级，仍计入不可用时长）。`uptime` =（正常 + 降级）÷ 有数据时长，`healthy` = 正常 ÷ 有数据时长，
+停用与无数据都不计入。每站点还有时长分项、轮询 / 失败 / 降级次数、成功耗时 P50 / P95、失败原因与出口计数、`outages`（中断次数）；
+指定 `site_id` 时另附 `incidents`（连续同类异常合并的事件）与 `samples`（异常轮询明细，最近 300 条）。
+失败原因键：`cooling`、`rate_limited`、`blocked`、`challenge`、`session`、`timeout`、`http_5xx`、`http_4xx`、`network`、`error`。
+
 ## Account（托管账号）
 
 `GET /api/accounts?site_id=` → `Account[]`；`POST /api/accounts`；`PUT /api/accounts/{id}`；`DELETE /api/accounts/{id}`。

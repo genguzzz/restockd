@@ -494,3 +494,36 @@ type StockHistory struct {
 	// Restocks30d 近 30 天补货次数（不含 Baseline）。
 	Restocks30d int `json:"restocks_30d"`
 }
+
+// PollState 一次整站轮询的结果，用于可用性（SLA）统计。
+type PollState string
+
+const (
+	// PollUp 首选出口一次成功。
+	PollUp PollState = "up"
+	// PollDegraded 成功但打了折扣：靠备用出口 / 重试 / 首选出口冷却中 / 部分数据缺失。
+	PollDegraded PollState = "degraded"
+	// PollDown 失败：本轮没有拿到新数据，库存停留在上次成功时。
+	PollDown PollState = "down"
+	// PollPaused 站点被手动停用（标记，不是一次轮询）：从此刻起到重新启用后的第一轮都算停用，不计入可用率。
+	PollPaused PollState = "paused"
+)
+
+// PollSample 一次整站轮询的记录。At 为开始时刻，NextAt 为当时排定的下一轮抵达时刻：
+// 本记录的状态一直有效到下一条记录（或 NextAt 加宽限仍无新记录 → 视为无数据，如服务停止 / 站点停用）。
+type PollSample struct {
+	SiteID     string    `json:"site_id"`
+	At         time.Time `json:"at"`
+	NextAt     time.Time `json:"next_at"`
+	State      PollState `json:"state"`
+	DurationMs int64     `json:"duration_ms"`
+	Products   int       `json:"products"`
+	// Route 成功响应所用出口。
+	Route string `json:"route,omitempty"`
+	// Reason 失败分类（timeout / rate_limited / blocked …）或降级原因（多条以「；」分隔）。
+	Reason string `json:"reason,omitempty"`
+	// Detail 失败时的错误原文（截断）。
+	Detail string `json:"detail,omitempty"`
+	// Challenges 本轮实际过 Cloudflare 质询次数。
+	Challenges int `json:"challenges,omitempty"`
+}

@@ -547,3 +547,101 @@ export interface UpdateState extends UpdateInfo {
   last?: UpgradeResult
   can_apply: boolean
 }
+
+// ---- 站点可用性（SLA） ----
+
+/** 单次轮询状态 */
+export type PollState = 'up' | 'degraded' | 'down' | 'paused'
+/** 时间桶 / 站点状态：多了 partial（部分不可用）与 nodata */
+export type SlaState = PollState | 'partial' | 'nodata'
+
+export interface PollSample {
+  site_id: string
+  at: string
+  next_at: string
+  state: PollState
+  duration_ms: number
+  products: number
+  route?: string
+  /** 失败分类键，或降级原因（多条以「；」分隔） */
+  reason?: string
+  detail?: string
+  challenges?: number
+}
+
+export interface SlaBucket {
+  start: string
+  state: SlaState
+  up_sec: number
+  degraded_sec: number
+  down_sec: number
+  nodata_sec: number
+  paused_sec: number
+  polls: number
+  failed: number
+  degraded: number
+  reason?: string
+}
+
+export interface SlaIncident {
+  kind: 'down' | 'degraded'
+  start: string
+  end: string
+  ongoing: boolean
+  polls: number
+  reason: string
+  detail?: string
+}
+
+export interface SlaCount {
+  key: string
+  count: number
+}
+
+export interface SiteSla {
+  site_id: string
+  name: string
+  kind: string
+  enabled: boolean
+  interval_sec: number
+  state: Exclude<SlaState, 'partial'>
+  state_since?: string
+  state_reason?: string
+  last_success?: string
+  last_poll?: string
+  /** (正常 + 降级) / 有数据时长，0–100；无数据时缺省 */
+  uptime?: number
+  /** 正常 / 有数据时长 */
+  healthy?: number
+  /** 有数据时长 / 窗口时长 */
+  coverage: number
+  up_sec: number
+  degraded_sec: number
+  down_sec: number
+  nodata_sec: number
+  /** 手动停用时长（不计入可用率） */
+  paused_sec: number
+  polls: number
+  failed: number
+  degraded: number
+  challenges: number
+  latency_p50_ms: number
+  latency_p95_ms: number
+  buckets: SlaBucket[]
+  /** 窗口内不可用事件数 */
+  outages: number
+  /** 事件（新的在前，只在指定站点时返回） */
+  incidents?: SlaIncident[]
+  reasons: SlaCount[]
+  routes: SlaCount[]
+  /** 异常轮询明细（只在指定站点时返回） */
+  samples?: PollSample[]
+}
+
+export interface SlaReport {
+  since: string
+  until: string
+  step_sec: number
+  generated_at: string
+  sites: SiteSla[]
+}

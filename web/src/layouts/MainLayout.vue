@@ -17,6 +17,7 @@ import {
   ReceiptOutline,
   ServerOutline,
   SettingsOutline,
+  PulseOutline,
   StatsChartOutline,
 } from '@vicons/ionicons5'
 import { authApi } from '@/api'
@@ -42,6 +43,7 @@ const menuOptions = computed<MenuOption[]>(() => [
   { key: 'dashboard', label: link('dashboard', '概览'), icon: icon(GridOutline) },
   { key: 'products', label: link('products', '商品'), icon: icon(CartOutline) },
   { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
+  { key: 'sla', label: link('sla', '可用性'), icon: icon(PulseOutline) },
   { key: 'watches', label: link('watches', '关注与锁单'), icon: icon(ListOutline) },
   { key: 'orders', label: link('orders', '订单'), icon: icon(ReceiptOutline) },
   { key: 'accounts', label: link('accounts', '账号'), icon: icon(PeopleOutline) },

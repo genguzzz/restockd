@@ -55,6 +55,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(site_id, product_id, cre
 	},
 	// v2 → v3：在售期表（商品补货历史），用现有补货 / 售罄事件回填。
 	migrateStockWindows,
+	// v3 → v4：轮询记录表（站点可用性 SLA）。
+	migratePollSamples,
 }
 
 // addColumn 列不存在时补列。
