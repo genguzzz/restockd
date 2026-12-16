@@ -28,6 +28,8 @@ import { toSiteInput, upsertSite, useProviders, useSites } from '@/composables/u
 import { egressOptions } from '@/utils/egress'
 import { challengeKindMeta, metaOf } from '@/utils/labels'
 import { URL_TEXT } from '@/utils/placeholders'
+import { siteTagDef, tagCounts, tagSelectOptions } from '@/utils/siteTags'
+import { renderTagChip, renderTagOption } from '@/utils/siteTagRender'
 import QuickIntervalButtons from './QuickIntervalButtons.vue'
 import SchemaForm from './SchemaForm.vue'
 
@@ -67,8 +69,13 @@ const loadHiddenNames = async (siteId: string) => {
 }
 
 function emptyInput(): SiteInput {
-  return { kind: '', name: '', base_url: '', config: {}, interval_sec: DEFAULT_INTERVAL_SEC, fetch_mode: 'direct', egress: [], monitor_account_id: '', enabled: true }
+  return { kind: '', name: '', base_url: '', config: {}, interval_sec: DEFAULT_INTERVAL_SEC, fetch_mode: 'direct', egress: [], monitor_account_id: '', tags: [], enabled: true }
 }
+
+// 商家标签：内置标签分组列出（带各标签已用于几个站点），其它站点用过的自定义标签也列出；可直接输入新标签
+const usedTags = computed(() => tagCounts(sites.value))
+const tagOptions = computed(() => tagSelectOptions([...usedTags.value.keys(), ...(form.value.tags ?? [])], usedTags.value))
+const selectedHints = computed(() => (form.value.tags ?? []).map((tag) => siteTagDef(tag)).filter((def) => def.group !== 'custom'))
 
 const selectedProvider = computed<ProviderMeta | undefined>(() => providerOf(form.value.kind))
 const minInterval = computed<number>(() => selectedProvider.value?.min_interval_sec || 1)
@@ -169,6 +176,25 @@ const submit = async () => {
         <n-form-item label="站点地址" required>
           <n-input v-model:value="form.base_url" :placeholder="URL_TEXT.site" />
         </n-form-item>
+        <n-form-item label="商家标签" :show-feedback="false" class="tags-item">
+          <div class="tags-field">
+            <n-select
+              v-model:value="form.tags"
+              multiple
+              filterable
+              tag
+              clearable
+              :options="tagOptions"
+              :render-label="renderTagOption"
+              :render-tag="renderTagChip"
+              :max-tag-count="8"
+              placeholder="可多选；没有合适的直接输入回车新建"
+            />
+            <div v-if="selectedHints.length" class="tags-preview">
+              <n-text v-for="def in selectedHints" :key="def.key" depth="3" class="tag-hint">{{ def.label }}：{{ def.hint }}</n-text>
+            </div>
+          </div>
+        </n-form-item>
         <SchemaForm v-if="selectedProvider" v-model="form.config" :fields="selectedProvider.config_fields" />
         <n-form-item label="轮询间隔" :feedback="selectedProvider ? `最小 ${selectedProvider.min_interval_sec} 秒` : undefined">
           <n-input-number :value="form.interval_sec" :min="minInterval" style="width: 100%" @update:value="setIntervalSec">
@@ -243,6 +269,24 @@ const submit = async () => {
 }
 .hidden-name {
   word-break: break-word;
+}
+.tags-item {
+  margin-bottom: 18px;
+}
+.tags-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.tags-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tag-hint {
+  font-size: 12px;
+  line-height: 1.5;
 }
 .provider {
   margin-bottom: 16px;

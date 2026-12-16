@@ -56,6 +56,7 @@
   "fetch_mode": "flaresolverr",
   "egress": ["dmit", "direct"],
   "monitor_account_id": "",
+  "tags": ["veteran", "cn-optimized"],
   "hidden_products": ["99"],
   "enabled": true,
   "last_poll_at": "2026-11-24T07:40:00Z",
@@ -74,6 +75,9 @@
 非幂等请求只在连接未建立时换出口；所有出口都在冷却时直接返回限流错误、不发请求。站点显式指定的出口都不可用时报错，不会偷偷回落直连。
 FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各站点的 `egress` 中移除。
 `monitor_account_id` 必须是本站点的账号。
+`tags` 商家标签，只用于展示与筛选：内置键（`giant` 顶级大厂、`veteran` 老牌、`new` 新商家、`lingche` 灵车、`runaway-risk`、`oversold`、
+`strict-risk`、`good-support`、`slow-support`、`cn-owned`、`foreign`、`indie`、`sellout`、`heirloom`、`flash-sale`、`cheap`、`cn-optimized`、
+`residential`、`big-bandwidth`，中文名与说明在前端 `web/src/utils/siteTags.ts`）或任意自定义文字；保存时去空白、去重，最多 16 个、每个不超过 20 字。
 
 ## Product（商品快照）
 

@@ -193,6 +193,8 @@ type Site struct {
 	// Egress 出口优先级（egress 登记的出口 ID，"direct" 为直连）；空表示用全局默认。出错按顺序回退。
 	Egress         []string `json:"egress,omitempty"`
 	MonitorAccount string   `json:"monitor_account_id,omitempty"`
+	// Tags 商家标签（内置键如 lingche / veteran，或用户自定义文字），只用于展示与筛选。
+	Tags []string `json:"tags,omitempty"`
 	// HiddenProducts 用户隐藏的商品 ID：不列出、不通知、不自动锁单（只经隐藏 / 取消隐藏接口修改）。
 	HiddenProducts  []string  `json:"hidden_products,omitempty"`
 	Enabled         bool      `json:"enabled"`

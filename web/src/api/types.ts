@@ -76,6 +76,8 @@ export interface Site {
   /** 出口优先级（出口 ID，'direct' 为直连），空表示用全局默认；出错按顺序回退 */
   egress?: string[]
   monitor_account_id?: string
+  /** 商家标签：内置键（见 utils/siteTags）或自定义文字 */
+  tags?: string[]
   enabled: boolean
   /** Go time.Time 总会返回，零值 0001-01-01T00:00:00Z 表示从未 / 未排期，用 hasTime 判断 */
   last_poll_at: string
@@ -92,7 +94,7 @@ export interface Site {
 
 export type SiteInput = Pick<
   Site,
-  'kind' | 'name' | 'base_url' | 'config' | 'interval_sec' | 'fetch_mode' | 'egress' | 'monitor_account_id' | 'enabled'
+  'kind' | 'name' | 'base_url' | 'config' | 'interval_sec' | 'fetch_mode' | 'egress' | 'monitor_account_id' | 'tags' | 'enabled'
 >
 
 export interface Choice {

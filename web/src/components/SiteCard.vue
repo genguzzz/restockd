@@ -1,46 +1,27 @@
 <script setup lang="ts">
-// 单个站点卡片：启停、轮询间隔快捷设置、出口、轮询状态、立即轮询 / 编辑 / 删除
+// 单个站点卡片：标签、启停、轮询间隔快捷设置、出口、轮询状态、立即轮询 / 编辑 / 删除
 import { computed } from 'vue'
-import { NButton, NCard, NEllipsis, NSpace, NSwitch, NTag, NText, useMessage } from 'naive-ui'
-import { sitesApi } from '@/api'
-import type { EgressProxy, ProviderMeta, Site, SiteInput } from '@/api/types'
-import { useAction, useBusy } from '@/composables/useAsync'
-import { removeSite, toSiteInput, upsertSite } from '@/composables/useSites'
+import { NButton, NCard, NEllipsis, NSpace, NSwitch, NTag, NText } from 'naive-ui'
+import type { EgressProxy, ProviderMeta, Site } from '@/api/types'
+import { useSiteOps } from '@/composables/useSiteOps'
 import { egressLabel } from '@/utils/egress'
 import { formatInterval } from '@/utils/format'
 import { fetchModeMeta, metaOf } from '@/utils/labels'
 import ConfirmButton from './ConfirmButton.vue'
 import QuickIntervalButtons from './QuickIntervalButtons.vue'
+import SiteTags from './SiteTags.vue'
 import TimeAgo from './TimeAgo.vue'
 
 const props = defineProps<{ site: Site; provider?: ProviderMeta; proxies: EgressProxy[] }>()
-const emit = defineEmits<{ (e: 'edit'): void }>()
+const emit = defineEmits<{ edit: []; tag: [tag: string] }>()
 
-const message = useMessage()
-const act = useAction()
-const { isBusy, track } = useBusy()
+const { busy, setEnabled, setIntervalSec, pollNow, remove } = useSiteOps()
 const fetchMode = computed(() => metaOf(fetchModeMeta, props.site.fetch_mode))
 const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLabel(id, props.proxies)).join(' → '))
-
-const save = async (key: string, patch: Partial<SiteInput>, success: string) => {
-  const saved = await track(key, () => act(() => sitesApi.update(props.site.id, { ...toSiteInput(props.site), ...patch }), success))
-  if (saved) upsertSite(saved)
-}
-const toggleEnabled = (enabled: boolean) => save('enabled', { enabled }, enabled ? '已启用' : '已停用')
-const setIntervalSec = (sec: number) => save('interval', { interval_sec: sec }, `已改为每 ${formatInterval(sec)}`)
-
-const pollNow = async () => {
-  const result = await track('poll', () => act(() => sitesApi.poll(props.site.id)))
-  if (result) message.success(`轮询完成，共 ${result.products} 个商品`)
-}
-
-const remove = async () => {
-  if (await act(() => sitesApi.remove(props.site.id), '已删除')) removeSite(props.site.id)
-}
 </script>
 
 <template>
-  <n-card size="small">
+  <n-card size="small" :class="{ disabled: !site.enabled }">
     <template #header>
       <div class="title">
         <span>{{ site.name }}</span>
@@ -48,9 +29,10 @@ const remove = async () => {
       </div>
     </template>
     <template #header-extra>
-      <n-switch :value="site.enabled" :loading="isBusy('enabled')" size="small" @update:value="toggleEnabled" />
+      <n-switch :value="site.enabled" :loading="busy(site, 'enabled')" size="small" @update:value="(on: boolean) => setEnabled(site, on)" />
     </template>
     <div class="info">
+      <site-tags v-if="site.tags?.length" :tags="site.tags" clickable @select="(tag: string) => emit('tag', tag)" />
       <a :href="site.base_url" target="_blank" rel="noopener noreferrer" class="link">{{ site.base_url }}</a>
       <n-space :size="6" align="center">
         <n-tag size="small" :type="fetchMode.type" :bordered="false">{{ fetchMode.label }}</n-tag>
@@ -58,8 +40,8 @@ const remove = async () => {
         <QuickIntervalButtons
           :value="site.interval_sec"
           :min-sec="provider?.min_interval_sec"
-          :disabled="isBusy('interval')"
-          @select="setIntervalSec"
+          :disabled="busy(site, 'interval')"
+          @select="(sec: number) => setIntervalSec(site, sec)"
         />
       </n-space>
       <n-text v-if="egressText" depth="3" class="small">出口：{{ egressText }}</n-text>
@@ -76,9 +58,9 @@ const remove = async () => {
     </div>
     <template #action>
       <n-space justify="end" :size="8">
-        <n-button size="small" :loading="isBusy('poll')" @click="pollNow">立即轮询</n-button>
+        <n-button size="small" :loading="busy(site, 'poll')" @click="pollNow(site)">立即轮询</n-button>
         <n-button size="small" @click="emit('edit')">编辑</n-button>
-        <ConfirmButton text="删除" type="error" secondary confirm="删除站点会同时删除其账号、关注规则和商品快照，确定？" :action="remove" />
+        <ConfirmButton text="删除" type="error" secondary confirm="删除站点会同时删除其账号、关注规则和商品快照，确定？" :action="() => remove(site)" />
       </n-space>
     </template>
   </n-card>
@@ -106,5 +88,8 @@ const remove = async () => {
 }
 .small {
   font-size: 12px;
+}
+.disabled {
+  opacity: 0.72;
 }
 </style>

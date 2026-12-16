@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/provider"
@@ -29,6 +30,11 @@ func (e *Engine) SaveSite(ctx context.Context, site domain.Site) (domain.Site, e
 		return domain.Site{}, invalidf("invalid base_url %q", site.BaseURL)
 	}
 	site.BaseURL = strings.TrimRight(site.BaseURL, "/")
+	tags, err := normalizeTags(site.Tags)
+	if err != nil {
+		return domain.Site{}, err
+	}
+	site.Tags = tags
 	for _, field := range meta.ConfigFields {
 		if field.Required && strings.TrimSpace(site.Config[field.Key]) == "" {
 			return domain.Site{}, invalidf("config %s (%s) is required", field.Key, field.Label)
@@ -258,4 +264,29 @@ func newID() string {
 	buf := make([]byte, 6)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
+}
+
+// 站点标签上限：个数与单个长度（按字符计）。
+const (
+	maxSiteTags   = 16
+	maxSiteTagLen = 20
+)
+
+// normalizeTags 去首尾空白、去空、去重（保持顺序），超过上限报错。
+func normalizeTags(tags []string) ([]string, error) {
+	var out []string
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" || slices.Contains(out, tag) {
+			continue
+		}
+		if utf8.RuneCountInString(tag) > maxSiteTagLen {
+			return nil, invalidf("tag %q is longer than %d characters", tag, maxSiteTagLen)
+		}
+		out = append(out, tag)
+	}
+	if len(out) > maxSiteTags {
+		return nil, invalidf("at most %d tags per site", maxSiteTags)
+	}
+	return out, nil
 }

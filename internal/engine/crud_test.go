@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -78,5 +79,25 @@ func TestDeleteSiteDropsCachedSessions(t *testing.T) {
 	defer engine.mu.RUnlock()
 	if len(engine.sessions) != 0 {
 		t.Fatalf("cached sessions survived site deletion: %v", engine.sessions)
+	}
+}
+
+func TestNormalizeTags(t *testing.T) {
+	got, err := normalizeTags([]string{" lingche ", "", "veteran", "lingche", "自定义"})
+	if err != nil || strings.Join(got, ",") != "lingche,veteran,自定义" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if _, err := normalizeTags([]string{strings.Repeat("长", 21)}); err == nil {
+		t.Fatal("want error for long tag")
+	}
+	many := make([]string, 17)
+	for i := range many {
+		many[i] = fmt.Sprint(i)
+	}
+	if _, err := normalizeTags(many); err == nil {
+		t.Fatal("want error for too many tags")
+	}
+	if got, _ := normalizeTags(nil); got != nil {
+		t.Fatalf("nil tags = %v", got)
 	}
 }
