@@ -10,7 +10,6 @@
 - **Misaka.io**（新 kind `misaka`）：逐个抓官网地区页（默认全部 38 个，`locations` 可缩小范围），监控各机房套餐库存与 USD 价格；仅监控，不支持登录下单。
 - **虫网 BUG NET**（bug.pw，paymenter）：Paymenter 默认主题的分类页按有无「结账」链接判断库存，整类都没有结账链接时改读商品详情页徽标；商品名里的数字不再被当成价格。
 - **六六云 666Clouds**（新类型 sixclouds）：解析 /shop 页内嵌的 Next.js 数据，按套餐监控库存数量（含不限量）与各周期人民币价格。
-- **ByteVirt**（whmcs，Lagom2）：21 个商品组，显示精确库存数；间隔 2 分钟，出口 direct → cox-lv → zouter（dmit 偶被 CF 质询）。
 - **ByteVirt**（新 Provider `bytevirt`）：读站点商店的整站目录 `/feeds/catalog.json`，一次请求拿到全部 VPS 的库存数与各周期价格
   （逐个抓 21 个商品组页会触发 Cloudflare 质询与 429）；间隔 1 分钟，出口 direct → zouter → cox-lv；锁单复用 WHMCS 流程。
 - **HighEndNetwork**（whmcs）：商品组页全部在 Cloudflare 质询后，fetch_mode flaresolverr，出口 cox-lv 优先；间隔 1 分钟。
@@ -21,16 +20,18 @@
 - **V.PS（xTom，vps.hosting）**：用现有 HostBill 适配器配 27 个地点子分类（Cloud / Performance / Edge / Mini / Nano / Storage），
   Cloudflare 托管质询经 FlareSolverr 过盾；HostBill 分类方块选择页的子分类现在取到正确的分类名，补了杜塞尔多夫、华沙、塔林、悉尼的地区识别。
 - **VPS.Taxi**（blesta，订单表单 vps，30 秒，直连优先）：Blesta 适配器支持表格形式的配置、无标签地点句、中文界面的周期与配置标签，非美国地点也能识别地区。
+- **Radonet**（WHMCS Lagom2，未开短网址，日本出口 zouter / kddi 免质询，direct 走 FlareSolverr 兜底）。
+- **SA.net** / Riven Cloud（WHMCS，cloud-server 两组）。
+- **TCSCloud** 台湾（WHMCS twenty-one，`billing.tcscloud.net`，未开短网址）。
+- **ZoroCloud**（WHMCS Lagom2，26 个 VPS 商品组，CNY，3 分钟一轮）。
+- **AkkoCloud**（whmcs，gid 7/17/26/27/28/29，CNY，60 秒，直连）。
+- **ATTVPS**（whmcs，us-fixed-home-ip-vps，USD，30 秒，直连）。
+- **Backwaves**（whmcs Lagom2，7 个 VPS 组，HKD，60 秒，直连）。
+- **Bocchi**（whmcs，东京 / 达拉斯两组，USD，60 秒，Cloudflare 托管质询，fetch_mode flaresolverr）。
 
 ### 改进
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
   规格识别 `vCore` 写法，CPU 型号里的 `v3` 不再被读成 3 核。
-- Radonet（WHMCS Lagom2，未开短网址，日本出口 zouter / kddi 免质询，direct 走 FlareSolverr 兜底）。
-- SA.net / Riven Cloud（WHMCS，cloud-server 两组）。
-- TCSCloud 台湾（WHMCS twenty-one，`billing.tcscloud.net`，未开短网址）。
-- ZoroCloud（WHMCS Lagom2，26 个 VPS 商品组，CNY，3 分钟一轮）。
-
-### 改进
 - WHMCS 规格识别支持「CPU | 2 vCore」「RAM | 1.5 GB」这类竖线分隔写法和 vCore；页面与商品名都不带地区时按商品组 slug
   （如 `japan-yokohama-softbank-biz-vps`、`hong-kong-broadband`）识别地区。
 - **轮询间隔不再有下限**：去掉各 Provider 的最小间隔，站点间隔设多少就按多少轮询（最小 1 秒）；各 Provider 只保留默认值。
@@ -43,12 +44,6 @@
 - FlareSolverr 的浏览器偶发崩溃（`invalid session id` / `tab crashed`）时 GET 请求自动重试一次，这类错误单次出现不再推送「轮询失败」。
 - WHMCS：旧版 standard_cart 卡片 id 是序号（product1、product2…）时，商品 ID 改取下单按钮里的 `pid`，多个商品组不再撞 ID、锁单不再加错商品
   （此类站点已有商品的 ID 会变）；识别 `.plan-name` / `.plan-price` / `.plan-specs` 套餐卡片和「vRAM 2GB」写法。
-
-### 新站点
-- AkkoCloud（whmcs，gid 7/17/26/27/28/29，CNY，60 秒，直连）。
-- ATTVPS（whmcs，us-fixed-home-ip-vps，USD，30 秒，直连）。
-- Backwaves（whmcs Lagom2，7 个 VPS 组，HKD，60 秒，直连）。
-- Bocchi（whmcs，东京 / 达拉斯两组，USD，60 秒，Cloudflare 托管质询，fetch_mode flaresolverr）。
 
 ## v0.9.1 - 2026-12-17
 
