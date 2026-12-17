@@ -192,7 +192,7 @@ func ParsePackages(body []byte, pageURL, currency string) (PackagesPage, error) 
 	if page.GroupID == "" {
 		page.GroupID = doc.Find(`input[name="group_id"]`).First().AttrOr("value", "")
 	}
-	page.Title = htmlutil.CleanText(doc.Find(".title h3").First().Text())
+	page.Title = htmlutil.CleanText(doc.Find(".title h3, .section-title h3").First().Text())
 	form := formLabel(pageURL)
 	cards := doc.Find(".package-boxes .package")
 	if cards.Length() == 0 {
@@ -253,8 +253,7 @@ func parsePackage(card *goquery.Selection, page PackagesPage, pageURL, form, cur
 	if firstID == "" {
 		return domain.Product{}, false
 	}
-	description := card.Find("p").First()
-	specs := parseSpecs(description)
+	specs := parseSpecs(card)
 	stock := domain.Stock{Status: domain.StockIn}
 	if soldOut(card) {
 		stock = domain.Stock{Status: domain.StockOut}
@@ -273,13 +272,13 @@ func parsePackage(card *goquery.Selection, page PackagesPage, pageURL, form, cur
 	return product, true
 }
 
-var periodPattern = regexp.MustCompile(`(?i)(\d+)\s*(month|year)s?`)
+var periodPattern = regexp.MustCompile(`(?i)(\d+)\s*(month|year|个月|月|年)`)
 
-// parseCycle Blesta 的计费周期写作「1 Month」「3 Months」「1 Year」；其它写法交给通用解析。
+// parseCycle Blesta 的计费周期写作「1 Month」「3 Months」「1 Year」（中文界面为「1 个月」「1 年」）；其它写法交给通用解析。
 func parseCycle(period string) domain.BillingCycle {
 	if m := periodPattern.FindStringSubmatch(period); m != nil {
 		n, _ := strconv.Atoi(m[1])
-		if strings.EqualFold(m[2], "year") {
+		if strings.EqualFold(m[2], "year") || m[2] == "年" {
 			n *= 12
 		}
 		switch n {
@@ -317,41 +316,73 @@ var (
 	lineBreak     = regexp.MustCompile(`(?i)<br\s*/?>|\n`)
 )
 
-// parseSpecs 解析「CPU: … / Memory: … / Hard Drive: … / Uplink: … / Location: …」形式的描述段落。
-func parseSpecs(description *goquery.Selection) domain.Specs {
+// parseSpecs 解析套餐卡片的配置：描述段落里「CPU: … / Memory: … / Hard Drive: … / Uplink: … / Location: …」形式的行，
+// 以及定制模板常用的 <table> 行（<th>CPU</th><td>1 vCPU</td>）。都没有 Location 时，取描述段落里没有「标签:」的
+// 一句（如「Los Angeles, USA · KVM VPS」）的第一段当地点。
+func parseSpecs(card *goquery.Selection) domain.Specs {
 	specs := domain.Specs{Extra: map[string]string{}}
+	description := card.Find("p").First()
 	html, _ := description.Html()
 	for _, line := range lineBreak.Split(html, -1) {
 		doc, err := goquery.NewDocumentFromReader(strings.NewReader(line))
 		if err != nil {
 			continue
 		}
-		label, value, ok := strings.Cut(htmlutil.CleanText(doc.Text()), ":")
-		if !ok {
-			continue
+		if label, value, ok := strings.Cut(htmlutil.CleanText(doc.Text()), ":"); ok {
+			addSpec(&specs, label, value)
 		}
-		label, value = strings.TrimSpace(label), strings.TrimSpace(value)
-		key := strings.ToLower(label)
-		switch {
-		case key == "cpu":
-			specs.CPU = value
-		case key == "memory" || key == "ram":
-			specs.RAMMB = sizeMB(value)
-		case strings.Contains(key, "drive") || key == "disk" || key == "storage":
-			specs.DiskGB = sizeMB(value) / 1024
-		case key == "uplink" || key == "port" || key == "bandwidth":
-			specs.BandwidthMbps = speedMbps(value)
-		case key == "location":
-			specs.Location = value
-		}
-		if value != "" {
-			specs.Extra[label] = value
+	}
+	card.Find("table tr").Each(func(_ int, row *goquery.Selection) {
+		addSpec(&specs, htmlutil.CleanText(row.Find("th").First().Text()), htmlutil.CleanText(row.Find("td").First().Text()))
+	})
+	if specs.Location == "" {
+		if text := htmlutil.CleanText(description.Text()); text != "" && !strings.Contains(text, ":") {
+			specs.Location = strings.TrimSpace(locationSeparator.Split(text, 2)[0])
 		}
 	}
 	if len(specs.Extra) == 0 {
 		specs.Extra = nil
 	}
 	return specs
+}
+
+var locationSeparator = regexp.MustCompile(`\s[·|•-]\s`)
+
+// specKeys 配置标签（小写，含 Blesta 中文界面的译法）→ 配置项。
+var specKeys = map[string]string{
+	"cpu": "cpu", "处理器": "cpu",
+	"memory": "ram", "ram": "ram", "内存": "ram",
+	"hard drive": "disk", "disk": "disk", "storage": "disk", "ssd": "disk", "nvme": "disk", "hdd": "disk", "硬盘": "disk", "磁盘": "disk",
+	"uplink": "bandwidth", "port": "bandwidth", "bandwidth": "bandwidth", "端口": "bandwidth", "带宽": "bandwidth",
+	"traffic": "traffic", "transfer": "traffic", "流量": "traffic",
+	"location": "location", "位置": "location", "地点": "location", "机房": "location",
+}
+
+// addSpec 把一条「标签: 值」配置写进 specs。
+func addSpec(specs *domain.Specs, label, value string) {
+	label, value = strings.TrimSpace(label), strings.TrimSpace(value)
+	if label == "" || value == "" {
+		return
+	}
+	key := specKeys[strings.ToLower(label)]
+	if key == "" && strings.Contains(strings.ToLower(label), "drive") {
+		key = "disk"
+	}
+	switch key {
+	case "cpu":
+		specs.CPU = value
+	case "ram":
+		specs.RAMMB = sizeMB(value)
+	case "disk":
+		specs.DiskGB = sizeMB(value) / 1024
+	case "bandwidth":
+		specs.BandwidthMbps = speedMbps(value)
+	case "traffic":
+		specs.TrafficGB = sizeMB(value) / 1024
+	case "location":
+		specs.Location = value
+	}
+	specs.Extra[label] = value
 }
 
 func sizeMB(value string) int {
@@ -399,14 +430,15 @@ var usStates = map[string]bool{
 	"arizona": true, "az": true, "nevada": true, "nv": true, "virginia": true, "va": true, "new jersey": true, "nj": true,
 }
 
+// region 美国「城市, 州」按 usCities 规范化；其它地点交给通用地区识别（如「Tokyo, Japan」→ 日本 东京）。
 func region(location string) string {
 	city, state, ok := strings.Cut(location, ",")
 	if !ok {
-		return ""
+		return htmlutil.NormalizeRegion(location)
 	}
 	city, state = strings.TrimSpace(city), strings.ToLower(strings.TrimSpace(state))
 	if !usStates[state] && state != "usa" && state != "us" {
-		return ""
+		return htmlutil.NormalizeRegion(location)
 	}
 	return "美国 " + cmp.Or(usCities[strings.ToLower(city)], city)
 }

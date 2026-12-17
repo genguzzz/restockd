@@ -20,6 +20,7 @@
 - **FlawlessNode**（新 kind `flawlessnode`）：读面板的 `/deploy.md` 一次拿到洛杉矶 Basic / Plus / Pro 全部规格的库存与月 / 季 / 年价，直连即可。
 - **V.PS（xTom，vps.hosting）**：用现有 HostBill 适配器配 27 个地点子分类（Cloud / Performance / Edge / Mini / Nano / Storage），
   Cloudflare 托管质询经 FlareSolverr 过盾；HostBill 分类方块选择页的子分类现在取到正确的分类名，补了杜塞尔多夫、华沙、塔林、悉尼的地区识别。
+- **VPS.Taxi**（blesta，订单表单 vps，30 秒，直连优先）：Blesta 适配器支持表格形式的配置、无标签地点句、中文界面的周期与配置标签，非美国地点也能识别地区。
 
 ### 改进
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
