@@ -19,6 +19,23 @@ func TestRedactProxyURL(t *testing.T) {
 		"socks5://u:secret@127.0.0.1:1080": "socks5://u:******@127.0.0.1:1080",
 		"http://127.0.0.1:10809":           "http://127.0.0.1:10809",
 		"http://user@host:8080":            "http://user@host:8080",
+		"":                                 "",
+		// 重新编码后写法会变的密码
+		"http://u:se!cr*t@h:1":    "http://u:******@h:1",
+		"http://u:se%2fcret@h:1":  "http://u:******@h:1",
+		"http://u:se:cret@h:1":    "http://u:******@h:1",
+		"http://u:se@cret@h:1":    "http://u:******@h:1",
+		"http://a%40b:secret@h:1": "http://a%40b:******@h:1",
+		"http://u:secret@[::1]:1": "http://u:******@[::1]:1",
+		"http://u:secret@h:1/p?q": "http://u:******@h:1/p?q",
+		// 认不准密码在哪：整串打码
+		"http://u:secret@h:bad": SecretMask,
+		"http://u:se%zzt@h:1":   SecretMask,
+		"http://u:12#secret@h":  SecretMask,
+		"http://u:12/secret@h":  SecretMask,
+		"u:secret@h:1":          SecretMask,
+		"h:1:u:secret":          SecretMask,
+		"127.0.0.1:1:u:secret":  SecretMask,
 	}
 	for in, want := range cases {
 		if got := redactProxyURL(in); got != want {
@@ -34,6 +51,7 @@ func TestMergeProxyURLRestoresOnlyPassword(t *testing.T) {
 		"socks5://v:******@old.host:1080": "socks5://v:p%40ss@old.host:1080", // 改了用户名
 		"socks5://u:new@old.host:1080":    "socks5://u:new@old.host:1080",    // 改了密码
 		"socks5://old.host:1080":          "socks5://old.host:1080",          // 去掉认证
+		SecretMask:                        stored,                            // 整串打码
 	}
 	for in, want := range cases {
 		if got := mergeProxyURL(in, stored); got != want {

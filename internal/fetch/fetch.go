@@ -209,6 +209,10 @@ type HTTPClient struct {
 	timeout   time.Duration
 }
 
+// errInvalidProxyURL 代理地址解析失败。url.Parse 与 tls-client 的报错会带上原地址（可能含密码），
+// 而这里的错误会进站点状态、事件与通知，所以只给说明、不带原文。
+var errInvalidProxyURL = errors.New("invalid proxy URL: want scheme://user:pass@host:port, special characters in the password must be percent-encoded")
+
 // NewHTTPClient 创建客户端；proxyURL 为空即直连（不读取环境变量代理，出口只由 egress 决定）。
 func NewHTTPClient(timeout time.Duration, proxyURL string) (*HTTPClient, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -218,7 +222,7 @@ func NewHTTPClient(timeout time.Duration, proxyURL string) (*HTTPClient, error) 
 	if proxyURL != "" {
 		parsed, err := url.Parse(proxyURL)
 		if err != nil {
-			return nil, fmt.Errorf("parse proxy: %w", err)
+			return nil, errInvalidProxyURL
 		}
 		transport.Proxy = http.ProxyURL(parsed)
 	}

@@ -142,6 +142,9 @@ func (c *ChromeClient) clientFor(session *Session, profileName string, profile p
 	}
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(), opts...)
 	if err != nil {
+		if c.proxyURL != "" {
+			return nil, fmt.Errorf("chrome client: %w", errInvalidProxyURL)
+		}
 		return nil, fmt.Errorf("chrome client: %w", err)
 	}
 	c.clients[key] = client
