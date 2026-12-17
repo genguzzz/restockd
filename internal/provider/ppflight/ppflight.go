@@ -50,7 +50,7 @@ func meta() provider.Meta {
 		Name:            "PPFlight",
 		Description:     "www.ppflight.com（Glide / Lift 自研商店）：解析套餐卡片的地区、线路、各周期价与售罄状态；账号密码登录（ALTCHA 本地求解）、优惠码校验与锁单（Stripe / USDT 未付账单）",
 		Caps:            provider.Capabilities{Catalog: true, Login: true, SessionCheck: true, Order: true, Coupon: true},
-		MinInterval:     60 * time.Second,
+		MinInterval:     15 * time.Second,
 		DefaultInterval: 120 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{
