@@ -318,12 +318,28 @@ func TestStaleClearanceDroppedBeforeBrowser(t *testing.T) {
 func TestProxyForSkipsCoolingRoutes(t *testing.T) {
 	health := NewHealth()
 	client := &Client{SiteID: "s", Health: health, Routes: []Route{{ID: "p1", Proxy: "socks5://127.0.0.1:10808"}, {ID: Direct}}}
-	if got := client.ProxyFor("https://shop.example/login"); got != "socks5://127.0.0.1:10808" {
-		t.Fatalf("first route proxy expected, got %q", got)
+	if got, err := client.ProxyFor("https://shop.example/login"); err != nil || got != "socks5://127.0.0.1:10808" {
+		t.Fatalf("first route proxy expected, got %q %v", got, err)
 	}
 	health.cool(coolKey{route: "p1"}, time.Minute)
-	if got := client.ProxyFor("https://shop.example/login"); got != "" {
-		t.Fatalf("cooling proxy must be skipped (direct next), got %q", got)
+	if got, err := client.ProxyFor("https://shop.example/login"); err != nil || got != "" {
+		t.Fatalf("cooling proxy must be skipped (direct next), got %q %v", got, err)
+	}
+}
+
+// 只配了代理又都在冷却时必须报错：返回空串会让求解服务改走直连。
+func TestProxyForWithoutUsableRouteFails(t *testing.T) {
+	health := NewHealth()
+	client := &Client{SiteID: "s", Health: health, Routes: []Route{{ID: "p1", Proxy: "socks5://127.0.0.1:10808"}}}
+	health.cool(coolKey{route: "p1"}, time.Minute)
+	got, err := client.ProxyFor("https://shop.example/login")
+	var rateLimit *fetch.RateLimitError
+	if got != "" || !errors.As(err, &rateLimit) || rateLimit.RetryAfter <= 0 {
+		t.Fatalf("want a cooling error, got %q %v", got, err)
+	}
+	client.Routes = nil
+	if _, err := client.ProxyFor("https://shop.example/login"); !errors.Is(err, ErrNoEgress) {
+		t.Fatalf("want ErrNoEgress, got %v", err)
 	}
 }
 

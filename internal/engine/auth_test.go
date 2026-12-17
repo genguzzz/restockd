@@ -17,6 +17,7 @@ import (
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/notify"
 	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/solver"
 	"github.com/genguzzz/restockd/internal/store"
 )
 
@@ -307,6 +308,11 @@ func TestEgressClientAndRateLimitNotRetried(t *testing.T) {
 	client := engine.clientFor(domain.Site{ID: "b", Egress: []string{"missing"}})
 	if _, err := client.Do(ctx, nil, &fetch.Request{URL: "https://x"}); !errors.Is(err, egress.ErrNoEgress) {
 		t.Fatalf("unusable explicit egress must surface an error, got %v", err)
+	}
+	// 验证码求解走同一判断，不能拿到空代理去直连求解。
+	env := provider.Env{Client: client, Solver: solver.Chain{}}
+	if _, err := env.Solve(ctx, solver.Challenge{Kind: solver.KindTurnstile, PageURL: "https://x"}); !errors.Is(err, egress.ErrNoEgress) {
+		t.Fatalf("solving must fail with the same egress error, got %v", err)
 	}
 	if retryable(fmt.Errorf("load: %w", &fetch.RateLimitError{RetryAfter: time.Hour})) {
 		t.Fatal("rate limits must not be retried within an order")

@@ -286,6 +286,9 @@ func (c errClient) Do(context.Context, *fetch.Session, *fetch.Request) (*fetch.R
 	return nil, c.err
 }
 
+// ProxyFor 让验证码求解同样失败，而不是不带代理地去求解。
+func (c errClient) ProxyFor(string) (string, error) { return "", c.err }
+
 func (e *Engine) currentSolver() solver.Solver {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

@@ -57,13 +57,16 @@ func TestEnvSolve(t *testing.T) {
 }
 
 // proxyClient 带出口代理提示的假 Client。
-type proxyClient struct{ proxy string }
+type proxyClient struct {
+	proxy string
+	err   error
+}
 
 func (c proxyClient) Do(context.Context, *fetch.Session, *fetch.Request) (*fetch.Response, error) {
 	return nil, errors.New("unused")
 }
 
-func (c proxyClient) ProxyFor(string) string { return c.proxy }
+func (c proxyClient) ProxyFor(string) (string, error) { return c.proxy, c.err }
 
 // 站点走代理出口时，求解请求带上同一代理（token 与提交表单同一 IP）。
 func TestEnvSolvePassesEgressProxy(t *testing.T) {
@@ -74,5 +77,18 @@ func TestEnvSolvePassesEgressProxy(t *testing.T) {
 	}
 	if slv.challenge.Proxy != "socks5://127.0.0.1:10808" {
 		t.Fatalf("egress proxy not passed to solver: %+v", slv.challenge)
+	}
+}
+
+// 没有可用出口时不求解：不带代理去求解等于直连站点，token 也交不出去。
+func TestEnvSolveStopsWithoutEgress(t *testing.T) {
+	noEgress := errors.New("no usable egress")
+	slv := &stubSolver{solution: solver.Solution{Token: "T"}}
+	env := Env{Site: domain.Site{ID: "s1"}, Client: proxyClient{err: noEgress}, Solver: slv}
+	if _, err := env.Solve(context.Background(), solver.Challenge{Kind: solver.KindTurnstile, PageURL: "https://shop.test/login"}); !errors.Is(err, noEgress) {
+		t.Fatalf("want the egress error, got %v", err)
+	}
+	if slv.challenge.Kind != "" {
+		t.Fatalf("solver must not be called: %+v", slv.challenge)
 	}
 }
