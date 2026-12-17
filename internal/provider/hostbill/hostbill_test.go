@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	fixtureLA     = "../../../testdata/hostbill/cloudnium-cart-la.html"
-	fixtureLAIPv6 = "../../../testdata/hostbill/cloudnium-cart-la-ipv6.html"
+	fixtureLA         = "../../../testdata/hostbill/cloudnium-cart-la.html"
+	fixtureLAIPv6     = "../../../testdata/hostbill/cloudnium-cart-la-ipv6.html"
+	fixtureZgoTokyo   = "../../../testdata/hostbill/zgovps-cart-tokyo.html"
+	fixtureZgoSpecial = "../../../testdata/hostbill/zgovps-cart-special-offer.html"
 )
 
 func loadFixture(t *testing.T, path string) []byte {
@@ -107,6 +109,8 @@ func TestCategorySlug(t *testing.T) {
 		"cart/":                                                    "",
 		"cart/default":                                             "",
 		"https://x/cart/a/b/":                                      "",
+		"index.php?/cart/tokyo-intel-vps/&step=0":                  "tokyo-intel-vps",
+		"https://clients.zgovps.com/index.php?/cart/special-offer/": "special-offer",
 	}
 	for in, want := range cases {
 		if got := categorySlug(in); got != want {
@@ -123,6 +127,7 @@ func TestRegion(t *testing.T) {
 		"dallas--tx----kvm-vps":        "美国 得州",
 		"port-edwards--wi----kvm-vps-": "美国 威斯康星",
 		"Buffalo, NY. - KVM VPS":       "美国 布法罗",
+		"falkenstein-intel-vps":        "德国",
 	}
 	for in, want := range cases {
 		if got := region(in); got != want {
@@ -175,5 +180,110 @@ func TestCatalogFetchesCategories(t *testing.T) {
 	refreshed, err := instance.(provider.ProductRefresher).RefreshProduct(context.Background(), env, domain.Product{ID: "203", Group: "los-angeles---kvm-vps"})
 	if err != nil || refreshed.Name != "LA-4" || refreshed.Stock.Status != domain.StockIn {
 		t.Fatalf("refresh: %+v %v", refreshed, err)
+	}
+}
+
+// ZgoVPS default 订单页（2026-12 抓取，未开友好网址）：每个商品一个加购表单，名称在 <strong>，价格在周期下拉里，
+// 无货时提交按钮为 disabled 的「Out of stock!」。东京 Intel：Starter 有货，其余 3 个无货。
+func TestParseCategoryZgoVPSDefaultTheme(t *testing.T) {
+	page, err := ParseCategory(loadFixture(t, fixtureZgoTokyo), "tokyo-intel-vps", "https://clients.zgovps.com/index.php?/cart/tokyo-intel-vps/", "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Title != "Tokyo Intel VPS" || len(page.Categories) != 15 || page.Categories[0] != "special-offer" {
+		t.Fatalf("title %q categories %v", page.Title, page.Categories)
+	}
+	if len(page.Products) != 4 {
+		t.Fatalf("want 4 products, got %d", len(page.Products))
+	}
+	first := page.Products[0]
+	if first.ID != "127" || first.Name != "Starter" || first.Stock.Status != domain.StockIn || first.Stock.Qty != nil || first.Region != "日本 东京" {
+		t.Fatalf("first: %+v", first)
+	}
+	want := []domain.Price{
+		{Cycle: domain.CycleQuarterly, Amount: domain.Money{Cents: 2000, Currency: "USD"}, RefID: "q"},
+		{Cycle: domain.CycleSemiannually, Amount: domain.Money{Cents: 3800, Currency: "USD"}, RefID: "s"},
+		{Cycle: domain.CycleAnnually, Amount: domain.Money{Cents: 7200, Currency: "USD"}, RefID: "a"},
+	}
+	if len(first.Prices) != 3 || first.Prices[0] != want[0] || first.Prices[1] != want[1] || first.Prices[2] != want[2] {
+		t.Fatalf("prices: %+v", first.Prices)
+	}
+	if first.URL != "https://clients.zgovps.com/?cmd=cart&action=add&id=127" {
+		t.Fatalf("url %q", first.URL)
+	}
+	specs := first.Specs
+	if specs.CPU != "1 Core Intel(R) Xeon(R) Gold 6248" || specs.RAMMB != 1000 || specs.DiskGB != 10 || specs.TrafficGB != 500 || specs.BandwidthMbps != 100 || specs.IPType != "IPv4" {
+		t.Fatalf("specs: %+v", specs)
+	}
+	for _, product := range page.Products[1:] {
+		if product.Stock.Status != domain.StockOut {
+			t.Fatalf("%s should be out of stock: %+v", product.Name, product.Stock)
+		}
+	}
+	if page.Products[2].Specs.TrafficGB != 1500 {
+		t.Fatalf("Pro traffic: %+v", page.Products[2].Specs)
+	}
+}
+
+// 特价分类商品名带机房，地区从商品名识别。
+func TestParseCategoryZgoVPSSpecialOffer(t *testing.T) {
+	page, err := ParseCategory(loadFixture(t, fixtureZgoSpecial), "special-offer", "https://clients.zgovps.com/index.php?/cart/special-offer/", "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Products) != 4 {
+		t.Fatalf("want 4 products, got %d", len(page.Products))
+	}
+	la, de := page.Products[0], page.Products[2]
+	if la.ID != "146" || la.Region != "美国 洛杉矶" || la.Stock.Status != domain.StockIn || len(la.Prices) != 1 || la.Prices[0].Cycle != domain.CycleAnnually || la.Prices[0].Amount.Cents != 5800 {
+		t.Fatalf("la: %+v", la)
+	}
+	if de.ID != "160" || de.Region != "德国 法兰克福" || de.Specs.BandwidthMbps != 200 || de.Specs.TrafficGB != 1000 {
+		t.Fatalf("de: %+v", de)
+	}
+}
+
+// 未开友好网址的站点：/cart/<slug>/ 404 后自动切到 index.php?/cart/<slug>/；base_url 写成 …/index.php? 时直接走该路由。
+func TestCatalogRouteParamFallback(t *testing.T) {
+	tokyo := string(loadFixture(t, fixtureZgoTokyo))
+	var requests []string
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.RequestURI())
+		if r.URL.Path == "/index.php" && r.URL.RawQuery == "/cart/tokyo-intel-vps/" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(tokyo, "https://clients.zgovps.com/", server.URL+"/")))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	for _, base := range []string{server.URL + "/", server.URL + "/index.php?"} {
+		requests = nil
+		site := domain.Site{ID: "zgovps", Kind: Kind, BaseURL: base, Config: map[string]string{configCategories: "tokyo-intel-vps"}}
+		instance, err := New(site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, _ := fetch.NewSession(server.URL, nil, "")
+		env := provider.Env{Site: site, Client: client, Session: session}
+		catalog, err := instance.Catalog(context.Background(), env)
+		if err != nil {
+			t.Fatalf("base %s: %v (requests %v)", base, err, requests)
+		}
+		if len(catalog.Products) != 4 || catalog.Products[0].URL != server.URL+"/?cmd=cart&action=add&id=127" {
+			t.Fatalf("base %s: %+v", base, catalog.Products)
+		}
+		if got := instance.(*Provider).CategoryURL("x"); got != server.URL+"/index.php?/cart/x/" {
+			t.Fatalf("category url %q", got)
+		}
+		wantRequests := 2
+		if strings.HasSuffix(base, "index.php?") {
+			wantRequests = 1
+		}
+		if len(requests) != wantRequests {
+			t.Fatalf("base %s: requests %v", base, requests)
+		}
 	}
 }

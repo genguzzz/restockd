@@ -1,10 +1,14 @@
 // Package hostbill 适配 HostBill 计费系统的购物车订单页（如 Cloudnium portal.cloudnium.net）：只做库存与价格监控。
 //
 //   - 目录：GET /cart/<分类 slug>/ 逐个分类抓商品卡片；未配置分类时先打开 /cart/，按页面上 cart/<slug>/ 链接自动发现。
-//   - 商品卡片：.cart-product[data-value=<pid>]（2019 主题 onestep 订单页）；其它主题按 [data-value] / 单选框 name=id 等宽松识别。
+//     站点没开友好网址（/cart/<slug>/ 404，如 ZgoVPS）时改走 index.php?/cart/<slug>/：base_url 写成 …/index.php? 直接启用，
+//     或第一次 404 时自动切换。
+//   - 商品卡片：.cart-product[data-value=<pid>]（2019 主题 onestep 订单页）；其它主题按 [data-value] / 单选框 name=id /
+//     包住隐藏 input name=id 的加购表单（default 订单页，名称在 <strong>、价格在 select[name=cycle] 选项里）宽松识别。
 //   - 库存：卡片带 outofstock class、.cart-product-outofstock-badge 或「Out of stock」文案即无货，否则有货；
 //     页面写出「N available / N in stock」时记数量。HostBill 默认不披露数量。
-//   - 价格：span.product-price.cycle-{m,q,s,a,b,t} 与同 class 的 span.product-cycle 周期名配对。
+//   - 价格：span.product-price.cycle-{m,q,s,a,b,t} 与同 class 的 span.product-cycle 周期名配对；
+//     没有价格 span 时读 select[name=cycle] 的选项（value 为周期代码，文本如「$20.00 USD Quarterly」）。
 //   - 商品链接：/?cmd=cart&action=add&id=<pid>（加入购物车入口，不登录不下单）。
 //   - 登录与锁单见 login.go / order.go。
 package hostbill
@@ -12,6 +16,7 @@ package hostbill
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -67,6 +72,8 @@ type Provider struct {
 	currency   string
 
 	mu sync.Mutex
+	// routeParam 站点没开友好网址：分类页走 index.php?/cart/<slug>/。
+	routeParam bool
 	// groups 商品 ID → 所在分类 slug（下单要在分类页上提交）。
 	groups map[string]string
 }
@@ -78,7 +85,7 @@ var (
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {
-	baseURL := strings.TrimRight(site.BaseURL, "/")
+	baseURL, routeParam := splitRouteParam(site.BaseURL)
 	if baseURL == "" {
 		return nil, fmt.Errorf("hostbill: base_url is required")
 	}
@@ -96,15 +103,58 @@ func New(site domain.Site) (provider.Provider, error) {
 		categories: categories,
 		currency:   strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
 		groups:     map[string]string{},
+		routeParam: routeParam,
 	}, nil
+}
+
+// splitRouteParam base_url 以 index.php? / index.php 结尾时去掉它并启用 index.php?/ 路由。
+func splitRouteParam(raw string) (string, bool) {
+	base := strings.TrimRight(strings.TrimSpace(raw), "/")
+	for _, suffix := range []string{"/index.php?", "/index.php"} {
+		if trimmed, ok := strings.CutSuffix(base, suffix); ok {
+			return strings.TrimRight(trimmed, "/"), true
+		}
+	}
+	return base, false
 }
 
 // Meta 实现 provider.Provider。
 func (p *Provider) Meta() provider.Meta { return meta() }
 
-// CategoryURL 分类订单页。
+// CategoryURL 分类订单页；slug 为空时是 cart 首页。
 func (p *Provider) CategoryURL(slug string) string {
-	return p.baseURL + "/cart/" + url.PathEscape(slug) + "/"
+	path := "/cart/"
+	if slug != "" {
+		path += url.PathEscape(slug) + "/"
+	}
+	p.mu.Lock()
+	routeParam := p.routeParam
+	p.mu.Unlock()
+	if routeParam {
+		return p.baseURL + "/index.php?" + path
+	}
+	return p.baseURL + path
+}
+
+// useRouteParam 友好网址 404 时切到 index.php?/ 路由；返回是否发生了切换（已切过返回 false）。
+func (p *Provider) useRouteParam() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.routeParam {
+		return false
+	}
+	p.routeParam = true
+	return true
+}
+
+// fetchCart 抓 cart 页；友好网址 404 时切到 index.php?/ 路由重试一次。
+func (p *Provider) fetchCart(ctx context.Context, env provider.Env, slug string) ([]byte, string, error) {
+	body, finalURL, err := p.fetchHTML(ctx, env, p.CategoryURL(slug))
+	var httpErr *fetch.HTTPError
+	if err != nil && errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound && p.useRouteParam() {
+		body, finalURL, err = p.fetchHTML(ctx, env, p.CategoryURL(slug))
+	}
+	return body, finalURL, err
 }
 
 // Catalog 实现 provider.Provider：配置了分类就逐个抓；否则先打开 /cart/ 发现全部分类。
@@ -112,7 +162,7 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	categories := p.categories
 	var landing *Page
 	if len(categories) == 0 {
-		body, finalURL, err := p.fetchHTML(ctx, env, p.baseURL+"/cart/")
+		body, finalURL, err := p.fetchCart(ctx, env, "")
 		if err != nil {
 			return domain.Catalog{}, err
 		}
@@ -179,8 +229,7 @@ func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current
 }
 
 func (p *Provider) fetchCategory(ctx context.Context, env provider.Env, slug string) (Page, error) {
-	pageURL := p.CategoryURL(slug)
-	body, finalURL, err := p.fetchHTML(ctx, env, pageURL)
+	body, finalURL, err := p.fetchCart(ctx, env, slug)
 	if err != nil {
 		return Page{}, err
 	}
@@ -217,7 +266,7 @@ type Page struct {
 	Products   []domain.Product
 }
 
-var categoryPathPattern = regexp.MustCompile(`(?:^|/)cart/([^/?#&]+)/?(?:$|[?#])`)
+var categoryPathPattern = regexp.MustCompile(`(?:^|/)cart/([^/?#&]+)/?(?:$|[?#&])`)
 
 // categorySlug 从 cart/<slug>/ 链接或地址取分类 slug；cart/ 本身、cart/default 等表单地址返回空。
 func categorySlug(ref string) string {
@@ -279,6 +328,12 @@ func ParseCategory(body []byte, slug, pageURL, currency string) (Page, error) {
 			cards = cards.AddSelection(radio.Closest(`[class*="product"], .box, .card`))
 		})
 	}
+	if cards.Length() == 0 {
+		// default 订单页：每个商品一个加购表单（隐藏 input name=id + 周期下拉）。
+		doc.Find(`form:has(input[type="hidden"][name="id"]):has(select[name="cycle"])`).Each(func(_ int, form *goquery.Selection) {
+			cards = cards.AddSelection(form)
+		})
+	}
 	cards.Each(func(_ int, card *goquery.Selection) {
 		product, ok := parseCard(card, page, heading, base, currency)
 		if ok {
@@ -302,6 +357,9 @@ func parseCard(card *goquery.Selection, page Page, heading, base, currency strin
 	}
 	name := htmlutil.CleanText(card.Find("h4, h3, .product-name, .name, h5").First().Text())
 	if name == "" {
+		name = htmlutil.CleanText(card.Find("strong").First().Text())
+	}
+	if name == "" {
 		return domain.Product{}, false
 	}
 	specs := parseSpecs(card)
@@ -316,7 +374,7 @@ func parseCard(card *goquery.Selection, page Page, heading, base, currency strin
 		Stock:     parseStock(card),
 		FetchedAt: time.Now().UTC(),
 	}
-	product.Region = region(page.Title, page.Slug, heading, specs.Location)
+	product.Region = region(page.Title, page.Slug, heading, specs.Location, name)
 	product.Line = htmlutil.InferLine(name, page.Title, heading)
 	if product.Line == "" && (ipv6Pattern.MatchString(page.Slug+" "+page.Title+" "+name) || strings.EqualFold(specs.IPType, "IPv6")) {
 		product.Line = "IPv6 Only"
@@ -375,6 +433,27 @@ func parsePrices(card *goquery.Selection, currency string) []domain.Price {
 				label = labelOrder[i]
 			}
 			cycle = htmlutil.ParseCycle(label)
+		}
+		if cycle == "" || seen[cycle] {
+			return
+		}
+		seen[cycle] = true
+		prices = append(prices, domain.Price{Cycle: cycle, Amount: amount, RefID: code})
+	})
+	if len(prices) > 0 {
+		return prices
+	}
+	// default 订单页：<select name="cycle"><option value="q">$20.00 USD Quarterly</option>…
+	card.Find(`select[name="cycle"] option`).Each(func(_ int, option *goquery.Selection) {
+		text := htmlutil.CleanText(option.Text())
+		amount, ok := htmlutil.ParseMoney(text, currency)
+		if !ok {
+			return
+		}
+		code := strings.TrimSpace(option.AttrOr("value", ""))
+		cycle := cycleCodes[code]
+		if cycle == "" {
+			cycle = htmlutil.ParseCycle(text)
 		}
 		if cycle == "" || seen[cycle] {
 			return
@@ -455,6 +534,9 @@ func parseSpecs(card *goquery.Selection) domain.Specs {
 			specs.Location = value
 		}
 	})
+	if len(specs.Extra) == 0 {
+		parseListSpecs(card, &specs)
+	}
 	// 处理器型号 + 核数合成 CPU 描述。
 	if cores := specs.Extra["cores"]; cores != "" {
 		delete(specs.Extra, "cores")
@@ -464,6 +546,58 @@ func parseSpecs(card *goquery.Selection) domain.Specs {
 		specs.Extra = nil
 	}
 	return specs
+}
+
+var (
+	// looseSizePattern 列表式规格里的容量（「10G NVMe SSD」「1.5T/Month」，单位可省略 B）。
+	looseSizePattern = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(TB|GB|MB|T|G|M)\b`)
+	corePattern      = regexp.MustCompile(`(?i)^\s*\d+\s*(?:v?cores?|vcpus?|cpus?)\b`)
+	ramPattern       = regexp.MustCompile(`(?i)\bram\b|memory|内存`)
+	diskPattern      = regexp.MustCompile(`(?i)ssd|nvme|hdd|disk|storage|硬盘`)
+	trafficPattern   = regexp.MustCompile(`(?i)/\s*mo(?:nth)?\b|traffic|transfer|bandwidth|流量`)
+	ipv4Pattern      = regexp.MustCompile(`(?i)ipv4`)
+)
+
+// parseListSpecs 解析 default 订单页描述里的 <li> 规格列表（「2 Cores Intel Xeon」「2 GB DDR4 RAM」「20G NVMe SSD」
+// 「1 IPV4」「1T/Month/100Mbps」），每项按关键词归类，只填尚未识别的字段。
+func parseListSpecs(card *goquery.Selection, specs *domain.Specs) {
+	card.Find("li").Each(func(_ int, li *goquery.Selection) {
+		text := htmlutil.CleanText(li.Text())
+		switch {
+		case text == "":
+		case specs.CPU == "" && corePattern.MatchString(text):
+			specs.CPU = text
+		case specs.RAMMB == 0 && ramPattern.MatchString(text):
+			specs.RAMMB = looseSizeMB(text)
+		case specs.DiskGB == 0 && diskPattern.MatchString(text):
+			specs.DiskGB = looseSizeMB(text) / 1000
+		case specs.TrafficGB == 0 && trafficPattern.MatchString(text):
+			specs.TrafficGB = looseSizeMB(text) / 1000
+			if specs.BandwidthMbps == 0 {
+				specs.BandwidthMbps = speedMbps(text)
+			}
+		case specs.IPType == "" && ipv6Pattern.MatchString(text) && !ipv4Pattern.MatchString(text):
+			specs.IPType = "IPv6"
+		case specs.IPType == "" && ipv4Pattern.MatchString(text):
+			specs.IPType = "IPv4"
+		}
+	})
+}
+
+// looseSizeMB 同 sizeMB，但单位可省略 B（T/G/M）。
+func looseSizeMB(value string) int {
+	m := looseSizePattern.FindStringSubmatch(value)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	switch strings.ToUpper(m[2][:1]) {
+	case "T":
+		return int(n * 1000 * 1000)
+	case "G":
+		return int(n * 1000)
+	}
+	return int(n)
 }
 
 // sizeMB 容量换算成 MB（十进制，与 whmcs 适配器一致：1 TB = 1000 GB）。

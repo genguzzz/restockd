@@ -25,7 +25,7 @@ var regionRules = []classifyRule{
 	{regexp.MustCompile(`(?i)osaka|大阪`), "日本 大阪"},
 	{regexp.MustCompile(`(?i)japan|\bjp\b|日本`), "日本"},
 	{regexp.MustCompile(`(?i)frankfurt|\bfra\b|法兰克福`), "德国 法兰克福"},
-	{regexp.MustCompile(`(?i)germany|\bde\b|德国`), "德国"},
+	{regexp.MustCompile(`(?i)germany|\bde\b|德国|falkenstein|nuremberg|nürnberg|纽伦堡`), "德国"},
 	{regexp.MustCompile(`(?i)amsterdam|\bams\b|阿姆斯特丹`), "荷兰 阿姆斯特丹"},
 	{regexp.MustCompile(`(?i)queretaro|mexico|墨西哥`), "墨西哥"},
 	{regexp.MustCompile(`(?i)singapore|\bsgp\b|新加坡`), "新加坡"},

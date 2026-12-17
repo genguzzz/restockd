@@ -16,6 +16,7 @@
 - **HighEndNetwork**（whmcs）：商品组页全部在 Cloudflare 质询后，fetch_mode flaresolverr，出口 cox-lv 优先；间隔 1 分钟。
 - **MoonVM**（whmcs，hostify_cart 整站目录主题）：一个商品组页即列出全部商品；间隔 30 秒。
 - **qq.pw**（whmcs）：独立 IP VDS 与夏威夷住宅 NAT 两组；间隔 30 秒。
+- **ZgoVPS**（hostbill）：HostBill default 订单页、未开友好网址（base_url 写成 `…/index.php?`，或 /cart/ 404 时自动切到 `index.php?/cart/<分类>/`），60 秒轮询。
 
 ### 改进
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
