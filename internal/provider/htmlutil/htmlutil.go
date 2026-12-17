@@ -173,6 +173,13 @@ func DetectCaptcha(doc *goquery.Document) (solver.Kind, string, bool) {
 	return "", "", false
 }
 
+// TurnstileParams 页面 Turnstile 控件的 data-action / data-cdata。站点服务端会校验 token 里的 action
+// （如 resiux 结算页），求解时必须带上同样的值，否则 token 能拿到但提交被拒。
+func TurnstileParams(scope *goquery.Selection) (action, cdata string) {
+	node := scope.Find(".cf-turnstile[data-sitekey]").First()
+	return strings.TrimSpace(node.AttrOr("data-action", "")), strings.TrimSpace(node.AttrOr("data-cdata", ""))
+}
+
 // InvisibleRecaptcha 页面是否为隐形 reCAPTCHA v2：控件 data-size="invisible"，或 WHMCS 的 btn-recaptcha-invisible 提交按钮。
 func InvisibleRecaptcha(doc *goquery.Document) bool {
 	return doc.Find(`.g-recaptcha[data-size="invisible"], .btn-recaptcha-invisible`).Length() > 0

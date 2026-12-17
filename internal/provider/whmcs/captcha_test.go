@@ -91,3 +91,22 @@ func TestPhoneVerificationMessage(t *testing.T) {
 		}
 	}
 }
+
+// resiux 自定义模板：控件带 data-action，站点服务端校验 token 的 action，求解时必须带上（2026-12-17 结算 token 次次被拒）。
+func TestDetectTurnstileActionAndCData(t *testing.T) {
+	body := `<form id="frmCheckout"><div class="cf-turnstile" data-sitekey="0x4AAAAAAGqHKXOY0Rvnjh3Q" data-action="checkout" data-cdata="abc123" data-language="zh-cn"></div></form>`
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(body))
+	captcha, ok := detectFormCaptcha(doc.Find("form").First(), doc, []byte(body), captchaCheckout)
+	if !ok || captcha.kind != solver.KindTurnstile || captcha.action != "checkout" || captcha.cdata != "abc123" {
+		t.Fatalf("turnstile params not detected: %+v ok=%v", captcha, ok)
+	}
+	challenge := captcha.challenge("https://resiux.com/cart.php?a=checkout", "checkout")
+	if challenge.Action != "checkout" || challenge.CData != "abc123" {
+		t.Fatalf("challenge lost action/cdata: %+v", challenge)
+	}
+	plain := `<form><div class="cf-turnstile" data-sitekey="0xPLAIN"></div></form>`
+	doc, _ = goquery.NewDocumentFromReader(strings.NewReader(plain))
+	if captcha, _ := detectFormCaptcha(doc.Find("form").First(), doc, []byte(plain), captchaCheckout); captcha.action != "" || captcha.cdata != "" {
+		t.Fatalf("plain widget should not invent an action: %+v", captcha)
+	}
+}

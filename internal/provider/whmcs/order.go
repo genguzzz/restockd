@@ -380,6 +380,9 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 	captchaKind := "none"
 	if found, ok := detectFormCaptcha(checkoutFormNode(checkout.doc), checkout.doc, checkout.resp.Body, captchaCheckout); ok {
 		captchaKind = string(found.kind)
+		if found.action != "" {
+			captchaKind += " action=" + found.action
+		}
 	}
 	env.Logger().Info("whmcs checkout prepared",
 		"product", spec.ProductID,

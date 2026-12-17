@@ -60,6 +60,7 @@ type pageCaptcha struct {
 	// submit 页面自己的提交按钮（选择器），仅隐形 reCAPTCHA 有：登录时交给求解服务真实点击。
 	submit string
 	action string
+	cdata  string
 	field  string
 	extra  url.Values
 }
@@ -96,6 +97,9 @@ func detectFormCaptcha(form *goquery.Selection, doc *goquery.Document, body []by
 		captcha := pageCaptcha{kind: kind, siteKey: siteKey, invisible: kind == solver.KindRecaptchaV2 && htmlutil.InvisibleRecaptcha(doc), field: htmlutil.CaptchaField(kind)}
 		if captcha.invisible {
 			captcha.submit = submitSelector(form, doc)
+		}
+		if kind == solver.KindTurnstile {
+			captcha.action, captcha.cdata = htmlutil.TurnstileParams(doc.Selection)
 		}
 		return captcha, true
 	}
@@ -224,7 +228,7 @@ func (p *Provider) knownCheckoutCaptcha() (pageCaptcha, bool) {
 }
 
 func (c pageCaptcha) challenge(pageURL, purpose string) solver.Challenge {
-	return solver.Challenge{Kind: c.kind, SiteKey: c.siteKey, Action: c.action, Invisible: c.invisible, PageURL: pageURL, Purpose: purpose}
+	return solver.Challenge{Kind: c.kind, SiteKey: c.siteKey, Action: c.action, CData: c.cdata, Invisible: c.invisible, PageURL: pageURL, Purpose: purpose}
 }
 
 // solveCaptcha 页面带验证码时交给 Solver（有匹配的预取结果则直接用），把 token 与附加字段写入表单，
