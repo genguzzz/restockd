@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -193,5 +194,63 @@ func TestCatalogLoginQuoteAndOrder(t *testing.T) {
 	cf, _ := lastSettle["customfield"].(map[string]any)
 	if cf["event_promotion"] != float64(5) {
 		t.Fatalf("expected event_promotion=5 in settle customfield, got %+v", cf)
+	}
+}
+
+// 详情缓存过期那一轮逐个重拉详情很慢；库存要在报之前重读，不能用十几秒前列表里的旧值。
+func TestCatalogRereadsStockAfterSlowDetailRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		detailWait time.Duration
+		wantLists  int32
+		wantStatus domain.StockStatus
+	}{
+		{"slow details re-read stock", 60 * time.Millisecond, 2, domain.StockOut},
+		{"fast details keep first read", 0, 1, domain.StockIn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := staleStockAfter
+			staleStockAfter = 30 * time.Millisecond
+			t.Cleanup(func() { staleStockAfter = old })
+			var lists atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				writeOK := func(data any) {
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": 200, "msg": "ok", "data": data})
+				}
+				switch r.URL.Path {
+				case "/console/v1/common":
+					writeOK(map[string]any{"currency_code": "USD"})
+				case "/console/v1/gateway":
+					writeOK(map[string]any{"list": []map[string]any{}})
+				case "/console/v1/product":
+					qty := 1 // 第一次读到有货，详情拉完时已被买走
+					if lists.Add(1) > 1 {
+						qty = 0
+					}
+					writeOK(map[string]any{"list": []map[string]any{{"id": 10, "name": "DE 9929", "module": "mf_cloud", "price": "4.99", "stock_control": 1, "qty": qty}}})
+				case "/console/v1/product/10/mf_cloud/order_page":
+					time.Sleep(tc.detailWait)
+					writeOK(map[string]any{"data_center": []map[string]any{}})
+				default:
+					writeOK(map[string]any{"list": []map[string]any{}})
+				}
+			}))
+			defer srv.Close()
+			site := domain.Site{ID: "shandun", Kind: Kind, Name: "ShanDun", BaseURL: srv.URL}
+			inst, err := New(site)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, _ := fetch.NewHTTPClient(5*time.Second, "")
+			sess, _ := fetch.NewSession(srv.URL, nil, "")
+			cat, err := inst.Catalog(context.Background(), provider.Env{Site: site, Client: client, Session: sess})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cat.Products) != 1 || cat.Products[0].Stock.Status != tc.wantStatus || lists.Load() != tc.wantLists {
+				t.Fatalf("products=%+v lists=%d, want status %s lists %d", cat.Products, lists.Load(), tc.wantStatus, tc.wantLists)
+			}
+		})
 	}
 }

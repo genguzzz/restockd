@@ -52,7 +52,7 @@ func meta() provider.Meta {
 		Description:     "智简魔方 v10（mf_cloud 魔方云，如 ShanDun）：直连 /console/v1 JSON 接口监控推荐套餐与实时库存，支持自动登录、自动套活动促销与自动锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, ProductRefresh: true},
 		Captcha:         []solver.Kind{solver.KindImage},
-		MinInterval:     30 * time.Second,
+		MinInterval:     15 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{
@@ -207,33 +207,42 @@ type productDetail struct {
 // Catalog 实现 provider.Provider。
 func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
 	currency := p.ensureCurrency(ctx, env)
-	var allRaw []rawProduct
-	for page := 1; page <= 20; page++ {
-		var listResp struct {
-			List  []rawProduct `json:"list"`
-			Count int          `json:"count"`
-		}
-		path := fmt.Sprintf("/console/v1/product?page=%d&limit=100", page)
-		if err := p.call(ctx, env, http.MethodGet, path, nil, &listResp, false); err != nil {
-			return domain.Catalog{}, fmt.Errorf("catalog: %w", err)
-		}
-		allRaw = append(allRaw, listResp.List...)
-		if len(listResp.List) < 100 || (listResp.Count > 0 && len(allRaw) >= listResp.Count) {
-			break
-		}
+	allRaw, err := p.listProducts(ctx, env)
+	if err != nil {
+		return domain.Catalog{}, err
 	}
 	var out domain.Catalog
 	out.Gateways = p.ensureGateways(ctx, env)
+	listedAt := time.Now()
+	details := map[int]*productDetail{}
 	for _, raw := range allRaw {
-		if raw.Module != "mf_cloud" {
-			continue
-		}
-		if len(p.productIDs) > 0 && !p.productIDs[raw.ID] {
+		if !p.monitored(raw) {
 			continue
 		}
 		detail, err := p.loadDetail(ctx, env, raw.ID, raw.EventPromotions)
 		if err != nil {
 			env.Logger().Warn("idcsmart: load product detail failed", "product_id", raw.ID, "err", err)
+		}
+		details[raw.ID] = detail
+	}
+	// 详情缓存过期的那一轮要逐个重拉（每个商品约 4 个请求，十几秒）；库存是列表里读的，
+	// 等详情拉完再报就是十几秒前的旧库存（2026-12-17 DE 9929 只卖了十几秒，因此错过）。拉得久就重读一次列表。
+	if time.Since(listedAt) > staleStockAfter {
+		if fresh, err := p.listProducts(ctx, env); err == nil {
+			allRaw = fresh
+		} else {
+			env.Logger().Warn("idcsmart: stock re-read after slow detail refresh failed", "err", err)
+		}
+	}
+	for _, raw := range allRaw {
+		if !p.monitored(raw) {
+			continue
+		}
+		detail, ok := details[raw.ID]
+		if !ok {
+			if detail, err = p.loadDetail(ctx, env, raw.ID, raw.EventPromotions); err != nil {
+				env.Logger().Warn("idcsmart: load product detail failed", "product_id", raw.ID, "err", err)
+			}
 		}
 		stock := makeStock(raw.StockControl, raw.Qty)
 		if detail != nil && len(detail.recommends) > 0 {
@@ -248,6 +257,34 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 		return domain.Catalog{}, errors.New("idcsmart: no mf_cloud products found")
 	}
 	return out, nil
+}
+
+// staleStockAfter 详情加载超过这个时长，报库存前重读一次商品列表（测试可调）。
+var staleStockAfter = 2 * time.Second
+
+// listProducts 拉全部商品列表（含库存 stock_control / qty）。
+func (p *Provider) listProducts(ctx context.Context, env provider.Env) ([]rawProduct, error) {
+	var allRaw []rawProduct
+	for page := 1; page <= 20; page++ {
+		var listResp struct {
+			List  []rawProduct `json:"list"`
+			Count int          `json:"count"`
+		}
+		path := fmt.Sprintf("/console/v1/product?page=%d&limit=100", page)
+		if err := p.call(ctx, env, http.MethodGet, path, nil, &listResp, false); err != nil {
+			return nil, fmt.Errorf("catalog: %w", err)
+		}
+		allRaw = append(allRaw, listResp.List...)
+		if len(listResp.List) < 100 || (listResp.Count > 0 && len(allRaw) >= listResp.Count) {
+			break
+		}
+	}
+	return allRaw, nil
+}
+
+// monitored 商品是否在监控范围内（云服务器模块，且在配置的商品 ID 列表里）。
+func (p *Provider) monitored(raw rawProduct) bool {
+	return raw.Module == "mf_cloud" && (len(p.productIDs) == 0 || p.productIDs[raw.ID])
 }
 
 // RefreshProduct 实现 provider.ProductRefresher：直查 /console/v1/product/{id}/stock 更新库存。
