@@ -54,7 +54,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "Blossom Host",
 		Description:     "blossomhost.us（自研商店）：公开 /api/catalog 监控库存，邮箱密码登录后报价 / 结账锁单（支付页保留 7 分钟）",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, IsolatedSessions: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, IsolatedSessions: true, StatelessOrders: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,

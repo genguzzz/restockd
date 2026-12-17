@@ -90,6 +90,9 @@ type Capabilities struct {
 	// IsolatedSessions 购物车 / 结算状态只存在登录会话里（如 WHMCS 的 PHP 会话），同一账号可另开会话重新登录后并行下单；
 	// 未声明时同一账号的下单串行，避免共用购物车互相清空。
 	IsolatedSessions bool `json:"isolated_sessions"`
+	// StatelessOrders 下单不依赖服务端购物车等共享状态（一次请求直接提交配置，如魔方 idcsmart 的 settle），
+	// 同一账号同一会话可直接并发下单，不排队也不另开会话。
+	StatelessOrders bool `json:"stateless_orders"`
 }
 
 // Meta Provider 元信息。

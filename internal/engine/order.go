@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +38,8 @@ func isPoolWatch(watch domain.Watch) bool {
 // 号池关注走故障轮换；配置了多个具体账号时并行抢单并按出口池分配代理。
 func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Product, watches []domain.Watch) {
 	dispatched := map[string]string{}
-	for _, watch := range watches {
+	rank := 0
+	for _, watch := range sortWatchesByPrice(watches, products) {
 		product, ok := products[watch.ProductID]
 		if !ok || !e.shouldAutoOrder(watch, product) || e.phantoms.held(site.ID, product.ID, time.Now()) {
 			continue
@@ -49,10 +51,15 @@ func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Pro
 			continue
 		}
 		dispatched[key] = watch.ID
+		delay := time.Duration(rank) * dispatchStagger
+		rank++
 		if isPoolWatch(watch) {
 			e.wg.Add(1)
 			go func(watch domain.Watch, product domain.Product) {
 				defer e.wg.Done()
+				if !e.sleepRoot(delay) {
+					return
+				}
 				if _, err := e.orderWatchPool(e.rootCtx, site, watch, product, false, true, false); err != nil && !errors.Is(err, ErrOrderInFlight) {
 					e.log.Warn("auto order failed", "watch", watch.ID, "err", err)
 				}
@@ -77,11 +84,52 @@ func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Pro
 			e.wg.Add(1)
 			go func(watch domain.Watch, product domain.Product, accountID string, routeIndex int) {
 				defer e.wg.Done()
+				if !e.sleepRoot(delay) {
+					return
+				}
 				if _, err := e.orderWatchAccount(e.rootCtx, site, watch, product, accountID, routeIndex, false, true, false); err != nil && !errors.Is(err, ErrOrderInFlight) {
 					e.log.Warn("auto order failed", "watch", watch.ID, "account", accountID, "err", err)
 				}
 			}(watch, product, accountID, i)
 		}
+	}
+}
+
+// dispatchStagger 同一轮多个关注同时可下单时，按价格从低到高依次发出、每单间隔这么久，之后各自并行。
+// 同一商品的多个配置可能共用库存（如魔方云 DE 9929 四个配置共用商品 10 的 qty）：便宜的先到站点先成交；
+// 库存独立时这点间隔几乎不影响。
+var dispatchStagger = 150 * time.Millisecond
+
+// sortWatchesByPrice 按月付价格（没有月付用关注周期的价格）× 数量从低到高排序，查不到价格的排最后，同价保持原顺序。
+func sortWatchesByPrice(watches []domain.Watch, products map[string]domain.Product) []domain.Watch {
+	price := func(watch domain.Watch) int64 {
+		product, ok := products[watch.ProductID]
+		if !ok {
+			return math.MaxInt64
+		}
+		p, ok := product.PriceFor(domain.CycleMonthly)
+		if !ok {
+			if p, ok = product.PriceFor(watch.Cycle); !ok {
+				return math.MaxInt64
+			}
+		}
+		return p.Amount.Cents * int64(max(watch.Qty, 1))
+	}
+	sorted := slices.Clone(watches)
+	slices.SortStableFunc(sorted, func(a, b domain.Watch) int { return cmp.Compare(price(a), price(b)) })
+	return sorted
+}
+
+// sleepRoot 等待 d，引擎关闭时提前返回 false。
+func (e *Engine) sleepRoot(d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+	select {
+	case <-e.rootCtx.Done():
+		return false
+	case <-time.After(d):
+		return true
 	}
 }
 
@@ -338,6 +386,14 @@ func (e *Engine) orderCall(ctx context.Context, site domain.Site, order *domain.
 	noop := func() {}
 	if order.AccountID == "" {
 		c, primaryEgress, err := e.prepareWithEgress(ctx, site, "", egressPool, routeIndex)
+		if err != nil {
+			return nil, "", noop, fmt.Errorf("prepare: %w", err)
+		}
+		return c, primaryEgress, noop, nil
+	}
+	if inst, err := e.providerFor(site); err == nil && inst.Meta().Caps.StatelessOrders {
+		// 没有购物车之类的共享状态：同账号同会话直接并发。
+		c, primaryEgress, err := e.prepareWithEgress(ctx, site, order.AccountID, egressPool, routeIndex)
 		if err != nil {
 			return nil, "", noop, fmt.Errorf("prepare: %w", err)
 		}
