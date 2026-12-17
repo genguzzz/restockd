@@ -1,0 +1,484 @@
+{
+ "schema_version": 1,
+ "generated_at": "2026-12-17T17:03:02Z",
+ "content_hash": "2967e069f91c1aba2b45358c6b3b64aebc5b0a14aecd7ef171fc331f32bf0c7e",
+ "currency": {
+  "code": "USD",
+  "prefix": "$",
+  "suffix": " USD"
+ },
+ "public_vps": [
+  {
+   "pid": 329,
+   "name": "VPS-512-KVM-CN2 GIA LA",
+   "group_name": "LA-China Optimized CN2 GIA",
+   "group_slug": "la-china-optimized-cn2-gia",
+   "region": "US",
+   "region_label": "US (LA)",
+   "line": "China Optimized CN2 GIA",
+   "line_label": "中国大陆优化 · CN2 GIA",
+   "tier": "china",
+   "subtier": "cn2gia",
+   "stock": {
+    "available": false,
+    "qty": 0
+   },
+   "locations": [],
+   "location_config_id": null,
+   "os_config_id": 5,
+   "rate_config_id": null,
+   "lg": [
+    {
+     "label": null,
+     "url": "https://lg.bytevirt.com/node?id=us-lax-cn2-gia"
+    }
+   ],
+   "notes": [
+    "3 Snapshots",
+    "1 Backup",
+    "Port speed limited to 1Mbps after traffic exceeded"
+   ],
+   "spec": {
+    "vcpu": 1,
+    "ram": "512 MB",
+    "ram_mb": 512,
+    "disk": "15 GB",
+    "disk_gb": 15,
+    "traffic": "500 GB",
+    "traffic_gb": 500,
+    "port": "100 Mbps",
+    "port_mbps": 100,
+    "ipv4": "1",
+    "ipv6": "1 × /64",
+    "virt": "KVM"
+   },
+   "prices": [
+    {
+     "cycle": "annually",
+     "label": "年付",
+     "amount": 66,
+     "display": "$66.00 USD"
+    }
+   ],
+   "buy_url": "https://bytevirt.com/cart.php?a=add&pid=329&billingcycle=annually",
+   "store_url": "https://bytevirt.com/store/la-china-optimized-cn2-gia/vps-512-kvm-cn2-gia-la-v2"
+  },
+  {
+   "pid": 46,
+   "name": "VPS-512-KVM-JP",
+   "group_name": "VPS-JP-KVM",
+   "group_slug": "vps-jp-kvm",
+   "region": "JP",
+   "region_label": "Japan",
+   "line": "KVM",
+   "line_label": "标准 KVM",
+   "tier": "standard",
+   "subtier": "",
+   "stock": {
+    "available": true,
+    "qty": null
+   },
+   "locations": [
+    {
+     "option_id": 465,
+     "name": "DC4(Tokyo, JP)",
+     "available": true
+    }
+   ],
+   "location_config_id": 63,
+   "os_config_id": 5,
+   "rate_config_id": 11,
+   "lg": [
+    {
+     "label": "DC1",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc1"
+    },
+    {
+     "label": "DC3",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc3"
+    },
+    {
+     "label": "DC4",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc4"
+    }
+   ],
+   "notes": [
+    "3 Snapshots",
+    "1 Backup",
+    "Port speed limited to 1Mbps after traffic exceeded"
+   ],
+   "spec": {
+    "vcpu": 1,
+    "ram": "512 MB",
+    "ram_mb": 512,
+    "disk": "8 GB",
+    "disk_gb": 8,
+    "traffic": "500 GB",
+    "traffic_gb": 500,
+    "port": "500 Mbps",
+    "port_mbps": 500,
+    "ipv4": "1",
+    "ipv6": "1 × /64",
+    "virt": "KVM"
+   },
+   "prices": [
+    {
+     "cycle": "annually",
+     "label": "年付",
+     "amount": 16.88,
+     "display": "$16.88 USD"
+    }
+   ],
+   "buy_url": "https://bytevirt.com/cart.php?a=add&pid=46&billingcycle=annually",
+   "store_url": "https://bytevirt.com/store/vps-jp-kvm/vps-512-kvm-jp"
+  },
+  {
+   "pid": 47,
+   "name": "VPS-1024-KVM-JP",
+   "group_name": "VPS-JP-KVM",
+   "group_slug": "vps-jp-kvm",
+   "region": "JP",
+   "region_label": "Japan",
+   "line": "KVM",
+   "line_label": "标准 KVM",
+   "tier": "standard",
+   "subtier": "",
+   "stock": {
+    "available": true,
+    "qty": 6
+   },
+   "locations": [
+    {
+     "option_id": 465,
+     "name": "DC4(Tokyo, JP)",
+     "available": true
+    }
+   ],
+   "location_config_id": 63,
+   "os_config_id": 5,
+   "rate_config_id": 11,
+   "lg": [
+    {
+     "label": "DC1",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc1"
+    },
+    {
+     "label": "DC3",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc3"
+    },
+    {
+     "label": "DC4",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc4"
+    }
+   ],
+   "notes": [
+    "3 Snapshots",
+    "1 Backup",
+    "Port speed limited to 1Mbps after traffic exceeded"
+   ],
+   "spec": {
+    "vcpu": 1,
+    "ram": "1 GB",
+    "ram_mb": 1024,
+    "disk": "10 GB",
+    "disk_gb": 10,
+    "traffic": "750 GB",
+    "traffic_gb": 750,
+    "port": "500 Mbps",
+    "port_mbps": 500,
+    "ipv4": "1",
+    "ipv6": "1 × /64",
+    "virt": "KVM"
+   },
+   "prices": [
+    {
+     "cycle": "annually",
+     "label": "年付",
+     "amount": 22,
+     "display": "$22.00 USD"
+    }
+   ],
+   "buy_url": "https://bytevirt.com/cart.php?a=add&pid=47&billingcycle=annually",
+   "store_url": "https://bytevirt.com/store/vps-jp-kvm/vps-1024-kvm-jp"
+  },
+  {
+   "pid": 49,
+   "name": "VPS-2560-KVM-JP",
+   "group_name": "VPS-JP-KVM",
+   "group_slug": "vps-jp-kvm",
+   "region": "JP",
+   "region_label": "Japan",
+   "line": "KVM",
+   "line_label": "标准 KVM",
+   "tier": "standard",
+   "subtier": "",
+   "stock": {
+    "available": false,
+    "qty": 0
+   },
+   "locations": [
+    {
+     "option_id": 465,
+     "name": "DC4(Tokyo, JP)",
+     "available": false
+    }
+   ],
+   "location_config_id": 63,
+   "os_config_id": 5,
+   "rate_config_id": 11,
+   "lg": [
+    {
+     "label": "DC1",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc1"
+    },
+    {
+     "label": "DC3",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc3"
+    },
+    {
+     "label": "DC4",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc4"
+    }
+   ],
+   "notes": [
+    "3 Snapshots",
+    "1 Backup",
+    "Port speed limited to 1Mbps after traffic exceeded"
+   ],
+   "spec": {
+    "vcpu": 2,
+    "ram": "2.5 GB",
+    "ram_mb": 2560,
+    "disk": "20 GB",
+    "disk_gb": 20,
+    "traffic": "1.5 TB",
+    "traffic_gb": 1536,
+    "port": "500 Mbps",
+    "port_mbps": 500,
+    "ipv4": "1",
+    "ipv6": "1 × /64",
+    "virt": "KVM"
+   },
+   "prices": [
+    {
+     "cycle": "monthly",
+     "label": "月付",
+     "amount": 3.5,
+     "display": "$3.50 USD"
+    },
+    {
+     "cycle": "annually",
+     "label": "年付",
+     "amount": 35,
+     "display": "$35.00 USD"
+    }
+   ],
+   "buy_url": "https://bytevirt.com/cart.php?a=add&pid=49&billingcycle=monthly",
+   "store_url": "https://bytevirt.com/store/vps-jp-kvm/vps-2560-kvm-jp"
+  }
+ ],
+ "nat": [
+  {
+   "pid": 170,
+   "name": "NAT-512-KVM",
+   "group_name": "NAT-KVM",
+   "group_slug": "nat-kvm",
+   "region": "MULTI",
+   "region_label": "Multi-region",
+   "line": "KVM",
+   "line_label": "标准 KVM",
+   "tier": "standard",
+   "subtier": "",
+   "stock": {
+    "available": true,
+    "qty": 6
+   },
+   "locations": [
+    {
+     "option_id": 306,
+     "name": "Singapore",
+     "available": true
+    },
+    {
+     "option_id": 305,
+     "name": "Hong Kong, China",
+     "available": true
+    },
+    {
+     "option_id": 304,
+     "name": "Tokyo, Japan(Standard)",
+     "available": true
+    },
+    {
+     "option_id": 327,
+     "name": "Falkenstein, Germany",
+     "available": true
+    },
+    {
+     "option_id": 308,
+     "name": "Istanbul, Turkey",
+     "available": true
+    },
+    {
+     "option_id": 312,
+     "name": "Islamabad, Pakistan",
+     "available": true
+    },
+    {
+     "option_id": 315,
+     "name": "Lagos, Nigeria",
+     "available": true
+    },
+    {
+     "option_id": 316,
+     "name": "Amsterdam, Netherlands",
+     "available": true
+    },
+    {
+     "option_id": 317,
+     "name": "Vinnytsya, Ukraine",
+     "available": true
+    },
+    {
+     "option_id": 318,
+     "name": "Milan, Italy",
+     "available": true
+    }
+   ],
+   "location_config_id": 44,
+   "os_config_id": 5,
+   "rate_config_id": 11,
+   "lg": [
+    {
+     "label": "Hong Kong, China 香港",
+     "url": "https://lg.bytevirt.com/node?id=hk-hkg"
+    },
+    {
+     "label": "Singapore 新加坡",
+     "url": "https://lg.bytevirt.com/node?id=sg-sin"
+    },
+    {
+     "label": "Tokyo, JP 日本",
+     "url": "https://lg.bytevirt.com/node?id=jp-tyo-dc1"
+    },
+    {
+     "label": "Taiwan, China 台湾",
+     "url": "https://lg.bytevirt.com/node?id=tw-tpe-lite"
+    }
+   ],
+   "notes": [
+    "20 IPv4 NAT Ports",
+    "1 /64 IPv6 Subnet (DE / TR: /80)",
+    "3 Snapshots",
+    "1 Backup",
+    "IPv4 is blocked by GFW by defaults, please use IPv6",
+    "Location can't be changed after order placed",
+    "How to use: https://bytevirt.com/knowledgebase/1/NAT-VPS%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.html",
+    "- Falkenstein, Germany 德国",
+    "----- Special Locations (No refunds) 特殊地区 (不支持退款) -----",
+    "Network In Falkenstein, Germany",
+    "Network out:",
+    "- Islamabad, Pakistan 巴基斯坦 @500Mbps",
+    "- Lagos, Nigeria 尼日利亚 @500Mbps",
+    "- Amsterdam, Netherlands 荷兰 @500Mbps",
+    "- Vinnytsya, Ukraine 乌克兰 @500Mbps",
+    "- Milan, Italy 意大利 @500Mbps",
+    "Port speed limited to 1Mbps after traffic exceeded"
+   ],
+   "spec": {
+    "vcpu": 1,
+    "ram": "512 MB",
+    "ram_mb": 512,
+    "disk": "6 GB",
+    "disk_gb": 6,
+    "traffic": "550 GB",
+    "traffic_gb": 550,
+    "port": "500 Mbps",
+    "port_mbps": 500,
+    "ipv4": "NAT 共享",
+    "ipv6": "1 × /64",
+    "virt": "KVM"
+   },
+   "prices": [
+    {
+     "cycle": "annually",
+     "label": "年付",
+     "amount": 8.8,
+     "display": "$8.80 USD"
+    }
+   ],
+   "buy_url": "https://bytevirt.com/cart.php?a=add&pid=170&billingcycle=annually",
+   "store_url": "https://bytevirt.com/store/nat-kvm/nat-512-kvm"
+  }
+ ],
+ "others": [
+  {
+   "group": "WHMCS Modules",
+   "group_slug": "whmcs-modules",
+   "items": [
+    {
+     "pid": 108,
+     "name": "WHMCS-NAT模块",
+     "desc": "WHMCS-NAT模块 不依赖whmcs for pve 加密版本，一次性付费，限制1域名使用，含技术指导，协助上线 咨询请联系:https://t.me/bytevirt_01",
+     "stock": {
+      "available": true,
+      "qty": 5
+     },
+     "prices": [
+      {
+       "cycle": "monthly",
+       "label": "月付",
+       "amount": 99,
+       "display": "$99.00 USD"
+      }
+     ],
+     "buy_url": "https://bytevirt.com/cart.php?a=add&pid=108",
+     "store_url": "https://bytevirt.com/store/whmcs-modules/proxmox-ve-cloud-vps-nat-modules"
+    }
+   ]
+  }
+ ],
+ "config_options": {
+  "5": {
+   "type": "os",
+   "items": [
+    {
+     "option_id": 90,
+     "name": "Debian 11"
+    },
+    {
+     "option_id": 167,
+     "name": "Debian 12"
+    },
+    {
+     "option_id": 432,
+     "name": "Debian 13"
+    },
+    {
+     "option_id": 98,
+     "name": "Ubuntu 22"
+    },
+    {
+     "option_id": 456,
+     "name": "Ubuntu 24"
+    },
+    {
+     "option_id": 457,
+     "name": "Ubuntu 26"
+    },
+    {
+     "option_id": 458,
+     "name": "Alpine 3.21"
+    },
+    {
+     "option_id": 459,
+     "name": "Alpine 3.23"
+    },
+    {
+     "option_id": 460,
+     "name": "Alpine 3.24"
+    }
+   ]
+  }
+ }
+}

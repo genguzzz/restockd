@@ -11,6 +11,8 @@
 - **虫网 BUG NET**（bug.pw，paymenter）：Paymenter 默认主题的分类页按有无「结账」链接判断库存，整类都没有结账链接时改读商品详情页徽标；商品名里的数字不再被当成价格。
 - **六六云 666Clouds**（新类型 sixclouds）：解析 /shop 页内嵌的 Next.js 数据，按套餐监控库存数量（含不限量）与各周期人民币价格。
 - **ByteVirt**（whmcs，Lagom2）：21 个商品组，显示精确库存数；间隔 2 分钟，出口 direct → cox-lv → zouter（dmit 偶被 CF 质询）。
+- **ByteVirt**（新 Provider `bytevirt`）：读站点商店的整站目录 `/feeds/catalog.json`，一次请求拿到全部 VPS 的库存数与各周期价格
+  （逐个抓 21 个商品组页会触发 Cloudflare 质询与 429）；间隔 1 分钟，出口 direct → zouter → cox-lv；锁单复用 WHMCS 流程。
 - **HighEndNetwork**（whmcs）：商品组页全部在 Cloudflare 质询后，fetch_mode flaresolverr，出口 cox-lv 优先；间隔 1 分钟。
 - **MoonVM**（whmcs，hostify_cart 整站目录主题）：一个商品组页即列出全部商品；间隔 30 秒。
 - **qq.pw**（whmcs）：独立 IP VDS 与夏威夷住宅 NAT 两组；间隔 30 秒。

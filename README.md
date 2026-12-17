@@ -20,6 +20,7 @@ internal/provider       Provider 接口与注册表
   ├─ whmcs              通用 WHMCS（Lagom / standard_cart），按商品组监控，购物车流程锁单
   ├─ dmit               dmit.io（定制 WHMCS dmit_cart_2020），全量机房 / 线路库存监控与自动锁单
   ├─ vmiss              app.vmiss.com（WHMCS Lagom2），自动发现全部商品组与新上架机型，监控与自动锁单
+  ├─ bytevirt           bytevirt.com（WHMCS Lagom2），读整站目录 JSON 一次拿全部库存，锁单复用 WHMCS 流程
   ├─ blossom            blossomhost.us（自研 JSON 商店），全量库存 / 预售监控与自动锁单
   ├─ usvps24            usvps24.com（Laravel + Inertia），公开 JSON 监控，/cart/checkout 锁单
   ├─ blesta             通用 Blesta Order 插件（如 lowendrack.com），自动发现分组，监控与自动锁单（账号导入 Cookie）
