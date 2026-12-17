@@ -30,6 +30,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/hostbill"
 	_ "github.com/genguzzz/restockd/internal/provider/idcsmart"
 	_ "github.com/genguzzz/restockd/internal/provider/isvoro"
+	_ "github.com/genguzzz/restockd/internal/provider/misaka"
 	_ "github.com/genguzzz/restockd/internal/provider/netcup"
 	_ "github.com/genguzzz/restockd/internal/provider/nnb"
 	_ "github.com/genguzzz/restockd/internal/provider/panstar"
