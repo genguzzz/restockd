@@ -1,0 +1,979 @@
+                            <!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>Choose Your Plan - qq.pw</title>
+    <!-- Styling -->
+<link href="/assets/fonts/css/open-sans-family.css" rel="stylesheet" type="text/css" />
+<link href="/templates/twenty-one/css/all.min.css?v=5bae53" rel="stylesheet">
+<link href="/templates/twenty-one/css/theme.min.css?v=5bae53" rel="stylesheet">
+<link href="/assets/css/fontawesome-all.min.css" rel="stylesheet">
+<link href="/templates/qqpw_next/css/custom.css?v=qqpw-20261209-clientarea-mobile1" rel="stylesheet">
+
+<script>
+    var csrfToken = '0000000000000000000000000000000000000000',
+        markdownGuide = 'Markdown Guide',
+        locale = 'en',
+        saved = 'saved',
+        saving = 'autosaving',
+        whmcsBaseUrl = "";
+    </script>
+<script src="/templates/twenty-one/js/scripts.min.js?v=5bae53"></script>
+
+    
+    <style>
+        body.qqpw-next #fullpage-overlay.w-hidden {
+            display: none !important;
+        }
+
+        body.qqpw-next #fullpage-overlay:not(.w-hidden) {
+            display: table;
+        }
+    </style>
+    
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var nav = document.getElementById('mainNavbar');
+            var toggle = document.querySelector('.qq-menu-toggle');
+
+            if (toggle && nav) {
+                toggle.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    nav.classList.toggle('show');
+                    toggle.setAttribute('aria-expanded', nav.classList.contains('show') ? 'true' : 'false');
+                });
+            }
+
+            document.addEventListener('click', function (event) {
+                var link = event.target.closest('.qq-mainnav .dropdown-toggle');
+
+                if (!link || window.matchMedia('(min-width: 1200px)').matches) {
+                    return;
+                }
+
+                var parent = link.closest('.dropdown');
+                var menu = parent ? parent.querySelector('.dropdown-menu') : null;
+
+                if (!parent || !menu) {
+                    return;
+                }
+
+                event.preventDefault();
+                event.stopPropagation();
+                event.stopImmediatePropagation();
+                parent.classList.toggle('show');
+                menu.classList.toggle('show');
+                link.setAttribute('aria-expanded', parent.classList.contains('show') ? 'true' : 'false');
+            }, true);
+        });
+    </script>
+    
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome.min.css" />
+
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome-solid.min.css" />
+
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome-regular.min.css" />
+
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome-light.min.css" />
+
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome-brands.min.css" />
+
+
+<!-- Dynamic Template Compatibility -->
+<!-- Please update your theme to include or have a comment on the following to negate dynamic inclusion -->
+<link rel="stylesheet" type="text/css" href="/assets/fonts/css/fontawesome-duotone.min.css" />
+
+</head>
+<body class="qqpw-next primary-bg-color template-products is-shopping-cart" data-phone-cc-input="1">
+        
+
+    <header id="header" class="qq-header">
+        
+        <div class="qq-navbar">
+            <div class="container">
+                <div class="qq-navbar-row">
+                    <a class="qq-brand" href="/index.php" aria-label="qq.pw">
+                                                    <img src="/assets/img/logo.png" alt="qq.pw" class="logo-img">
+                                            </a>
+
+                    <form method="post" action="/knowledgebase/search" class="qq-search d-none d-xl-flex">
+<input type="hidden" name="token" value="0000000000000000000000000000000000000000" />
+                        <button class="qq-search-submit" type="submit" aria-label="Search">
+                            <i class="fas fa-search"></i>
+                        </button>
+                        <input type="text" name="search" placeholder="Search docs and service notes">
+                    </form>
+
+                    <ul class="qq-toolbar">
+                        <li>
+                            <a class="qq-cart-link" href="/cart.php?a=view">
+                                <i class="far fa-shopping-cart fa-fw"></i>
+                                <span id="cartItemCount" class="qq-cart-count">0</span>
+                                <span class="sr-only">Shopping Cart</span>
+                            </a>
+                        </li>
+                        <li class="d-xl-none">
+                            <button class="qq-menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mainNavbar">
+                                <span class="fas fa-bars fa-fw"></span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="qq-mainnav">
+            <div class="container">
+                <div class="collapse navbar-collapse" id="mainNavbar">
+                    <form method="post" action="/knowledgebase/search" class="qq-mobile-search d-xl-none">
+<input type="hidden" name="token" value="0000000000000000000000000000000000000000" />
+                        <button class="qq-search-submit" type="submit" aria-label="Search">
+                            <i class="fas fa-search"></i>
+                        </button>
+                        <input type="text" name="search" placeholder="Search docs and service notes">
+                    </form>
+                    <ul id="qqPrimaryNav" class="navbar-nav qq-primary-nav">
+                            <li menuItemName="Home" class="d-block no-collapse" id="Primary_Navbar-Home">
+        <a class="pr-4" href="/index.php">
+                        Home
+                    </a>
+            </li>
+    <li menuItemName="Store" class="d-block dropdown no-collapse" id="Primary_Navbar-Store">
+        <a class="pr-4 dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" href="#">
+                        Store
+                    </a>
+                    <ul class="dropdown-menu">
+                                                <li menuItemName="Browse Products Services" class="dropdown-item" id="Primary_Navbar-Store-Browse_Products_Services">
+                        <a href="/store" class="dropdown-item px-2 py-0">
+                                                        Browse All
+                                                    </a>
+                    </li>
+                                                                <div class="dropdown-divider"></div>
+                                                                <li menuItemName="Hawaii NAT VPS" class="dropdown-item" id="Primary_Navbar-Store-Hawaii_NAT_VPS">
+                        <a href="/store/hawaii-residential-ip-vds" class="dropdown-item px-2 py-0">
+                                                        Hawaii NAT VPS
+                                                    </a>
+                    </li>
+                                                                <li menuItemName="Hawaii Dedicated VDS" class="dropdown-item" id="Primary_Navbar-Store-Hawaii_Dedicated_VDS">
+                        <a href="/store/residential-vds-with-dedicated-ip" class="dropdown-item px-2 py-0">
+                                                        Hawaii Dedicated VDS
+                                                    </a>
+                    </li>
+                                                                <li menuItemName="Transfer a Domain to Us" class="dropdown-item" id="Primary_Navbar-Store-Transfer_a_Domain_to_Us">
+                        <a href="/cart.php?a=add&domain=transfer" class="dropdown-item px-2 py-0">
+                                                        Transfer Domains to Us
+                                                    </a>
+                    </li>
+                                        </ul>
+            </li>
+    <li menuItemName="Announcements" class="d-block" id="Primary_Navbar-Announcements">
+        <a class="pr-4" href="/announcements">
+                        Announcements
+                    </a>
+            </li>
+    <li menuItemName="Knowledgebase" class="d-block" id="Primary_Navbar-Knowledgebase">
+        <a class="pr-4" href="/knowledgebase">
+                        Knowledgebase
+                    </a>
+            </li>
+    <li menuItemName="Network Status" class="d-block" id="Primary_Navbar-Network_Status">
+        <a class="pr-4" href="/serverstatus.php">
+                        Network Status
+                    </a>
+            </li>
+    <li menuItemName="Contact Us" class="d-block" id="Primary_Navbar-Contact_Us">
+        <a class="pr-4" href="/contact.php">
+                        Contact Us
+                    </a>
+            </li>
+    <li class="d-none dropdown collapsable-dropdown">
+        <a class="dropdown-toggle" href="#" id="navbarDropdownMenu" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+            More
+        </a>
+        <ul class="collapsable-dropdown-menu dropdown-menu" aria-labelledby="navbarDropdownMenu">
+        </ul>
+    </li>
+                    </ul>
+                    <ul class="navbar-nav qq-secondary-nav">
+                            <li menuItemName="Account" class="d-block no-collapse dropdown no-collapse" id="Secondary_Navbar-Account">
+        <a class=" dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" href="#">
+                        Account
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-right">
+                                                <li menuItemName="Login" class="dropdown-item" id="Secondary_Navbar-Account-Login">
+                        <a href="/clientarea.php" class="dropdown-item px-2 py-0">
+                                                        Login
+                                                    </a>
+                    </li>
+                                                                <li menuItemName="Register" class="dropdown-item" id="Secondary_Navbar-Account-Register">
+                        <a href="/register.php" class="dropdown-item px-2 py-0">
+                                                        Register
+                                                    </a>
+                    </li>
+                                                                <div class="dropdown-divider"></div>
+                                                                <li menuItemName="Forgot Password?" class="dropdown-item" id="Secondary_Navbar-Account-Forgot_Password?">
+                        <a href="/password/reset" class="dropdown-item px-2 py-0">
+                                                        Forgot Password?
+                                                    </a>
+                    </li>
+                                        </ul>
+            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </header>
+
+        
+            <nav class="qq-breadcrumb" aria-label="breadcrumb">
+            <div class="container">
+                <ol class="breadcrumb">
+            <li class="breadcrumb-item active" aria-current="page">
+                        Shopping Cart
+                    </li>
+    </ol>
+            </div>
+        </nav>
+    
+        
+    
+            <section class="qq-order-heading">
+            <div class="container">
+                <div class="qq-page-heading-row">
+                    <div>
+                        <p class="qq-page-eyebrow">Storefront</p>
+                        <h1>Choose Your Plan</h1>
+                    </div>
+                    <div class="qq-page-signal">
+                        <span>HNL</span>
+                        <strong>Residential Compute</strong>
+                    </div>
+                </div>
+            </div>
+        </section>
+    
+    <section id="main-body" class="qq-main-body">
+        <div class="container qq-main-container">
+            <div class="row qq-layout-row">
+
+                        <div class="col-12 primary-content qq-content">
+
+
+<link rel="stylesheet" type="text/css" href="/templates/orderforms/standard_cart/css/all.min.css?v=5bae53" />
+        <link rel="stylesheet" type="text/css" href="/templates/orderforms/qqpw_cart_next/css/custom.css?v=qqpw-cart-20261202-checkmark1" />
+<script type="text/javascript" src="/templates/orderforms/standard_cart/js/scripts.min.js?v=5bae53"></script>
+
+
+<script>
+jQuery(function() {
+    var products = jQuery('#order-standard_cart .products');
+    if (!products.length || jQuery('#qqpwStoreDeliveryRefundNotice').length) {
+        return;
+    }
+
+    products.first().before(
+        '<div class="qq-store-delivery-refund" id="qqpwStoreDeliveryRefundNotice" role="note">' +
+            '<i class="fas fa-file-signature" aria-hidden="true"></i>' +
+            '<span><strong>Before you choose a plan:</strong> NAT VPS and VDS services are non-refundable once delivered.</span>' +
+        '</div>'
+    );
+});
+</script>
+
+<div id="order-standard_cart">
+    <div class="row">
+        <div class="cart-sidebar sidebar">
+                <div menuItemName="Categories" class="panel card card-sidebar mb-3 panel-sidebar">
+        <div class="panel-heading card-header">
+            <h3 class="panel-title">
+                                    <i class="fas fa-shopping-cart"></i>&nbsp;
+                
+                Categories
+
+                
+                <i class="fas fa-chevron-up card-minimise panel-minimise pull-right float-right"></i>
+            </h3>
+        </div>
+
+        
+                    <div class="list-group collapsable-card-body">
+                                                            <a menuItemName="Hawaii NAT VPS" href="/store/hawaii-residential-ip-vds" class="list-group-item list-group-item-action active" id="Secondary_Sidebar-Categories-Hawaii_NAT_VPS">
+                            
+                            Hawaii NAT VPS
+
+                                                    </a>
+                                                                                <a menuItemName="Hawaii Dedicated VDS" href="/store/residential-vds-with-dedicated-ip" class="list-group-item list-group-item-action" id="Secondary_Sidebar-Categories-Hawaii_Dedicated_VDS">
+                            
+                            Hawaii Dedicated VDS
+
+                                                    </a>
+                                                </div>
+        
+            </div>
+
+        <div menuItemName="Actions" class="panel card card-sidebar mb-3 panel-sidebar">
+        <div class="panel-heading card-header">
+            <h3 class="panel-title">
+                                    <i class="fas fa-plus"></i>&nbsp;
+                
+                Actions
+
+                
+                <i class="fas fa-chevron-up card-minimise panel-minimise pull-right float-right"></i>
+            </h3>
+        </div>
+
+        
+                    <div class="list-group collapsable-card-body">
+                                                            <a menuItemName="Domain Transfer" href="/cart.php?a=add&domain=transfer" class="list-group-item list-group-item-action" id="Secondary_Sidebar-Actions-Domain_Transfer">
+                                                            <i class="fas fa-share fa-fw"></i>&nbsp;
+                            
+                            Transfer in a Domain
+
+                                                    </a>
+                                                                                <a menuItemName="View Cart" href="/cart.php?a=view" class="list-group-item list-group-item-action" id="Secondary_Sidebar-Actions-View_Cart">
+                                                            <i class="fas fa-shopping-cart fa-fw"></i>&nbsp;
+                            
+                            View Cart
+
+                                                    </a>
+                                                </div>
+        
+            </div>
+
+            </div>
+        <div class="cart-body">
+
+            <div class="header-lined">
+                <h1 class="font-size-36">
+                                            Residential NAT VPS — Ideal for AI Tools
+                                    </h1>
+                                    <p>Affordable residential IPs</p>
+                            </div>
+            
+            <div class="sidebar-collapsed">
+
+            <div class="panel card panel-default">
+                <div class="m-0 panel-heading card-header">
+        <h3 class="panel-title">
+                            <i class="fas fa-shopping-cart"></i>&nbsp;
+            
+            Categories
+
+                    </h3>
+    </div>
+
+    <div class="panel-body card-body">
+        <form role="form">
+            <select class="form-control custom-select" onchange="selectChangeNavigate(this)">
+                                                    <option menuItemName="Hawaii NAT VPS" value="/store/hawaii-residential-ip-vds" class="list-group-item" selected="selected">
+                        Hawaii NAT VPS
+
+                                            </option>
+                                                                                                    <option menuItemName="Hawaii Dedicated VDS" value="/store/residential-vds-with-dedicated-ip" class="list-group-item" >
+                        Hawaii Dedicated VDS
+
+                                            </option>
+                                                                </select>
+        </form>
+    </div>
+
+            </div>
+            <div class="panel card panel-default">
+                <div class="m-0 panel-heading card-header">
+        <h3 class="panel-title">
+                            <i class="fas fa-plus"></i>&nbsp;
+            
+            Actions
+
+                    </h3>
+    </div>
+
+    <div class="panel-body card-body">
+        <form role="form">
+            <select class="form-control custom-select" onchange="selectChangeNavigate(this)">
+                                                    <option menuItemName="Domain Transfer" value="/cart.php?a=add&domain=transfer" class="list-group-item" >
+                        Transfer in a Domain
+
+                                            </option>
+                                                        <option menuItemName="View Cart" value="/cart.php?a=view" class="list-group-item" >
+                        View Cart
+
+                                            </option>
+                                                                        <option value="" class="list-group-item" selected=""selected>- Choose Another Category -</option>
+                            </select>
+        </form>
+    </div>
+
+            </div>
+    
+    
+</div>
+
+            <div class="products" id="products">
+                <div class="row row-eq-height">
+                                                                <div class="col-md-6">
+                        <div class="product clearfix" id="product20">
+                            <header>
+                                <span id="product20-name">Residential VPS NAT Tiny</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product20-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 238 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 1 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 10 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product20-price">
+                                                                                                                    <span class="price">$12.00 USD</span>
+                                        <br />
+                                                                                    Annually
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-tiny" class="btn btn-success btn-sm btn-order-now" id="product20-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product10">
+                            <header>
+                                <span id="product10-name">Residential VPS NAT Lite</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product10-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 256 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 6 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 50 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product10-price">
+                                                                                                                    <span class="price">$2.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-lite" class="btn btn-success btn-sm btn-order-now" id="product10-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product6">
+                            <header>
+                                <span id="product6-name">Residential VPS NAT Basic</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product6-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 512 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 20 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 100 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product6-price">
+                                                                                                                    <span class="price">$4.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-multiple" class="btn btn-success btn-sm btn-order-now" id="product6-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product16">
+                            <header>
+                                <span id="product16-name">Residential VPS NAT Basic2</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product16-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 512 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 50 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 150 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product16-price">
+                                                                                                                    <span class="price">$6.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-basic2" class="btn btn-success btn-sm btn-order-now" id="product16-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product9">
+                            <header>
+                                <span id="product9-name">Residential VPS NAT Basic3</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product9-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 512 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 100 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 200 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product9-price">
+                                                                                                                    <span class="price">$8.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-basic-double" class="btn btn-success btn-sm btn-order-now" id="product9-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product11">
+                            <header>
+                                <span id="product11-name">Residential VPS NAT Standard</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product11-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 512 MB DDR5@5600MHz RAM</strong><br />
+<strong>• 200 GB/mo Data</strong><br />
+<strong>• 4 GB NVME Disk</strong><br />
+<strong>• 250 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product11-price">
+                                                                                                                    <span class="price">$10.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-standar" class="btn btn-success btn-sm btn-order-now" id="product11-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product12">
+                            <header>
+                                <span id="product12-name">Residential VPS NAT Booster</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product12-description">
+                                        <strong>• 1 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 1 GB DDR5@5600MHz RAM</strong><br />
+<strong>• 512 GB/mo Data</strong><br />
+<strong>• 10 GB NVME Disk</strong><br />
+<strong>• 300 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product12-price">
+                                                                                                                    <span class="price">$16.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-plus" class="btn btn-success btn-sm btn-order-now" id="product12-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product21">
+                            <header>
+                                <span id="product21-name">Residential VPS NAT Plus</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product21-description">
+                                        <strong>• 2 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 1.5 GB DDR5@5600MHz RAM</strong><br />
+<strong>• 1 TB/mo Data</strong><br />
+<strong>• 15 GB NVME Disk</strong><br />
+<strong>• 350 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product21-price">
+                                                                                                                    <span class="price">$22.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-plus-1" class="btn btn-success btn-sm btn-order-now" id="product21-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product14">
+                            <header>
+                                <span id="product14-name">Residential VPS NAT Premium</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product14-description">
+                                        <strong>• 2 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 2 GB DDR5@5600MHz RAM</strong><br />
+<strong>• 2 TB/mo Data</strong><br />
+<strong>• 20 GB NVME Disk</strong><br />
+<strong>• 400 Mbps symmetric Network</strong><br />
+<strong>• 1 Mbps after cap</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product14-price">
+                                                                                                                        Starting from
+                                            <br />
+                                                                                <span class="price">$28.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-premium" class="btn btn-success btn-sm btn-order-now" id="product14-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product18">
+                            <header>
+                                <span id="product18-name">Residential VPS NAT Extreme</span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product18-description">
+                                        <strong>• 8 vCore (AMD 7940HS) CPU</strong><br />
+<strong>• 8 GB DDR5@5600MHz RAM</strong><br />
+<strong>• 40 TB/mo Data</strong><br />
+<strong>• 80 GB NVME Disk</strong><br />
+<strong>• 1 Gbps symmetric Network</strong><br />
+<strong>• Dedicated NAT range, swappable IPs</strong><br />
+
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product18-price">
+                                                                                                                    <span class="price">$1,690.00 USD</span>
+                                        <br />
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                                                    <a href="/store/hawaii-residential-ip-vds/residental-vps-nat-extreme-1" class="btn btn-success btn-sm btn-order-now" id="product18-order-button">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        Order Now
+                                    </a>
+                                                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                        </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="recommendationsModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="float-left pull-left">
+                                            Added to Cart
+                                    </h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <div class="clearfix"></div>
+            </div>
+            <div class="modal-body">
+                <div class="product-recommendations-container">
+    <div class="product-recommendations">
+                    <p>Based on this product, we recommend:</p>
+                    </div>
+</div>
+            </div>
+            <div class="modal-footer">
+                <a class="btn btn-primary" href="#" id="btnContinueRecommendationsModal" data-dismiss="modal" role="button">
+                    <span class="w-hidden hidden"><i class="fas fa-spinner fa-spin"></i>&nbsp;</span>Continue
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="product-recommendation clonable w-hidden hidden">
+        <div class="header">
+            <div class="cta">
+                <div class="price">
+                    <span class="w-hidden hidden">FREE!</span>
+                    <span class="breakdown-price"></span>
+                    <span class="setup-fee"><small>&nbsp;Setup Fee</small></span>
+                </div>
+                <button type="button" class="btn btn-sm btn-add">
+                    <span class="text">Add to Cart</span>
+                    <span class="arrow"><i class="fas fa-chevron-right"></i></span>
+                </button>
+            </div>
+            <div class="expander">
+                <i class="fas fa-chevron-right rotate" data-toggle="tooltip" data-placement="right" title="Click to learn more."></i>
+            </div>
+            <div class="content">
+                <div class="headline truncate"></div>
+                <div class="tagline truncate">
+                    A description (tagline) is not available for this product.
+                </div>
+            </div>
+        </div>
+        <div class="body clearfix"><p></p></div>
+    </div>
+</div>
+
+
+                    </div>
+
+                    </div>
+                                    <div class="clearfix"></div>
+            </div>
+        </div>
+    </section>
+
+    <footer id="footer" class="qq-footer">
+        <div class="container">
+            <div class="qq-footer-shell">
+                <div class="qq-footer-brand-block">
+                    <a class="qq-footer-brand" href="/index.php">
+                        <span class="qq-brand-mark">Q</span>
+                        <span>QQ.PW</span>
+                    </a>
+                    <p>Private Hawaii residential network desk for NAT VPS and dedicated VDS services.</p>
+                    <div class="qq-footer-badges">
+                        <span>HNL</span>
+                        <span>Residential IP</span>
+                        <span>Private desk</span>
+                    </div>
+                </div>
+
+                <nav class="qq-footer-linkbar" aria-label="Footer shortcuts">
+                    <a href="/cart.php">Plans</a>
+                    <a href="serverstatus.php">Network</a>
+                    <a href="/knowledgebase">Docs</a>
+                    <a href="/clientarea.php">Console</a>
+                    <a href="supporttickets.php">Tickets</a>
+                    <a href="/cart.php?a=view">Cart</a>
+                    <a class="qq-footer-cta" href="/contact.php">Contact Us</a>
+                                                        </nav>
+            </div>
+
+            <div class="qq-footer-bottom">
+                <p class="qq-footer-copy">Copyright &copy; 2026 qq.pw. All Rights Reserved.</p>
+                <ul class="qq-social-links list-inline mb-0">
+                                    </ul>
+            </div>
+        </div>
+    </footer>
+
+    <div id="fullpage-overlay" class="w-hidden">
+        <div class="outer-wrapper">
+            <div class="inner-wrapper">
+                <img src="/assets/img/overlay-spinner.svg" alt="">
+                <br>
+                <span class="msg"></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal system-modal fade" id="modalAjax" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"></h5>
+                    <button type="button" class="close" data-dismiss="modal">
+                        <span aria-hidden="true">&times;</span>
+                        <span class="sr-only">Close</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    Loading...
+                </div>
+                <div class="modal-footer">
+                    <div class="float-left loader">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                        Loading...
+                    </div>
+                    <button type="button" class="btn btn-default" data-dismiss="modal">
+                        Close
+                    </button>
+                    <button type="button" class="btn btn-primary modal-submit">
+                        Submit
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <form method="get" action="/store/hawaii-residential-ip-vds?">
+        <div class="modal modal-localisation" id="modalChooseLanguage" tabindex="-1" role="dialog">
+            <div class="modal-dialog modal-lg" role="document">
+                <div class="modal-content">
+                    <div class="modal-body">
+                        <button type="button" class="close text-light" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+
+                                                                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-default">Apply</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </form>
+
+    
+    <form action="#" id="frmGeneratePassword">
+    <div class="modal fade" id="modalGeneratePassword">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h4 class="modal-title">
+                        Generate Password
+                    </h4>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger w-hidden" id="generatePwLengthError">
+                        Please enter a number between 8 and 64 for the password length
+                    </div>
+                    <div class="form-group row">
+                        <label for="generatePwLength" class="col-sm-4 col-form-label">Password Length</label>
+                        <div class="col-sm-8">
+                            <input type="number" min="8" max="64" value="12" step="1" class="form-control input-inline input-inline-100" id="inputGeneratePasswordLength">
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label for="generatePwOutput" class="col-sm-4 col-form-label">Generated Password</label>
+                        <div class="col-sm-8">
+                            <input type="text" class="form-control" id="inputGeneratePasswordOutput">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm-8 offset-sm-4">
+                            <button type="submit" class="btn btn-default btn-sm">
+                                <i class="fas fa-plus fa-fw"></i>
+                                Generate new password
+                            </button>
+                            <button type="button" class="btn btn-default btn-sm copy-to-clipboard" data-clipboard-target="#inputGeneratePasswordOutput">
+                                <img src="/assets/img/clippy.svg" alt="Copy to clipboard" width="15">
+                                Copy
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">
+                        Close
+                    </button>
+                    <button type="button" class="btn btn-primary" id="btnGeneratePasswordInsert" data-clipboard-target="#inputGeneratePasswordOutput">
+                        Copy to clipboard and Insert
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+
+    
+
+</body>
+</html>

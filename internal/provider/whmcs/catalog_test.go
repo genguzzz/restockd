@@ -442,3 +442,103 @@ func TestCatalogRetriesStatelessOnPoisonedAnonymousSession(t *testing.T) {
 		t.Fatalf("unexpected products: %+v", cat.Products)
 	}
 }
+
+// MoonVM（hostify_cart）：卡片 id 为 productg<gid>-p<pid>-b0，每个商品组页列出全部分区，逐周期列价格，
+// 缺货为 -unavailable 徽标、有货为 -order-button。
+func TestParseGroupFullCatalogTheme(t *testing.T) {
+	body, err := os.ReadFile("../../../testdata/whmcs/moonvm_store_catalog.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := New(domain.Site{ID: "moonvm", Kind: Kind, BaseURL: "https://store.moonvm.com", Config: map[string]string{"groups": "hong-kong-vps"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	products, err := instance.(*Provider).ParseGroup(body, "hong-kong-vps", "https://store.moonvm.com/store/hong-kong-vps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(products) != 14 {
+		t.Fatalf("want 14 products, got %d", len(products))
+	}
+	byID := map[string]domain.Product{}
+	for _, product := range products {
+		byID[product.ID] = product
+	}
+	sold := byID["19"]
+	if sold.Name != "HKT - 300Mbps" || sold.Stock.Status != domain.StockOut || sold.Stock.Qty == nil || *sold.Stock.Qty != 0 {
+		t.Fatalf("unexpected sold-out product %+v", sold)
+	}
+	if len(sold.Category) != 1 || sold.Category[0] != "Hong Kong HKT VPS (DYNAMIC)" {
+		t.Fatalf("category should come from the section heading, got %v", sold.Category)
+	}
+	wantPrices := []domain.Price{
+		{Cycle: domain.CycleMonthly, Amount: domain.Money{Cents: 6900, Currency: "USD"}, Setup: domain.Money{Currency: "USD"}},
+		{Cycle: domain.CycleQuarterly, Amount: domain.Money{Cents: 19665, Currency: "USD"}, Setup: domain.Money{Currency: "USD"}},
+	}
+	if len(sold.Prices) != 2 || sold.Prices[0] != wantPrices[0] || sold.Prices[1] != wantPrices[1] {
+		t.Fatalf("unexpected prices %+v", sold.Prices)
+	}
+	if sold.Specs.CPU != "2" || sold.Specs.RAMMB != 1024 || sold.Specs.DiskGB != 10 || sold.Specs.BandwidthMbps != 300 {
+		t.Fatalf("unexpected specs %+v", sold.Specs)
+	}
+	for _, id := range []string{"16", "20", "21"} {
+		if byID[id].Stock.Status != domain.StockIn {
+			t.Fatalf("product %s should be in stock, got %+v", id, byID[id].Stock)
+		}
+	}
+	// 「1 E5-2673 v3 CPU」不能把型号里的 v3 读成 3 核。
+	if hinet := byID["1"]; hinet.Category[0] != "Taiwan Hinet VPS (DYNAMIC)" || hinet.Specs.CPU == "3" {
+		t.Fatalf("unexpected hinet product %+v", hinet)
+	}
+}
+
+func TestCatalogDedupesFullCatalogGroups(t *testing.T) {
+	body, err := os.ReadFile("../../../testdata/whmcs/moonvm_store_catalog.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	site := domain.Site{ID: "moonvm", BaseURL: srv.URL, Config: map[string]string{"groups": "hong-kong-vps, taiwan-hinet-vps-static"}}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(srv.URL, nil, "")
+	cat, err := inst.Catalog(context.Background(), provider.Env{Site: site, Client: client, Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Products) != 14 {
+		t.Fatalf("want 14 deduped products, got %d", len(cat.Products))
+	}
+}
+
+// qq.pw：未开库存控制的商品只有 Order Now 按钮，规格写作「8 vCore (AMD 7940HS) CPU」。
+func TestParseGroupNoStockControlVCore(t *testing.T) {
+	body, err := os.ReadFile("../../../testdata/whmcs/qqpw_store_hawaii.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	products, err := newTestProvider(t).ParseGroup(body, "hawaii-residential-ip-vds", "https://qq.pw/store/hawaii-residential-ip-vds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(products) != 10 {
+		t.Fatalf("want 10 products, got %d", len(products))
+	}
+	tiny := products[0]
+	if tiny.ID != "20" || tiny.Name != "Residential VPS NAT Tiny" || tiny.Stock.Status != domain.StockIn || tiny.Stock.Qty != nil {
+		t.Fatalf("unexpected first product %+v", tiny)
+	}
+	if tiny.Prices[0].Cycle != domain.CycleAnnually || tiny.Prices[0].Amount.Cents != 1200 {
+		t.Fatalf("unexpected price %+v", tiny.Prices)
+	}
+	if extreme := products[9]; extreme.Specs.CPU != "8" || extreme.Prices[0].Amount.Cents != 169000 {
+		t.Fatalf("unexpected extreme product %+v", extreme)
+	}
+}

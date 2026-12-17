@@ -135,6 +135,8 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 		}
 		catalog.Products = append(catalog.Products, products...)
 	}
+	// 整站目录主题每个商品组页都列出全部商品；pid 全站唯一，按 ID 去重保留第一次出现。
+	catalog.Products = dedupeProducts(catalog.Products)
 	if p.probe.enabled {
 		p.probeStocks(ctx, env, catalog.Products, p.probeTargets(catalog.Products, env.Watched))
 	}
@@ -216,6 +218,19 @@ func (p *Provider) fetchGroup(ctx context.Context, env provider.Env, group strin
 	return products, nil
 }
 
+func dedupeProducts(products []domain.Product) []domain.Product {
+	seen := make(map[string]bool, len(products))
+	out := products[:0]
+	for _, product := range products {
+		if seen[product.ID] {
+			continue
+		}
+		seen[product.ID] = true
+		out = append(out, product)
+	}
+	return out
+}
+
 func looksNotFound(title string) bool {
 	lower := strings.ToLower(title)
 	return strings.Contains(lower, "404") || strings.Contains(lower, "not found")
@@ -234,7 +249,9 @@ func hasWHMCSCookie(session *fetch.Session) bool {
 	return false
 }
 
-var productIDPattern = regexp.MustCompile(`^product(\d+)$`)
+// productIDPattern 商品卡片 id：standard_cart / Lagom 为 product<pid>；
+// 部分整站目录主题（如 MoonVM 的 hostify_cart）为 productg<gid>-p<pid>-b<N>，此时 match[1] 为 gid。
+var productIDPattern = regexp.MustCompile(`^product(?:g(\d+)-p)?(\d+)(?:-b\d+)?$`)
 
 // ParseGroup 解析一个商品组页面。
 func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Product, error) {
@@ -250,7 +267,12 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		if match == nil {
 			return
 		}
-		product := domain.Product{ID: match[1], Group: group, Category: []string{groupTitle}, FetchedAt: now, URL: pageURL}
+		category := groupTitle
+		if match[1] != "" {
+			// 带 gid 的卡片所在页面通常列出全部商品组，分类取卡片所在分区的标题。
+			category = cmp.Or(htmlutil.CleanText(node.Closest("section").Find("h2, h3").First().Text()), groupTitle)
+		}
+		product := domain.Product{ID: match[2], Group: group, Category: []string{category}, FetchedAt: now, URL: pageURL}
 		orderButton := node.Find("a.btn-order-now, [id$='-order-button'], .nhb-plan-cta a").First()
 		// 旧版 standard_cart 卡片 id 是序号（product1、product2…），真实 pid 只在 cart.php?a=add&pid=N 按钮里；
 		// 有 pid 时以它为准，否则多个商品组的序号会撞 ID，锁单也会加错商品。
@@ -264,8 +286,8 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		if product.Specs.Location == "" {
 			product.Specs.Location = p.location
 		}
-		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, groupTitle, p.location)
-		product.Line = htmlutil.InferLine(product.Name, groupTitle, product.Specs.IPType, parsedLocation, p.location, group)
+		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, category, p.location)
+		product.Line = htmlutil.InferLine(product.Name, category, product.Specs.IPType, parsedLocation, p.location, group)
 		product.Stock = parseStock(node)
 		if href := orderButton.AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
 			product.URL = htmlutil.Resolve(pageURL, href)
@@ -306,6 +328,9 @@ func parseGroupTitle(doc *goquery.Document, fallback string) string {
 }
 
 func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
+	if prices := p.parseCyclePrices(node); len(prices) > 0 {
+		return prices
+	}
 	amountText := node.Find(".price-amount, .price span.price, .product-pricing .price, .nhb-plan-price, .plan-price, [id$='-price']").First().Text()
 	if strings.TrimSpace(amountText) == "" {
 		amountText = node.Find(".product-pricing, .price").First().Text()
@@ -330,12 +355,29 @@ func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
 	return []domain.Price{{Cycle: cycle, Amount: amount, Setup: domain.Money{Currency: amount.Currency}}}
 }
 
+// parseCyclePrices 卡片上逐周期列出的价格（每个周期一个 [data-cycle] 按钮 / 选项，内含金额与周期名）。
+func (p *Provider) parseCyclePrices(node *goquery.Selection) []domain.Price {
+	var prices []domain.Price
+	seen := map[domain.BillingCycle]bool{}
+	node.Find("[data-cycle]").Each(func(_ int, option *goquery.Selection) {
+		cycle := cmp.Or(htmlutil.ParseCycle(option.AttrOr("data-cycle", "")), htmlutil.ParseCycle(option.Find(".billing-cycle, .price-cycle").Text()))
+		amountText := option.Find(".pricing-price, .price-amount, .price").First().Text()
+		amount, ok := htmlutil.ParseMoney(cmp.Or(strings.TrimSpace(amountText), option.Text()), p.currency)
+		if cycle == "" || !ok || seen[cycle] {
+			return
+		}
+		seen[cycle] = true
+		prices = append(prices, domain.Price{Cycle: cycle, Amount: amount, Setup: domain.Money{Currency: amount.Currency}})
+	})
+	return prices
+}
+
 var (
 	// 中文关键词前不能用 \b（RE2 的 \b 只认 ASCII 单词字符，"2 GB 内存" 会匹配失败）。
 	ramPattern       = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b.*(?:\bRAM|\bMemory|内存)`)
 	ramBarePattern   = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)?)\s*(MB|GB)\s*$`)
 	diskPattern      = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b.*(?:Storage|Disk|SSD|NVMe|HDD|硬盘)`)
-	cpuPattern       = regexp.MustCompile(`(?i)(?:^|[^0-9])(\d{1,3})\s*x?\s*(?:vCPU|CPU|Cores?|核)`)
+	cpuPattern       = regexp.MustCompile(`(?i)(?:^|[^0-9A-Za-z.])(\d{1,3})\s*x?\s*(?:vCPU|vCores?|CPU|Cores?|核)`)
 	bandwidthPattern = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(Mbps|Gbps)`)
 	trafficPattern   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB)\b.*(?:Traffic|Transfer|Bandwidth|流量)`)
 	ipv4Pattern      = regexp.MustCompile(`(?i)^(.*ipv4.*)$`)
@@ -409,7 +451,7 @@ var specRules = []specRule{
 
 // parseSpecs 从特性列表逐行识别规格：每行跑一遍所有未设置字段的规则（一行可含多项），都没命中的行进入 Extra。
 func parseSpecs(node *goquery.Selection) domain.Specs {
-	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs, .plan-specs").First().Html()
+	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs, .plan-specs, [id$='-description']").First().Html()
 	return parseSpecsHTML(content)
 }
 

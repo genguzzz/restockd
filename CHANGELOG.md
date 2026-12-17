@@ -10,8 +10,14 @@
 - **Misaka.io**（新 kind `misaka`）：逐个抓官网地区页（默认全部 38 个，`locations` 可缩小范围），监控各机房套餐库存与 USD 价格；仅监控，不支持登录下单。
 - **虫网 BUG NET**（bug.pw，paymenter）：Paymenter 默认主题的分类页按有无「结账」链接判断库存，整类都没有结账链接时改读商品详情页徽标；商品名里的数字不再被当成价格。
 - **六六云 666Clouds**（新类型 sixclouds）：解析 /shop 页内嵌的 Next.js 数据，按套餐监控库存数量（含不限量）与各周期人民币价格。
+- **ByteVirt**（whmcs，Lagom2）：21 个商品组，显示精确库存数；间隔 2 分钟，出口 direct → cox-lv → zouter（dmit 偶被 CF 质询）。
+- **HighEndNetwork**（whmcs）：商品组页全部在 Cloudflare 质询后，fetch_mode flaresolverr，出口 cox-lv 优先；间隔 1 分钟。
+- **MoonVM**（whmcs，hostify_cart 整站目录主题）：一个商品组页即列出全部商品；间隔 30 秒。
+- **qq.pw**（whmcs）：独立 IP VDS 与夏威夷住宅 NAT 两组；间隔 30 秒。
 
 ### 改进
+- WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
+  规格识别 `vCore` 写法，CPU 型号里的 `v3` 不再被读成 3 核。
 - **轮询间隔不再有下限**：去掉各 Provider 的最小间隔，站点间隔设多少就按多少轮询（最小 1 秒）；各 Provider 只保留默认值。
   站点有已知限流机制时（如 usvps24 库存接口、VMISS）只在站点表单里给出建议间隔和原因，不做限制。
 - **轮询间隔自动对齐**：间隔保存时规约到能对齐整点网格的最近取值（1 分钟内为 60 的约数，如 14 → 15 秒、45 → 30 秒；
