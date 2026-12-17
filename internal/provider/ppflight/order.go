@@ -53,11 +53,11 @@ var (
 	errUnrecognizedResult = errors.New("unrecognized checkout result")
 )
 
-// 下单排队（高峰时结算 303 到 /purchase-queue/<token>，排到后跳账单页）的跟进节奏：
-// 订单已提交、站点会自己出账单，等不到也按已下单处理，不能重下。
+// 下单排队（高峰时结算 303 到 /purchase-queue/<token>，结果在 /status 接口里）的跟进节奏：
+// 状态接口能明确给出成功 / 售罄 / 拒绝，所以可以多等一会；到点还在排队才按已下单处理，不能重下。
 var (
 	queuePollInterval = 2 * time.Second
-	queueWait         = 60 * time.Second
+	queueWait         = 3 * time.Minute
 )
 
 // checkout 准备好的结算表单。
@@ -521,13 +521,32 @@ func (p *Provider) checkoutResult(ctx context.Context, env provider.Env, resp *f
 	return result, fmt.Errorf("%w: checkout redirected to unexpected internal page %s", provider.ErrOrderRejected, path)
 }
 
-// followQueue 跟进下单排队页直到跳到账单页。排队页本身不是失败：结算已被站点接受。
-//   - 跳到 / 链到账单页：成功，记账单号；
-//   - 跳回套餐页 / 首页：排队后被拒（售罄等），读提示；跳登录：会话失效；
+// queueStatus 排队页前端轮询的 /purchase-queue/<token>/status 返回（见站点 assets/checkout-queue.js）。
+type queueStatus struct {
+	State    string `json:"state"` // waiting / processing / complete / failed / expired
+	Position int    `json:"position"`
+	Message  string `json:"message"`
+	Error    string `json:"error"`
+	OrderURL string `json:"order_url"`
+}
+
+// 排队失败原因里表示售罄的错误码；queue_order_needs_attention 表示订单已建但账单未出。
+var (
+	queueSoldOutErrors   = map[string]bool{"plan_capacity_unavailable": true, "plan_unavailable": true}
+	queueRecordedErrors  = map[string]bool{"queue_order_needs_attention": true}
+	errQueueStatusFailed = errors.New("queue status unavailable")
+)
+
+// followQueue 跟进下单排队直到出结果。排队页本身不是失败：结算已被站点接受、按提交顺序处理。
+// 优先轮询状态接口（排队页 HTML 不变，结果只在接口里）：
+//   - complete：订单已建，找账单号（状态里的 order_url、排队页跳转 / 链接，或提交「继续付款」表单）；
+//   - failed / expired：按错误码区分售罄（ErrOutOfStock）、订单已建但账单未出（按成功）与其它拒绝（ErrOrderRejected）；
+//   - 接口不可用时退回看排队页本身是否跳到账单页 / 套餐页；
 //   - 等到 queueWait 还在排队：按已下单返回（附排队页地址），避免重复下单。
 func (p *Provider) followQueue(ctx context.Context, env provider.Env, queueURL string, result domain.OrderResult) (domain.OrderResult, error) {
 	deadline := time.Now().Add(queueWait)
 	var lastErr error
+	lastState := ""
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			if time.Now().After(deadline) {
@@ -540,38 +559,159 @@ func (p *Provider) followQueue(ctx context.Context, env provider.Env, queueURL s
 			case <-time.After(queuePollInterval):
 			}
 		}
-		page, err := p.get(ctx, env, queueURL)
+		status, err := p.queueStatus(ctx, env, queueURL)
+		if errors.Is(err, provider.ErrSessionExpired) {
+			return result, err
+		}
 		if err != nil {
 			lastErr = err
+			if res, done, pageErr := p.queuePage(ctx, env, queueURL, result); done {
+				return res, pageErr
+			}
 			continue
 		}
-		final := cmp.Or(page.URL, queueURL)
-		finalPath := pathOf(final)
-		if match := invoicePattern.FindStringSubmatch(finalPath); match != nil && strings.Contains(finalPath, "/invoice") {
-			result.InvoiceID, result.PayURL, result.Message = match[1], final, "order placed via purchase queue, invoice unpaid"
-			return result, nil
+		if status.State != lastState {
+			env.Logger().Info("ppflight purchase queue", "queue", queueURL, "state", status.State, "position", status.Position, "error", status.Error)
+			lastState = status.State
 		}
-		if match := invoiceLinkPattern.FindSubmatch(page.Body); match != nil {
-			result.InvoiceID = string(match[1])
-			result.PayURL = htmlutil.Resolve(p.baseURL+"/", "/dashboard/invoices/"+result.InvoiceID)
-			result.Message = "order placed via purchase queue, invoice unpaid"
-			return result, nil
-		}
-		switch {
-		case isLoginURL(final):
-			return result, fmt.Errorf("%w: purchase queue redirected to login", provider.ErrSessionExpired)
-		case finalPath == "/" || strings.HasPrefix(finalPath, "/buy"):
-			message := pageMessage(page.Body)
-			lower := strings.ToLower(message)
-			if strings.Contains(lower, "sold out") || strings.Contains(lower, "out of stock") || strings.Contains(message, "售罄") {
+		switch status.State {
+		case "complete":
+			return p.queueComplete(ctx, env, queueURL, status, result), nil
+		case "failed", "expired":
+			message := cmp.Or(status.Message, status.Error, status.State)
+			switch {
+			case queueSoldOutErrors[status.Error]:
 				return result, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+			case queueRecordedErrors[status.Error]:
+				result.PayURL = cmp.Or(p.resolveLocal(status.OrderURL), queueURL)
+				result.Message = "order recorded by purchase queue, invoice not ready: " + message
+				return result, nil
 			}
-			return result, fmt.Errorf("%w: purchase queue returned to %s: %s", provider.ErrOrderRejected, finalPath, cmp.Or(message, "no message"))
+			return result, fmt.Errorf("%w: purchase queue %s (%s): %s", provider.ErrOrderRejected, status.State, cmp.Or(status.Error, "no code"), message)
 		}
 	}
-	env.Logger().Warn("ppflight purchase queue still pending", "queue", queueURL, "err", lastErr)
+	env.Logger().Warn("ppflight purchase queue still pending", "queue", queueURL, "state", lastState, "err", lastErr)
 	result.PayURL, result.Message = queueURL, "order queued by site, invoice not seen yet (check invoices)"
 	return result, nil
+}
+
+// queueStatus 读排队状态接口；登录失效（401/419、被跳到登录页）返回 ErrSessionExpired，其它异常返回 errQueueStatusFailed。
+func (p *Provider) queueStatus(ctx context.Context, env provider.Env, queueURL string) (queueStatus, error) {
+	target := strings.TrimRight(queueURL, "/") + "/status"
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: target, Header: http.Header{"Accept": {"application/json"}, "Referer": {queueURL}}})
+	if err != nil {
+		return queueStatus{}, fmt.Errorf("%w: %w", errQueueStatusFailed, err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == 419 || (resp.URL != "" && isLoginURL(resp.URL)) {
+		return queueStatus{}, fmt.Errorf("%w: purchase queue status needs login", provider.ErrSessionExpired)
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
+		return queueStatus{}, fmt.Errorf("%w: http %d", errQueueStatusFailed, resp.StatusCode)
+	}
+	var status queueStatus
+	if json.Unmarshal(resp.Body, &status) != nil {
+		return queueStatus{}, fmt.Errorf("%w: not json: %s", errQueueStatusFailed, snippet(resp.Body))
+	}
+	switch status.State {
+	case "waiting", "processing", "complete", "failed", "expired":
+		return status, nil
+	}
+	return queueStatus{}, fmt.Errorf("%w: unknown state %q", errQueueStatusFailed, status.State)
+}
+
+// queueComplete 排队已出单：找账单号；找不到也按已下单返回（订单确实建好了）。
+func (p *Provider) queueComplete(ctx context.Context, env provider.Env, queueURL string, status queueStatus, result domain.OrderResult) domain.OrderResult {
+	if match := invoiceLinkPattern.FindStringSubmatch(status.OrderURL); match != nil {
+		result.InvoiceID, result.PayURL, result.Message = match[1], p.resolveLocal(status.OrderURL), "order placed via purchase queue, invoice unpaid"
+		return result
+	}
+	if res, done, err := p.queuePage(ctx, env, queueURL, result); done && err == nil {
+		return res
+	}
+	if res, ok := p.queueContinue(ctx, env, queueURL, result); ok {
+		return res
+	}
+	result.PayURL = cmp.Or(p.resolveLocal(status.OrderURL), queueURL)
+	result.Message = "order placed via purchase queue, invoice not identified (check invoices)"
+	return result
+}
+
+// queueContinue 提交排队页的「继续付款」表单（data-queue-continue），从跳转结果里取账单号。
+func (p *Provider) queueContinue(ctx context.Context, env provider.Env, queueURL string, result domain.OrderResult) (domain.OrderResult, bool) {
+	page, err := p.get(ctx, env, queueURL)
+	if err != nil {
+		return result, false
+	}
+	doc, err := htmlutil.Parse(page.Body)
+	if err != nil {
+		return result, false
+	}
+	form := doc.Find("form[data-queue-continue]").First()
+	action := form.AttrOr("action", "")
+	if action == "" {
+		return result, false
+	}
+	values := url.Values{}
+	form.Find("input[name]").Each(func(_ int, input *goquery.Selection) {
+		values.Set(input.AttrOr("name", ""), input.AttrOr("value", ""))
+	})
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: htmlutil.Resolve(queueURL, action), Form: values, Header: http.Header{"Referer": {queueURL}}})
+	if err != nil {
+		return result, false
+	}
+	final := cmp.Or(resp.URL, queueURL)
+	if match := invoicePattern.FindStringSubmatch(pathOf(final)); match != nil {
+		result.InvoiceID, result.PayURL, result.Message = match[1], final, "order placed via purchase queue, invoice unpaid"
+		return result, true
+	}
+	if match := invoiceLinkPattern.FindSubmatch(resp.Body); match != nil {
+		result.InvoiceID = string(match[1])
+		result.PayURL = p.resolveLocal("/dashboard/invoices/" + result.InvoiceID)
+		result.Message = "order placed via purchase queue, invoice unpaid"
+		return result, true
+	}
+	return result, false
+}
+
+// queuePage 看排队页本身：跳到 / 链到账单页即成功；跳回套餐页 / 首页读提示（售罄或拒绝）；跳登录为会话失效。
+// done=false 表示页面看不出结果（仍在排队或请求失败）。
+func (p *Provider) queuePage(ctx context.Context, env provider.Env, queueURL string, result domain.OrderResult) (domain.OrderResult, bool, error) {
+	page, err := p.get(ctx, env, queueURL)
+	if err != nil {
+		return result, false, nil
+	}
+	final := cmp.Or(page.URL, queueURL)
+	finalPath := pathOf(final)
+	if match := invoicePattern.FindStringSubmatch(finalPath); match != nil && strings.Contains(finalPath, "/invoice") {
+		result.InvoiceID, result.PayURL, result.Message = match[1], final, "order placed via purchase queue, invoice unpaid"
+		return result, true, nil
+	}
+	if match := invoiceLinkPattern.FindSubmatch(page.Body); match != nil {
+		result.InvoiceID = string(match[1])
+		result.PayURL = p.resolveLocal("/dashboard/invoices/" + result.InvoiceID)
+		result.Message = "order placed via purchase queue, invoice unpaid"
+		return result, true, nil
+	}
+	switch {
+	case isLoginURL(final):
+		return result, true, fmt.Errorf("%w: purchase queue redirected to login", provider.ErrSessionExpired)
+	case finalPath == "/" || strings.HasPrefix(finalPath, "/buy"):
+		message := pageMessage(page.Body)
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "sold out") || strings.Contains(lower, "out of stock") || strings.Contains(message, "售罄") {
+			return result, true, fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+		}
+		return result, true, fmt.Errorf("%w: purchase queue returned to %s: %s", provider.ErrOrderRejected, finalPath, cmp.Or(message, "no message"))
+	}
+	return result, false, nil
+}
+
+// resolveLocal 把站内相对路径补成绝对地址；空串或站外地址返回空串。
+func (p *Provider) resolveLocal(path string) string {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return ""
+	}
+	return htmlutil.Resolve(p.baseURL+"/", path)
 }
 
 func jsonMessage(body []byte) string {

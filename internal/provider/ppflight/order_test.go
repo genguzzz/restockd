@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -336,5 +337,91 @@ func TestCheckoutResultFollowsPurchaseQueue(t *testing.T) {
 	}
 	if _, err := checkout("rejected"); !errors.Is(err, provider.ErrOrderRejected) {
 		t.Fatalf("rejected: %v", err)
+	}
+}
+
+// 排队页 HTML 一直不变，结果只在 /status 接口里（2026-12-17 线上两单售罄被误记成已下单）。
+func TestPurchaseQueueStatusAPI(t *testing.T) {
+	queuePollInterval, queueWait = 10*time.Millisecond, 300*time.Millisecond
+	const invoice = "401733dd-956e-4896-a74c-9a5e5ca3218a"
+	queuePage := `<html><body><section data-checkout-queue data-status-url="/purchase-queue/T/status"><strong>Checking your position…</strong>
+<form method="POST" action="/purchase-queue/T/continue" data-queue-continue hidden><input type="hidden" name="_token" value="csrf1"></form></section></body></html>`
+	statuses := map[string][]string{
+		"soldout":   {`{"state":"waiting","position":2}`, `{"state":"processing"}`, `{"state":"failed","error":"plan_capacity_unavailable","message":"This plan sold out before your turn. Please choose another plan.","retry_url":"/?pid=70"}`},
+		"limit":     {`{"state":"failed","error":"plan_customer_limit_reached","message":"You have reached the purchase limit for this plan."}`},
+		"attention": {`{"state":"failed","error":"queue_order_needs_attention","message":"Your order was recorded, but its invoice is not ready.","order_url":"/dashboard/orders/55"}`},
+		"orderurl":  {`{"state":"processing"}`, `{"state":"complete","order_url":"/dashboard/invoices/` + invoice + `"}`},
+		"continue":  {`{"state":"complete"}`},
+		"login":     {`401`},
+		"pending":   {`{"state":"waiting","position":9}`},
+	}
+	var mu sync.Mutex
+	polls := map[string]int{}
+	var continued url.Values
+	mux := http.NewServeMux()
+	mux.HandleFunc("/purchase-queue/", func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/purchase-queue/"), "/")
+		token := parts[0]
+		switch {
+		case len(parts) == 1:
+			_, _ = io.WriteString(w, strings.ReplaceAll(queuePage, "/T/", "/"+token+"/"))
+		case parts[1] == "status":
+			mu.Lock()
+			seq := statuses[token]
+			i := min(polls[token], len(seq)-1)
+			polls[token]++
+			mu.Unlock()
+			if seq[i] == "401" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, seq[i])
+		case parts[1] == "continue" && r.Method == http.MethodPost:
+			_ = r.ParseForm()
+			continued = r.PostForm
+			http.Redirect(w, r, "/dashboard/invoices/"+invoice, http.StatusFound)
+		}
+	})
+	mux.HandleFunc("/dashboard/invoices/", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "<html><body>Invoice</body></html>")
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	site := domain.Site{ID: "ppflight", Name: "PPFlight", Kind: Kind, BaseURL: server.URL}
+	inst, err := provider.New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := inst.(*Provider)
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	session, _ := fetch.NewSession(server.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: session}
+	checkout := func(token string) (domain.OrderResult, error) {
+		resp := &fetch.Response{StatusCode: http.StatusSeeOther, Header: http.Header{"Location": {server.URL + "/purchase-queue/" + token}}}
+		return p.checkoutResult(context.Background(), env, resp, domain.Quote{})
+	}
+
+	if _, err := checkout("soldout"); !errors.Is(err, provider.ErrOutOfStock) || !strings.Contains(err.Error(), "sold out before your turn") {
+		t.Fatalf("soldout: %v", err)
+	}
+	if _, err := checkout("limit"); !errors.Is(err, provider.ErrOrderRejected) || errors.Is(err, provider.ErrOutOfStock) {
+		t.Fatalf("limit: %v", err)
+	}
+	if result, err := checkout("attention"); err != nil || !strings.HasSuffix(result.PayURL, "/dashboard/orders/55") {
+		t.Fatalf("attention: %+v %v", result, err)
+	}
+	if result, err := checkout("orderurl"); err != nil || result.InvoiceID != invoice {
+		t.Fatalf("orderurl: %+v %v", result, err)
+	}
+	if result, err := checkout("continue"); err != nil || result.InvoiceID != invoice || continued.Get("_token") != "csrf1" {
+		t.Fatalf("continue: %+v %v token=%v", result, err, continued)
+	}
+	if _, err := checkout("login"); !errors.Is(err, provider.ErrSessionExpired) {
+		t.Fatalf("login: %v", err)
+	}
+	// 到点还在排队：按已下单返回（不能重下）。
+	if result, err := checkout("pending"); err != nil || result.InvoiceID != "" || !strings.Contains(result.PayURL, "/purchase-queue/pending") {
+		t.Fatalf("pending: %+v %v", result, err)
 	}
 }
