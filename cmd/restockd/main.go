@@ -27,6 +27,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/breacloud"
 	_ "github.com/genguzzz/restockd/internal/provider/bytevirt"
 	_ "github.com/genguzzz/restockd/internal/provider/dmit"
+	_ "github.com/genguzzz/restockd/internal/provider/flawlessnode"
 	_ "github.com/genguzzz/restockd/internal/provider/hkcloudx"
 	_ "github.com/genguzzz/restockd/internal/provider/hostbill"
 	_ "github.com/genguzzz/restockd/internal/provider/idcsmart"

@@ -17,6 +17,9 @@
 - **MoonVM**（whmcs，hostify_cart 整站目录主题）：一个商品组页即列出全部商品；间隔 30 秒。
 - **qq.pw**（whmcs）：独立 IP VDS 与夏威夷住宅 NAT 两组；间隔 30 秒。
 - **ZgoVPS**（hostbill）：HostBill default 订单页、未开友好网址（base_url 写成 `…/index.php?`，或 /cart/ 404 时自动切到 `index.php?/cart/<分类>/`），60 秒轮询。
+- **FlawlessNode**（新 kind `flawlessnode`）：读面板的 `/deploy.md` 一次拿到洛杉矶 Basic / Plus / Pro 全部规格的库存与月 / 季 / 年价，直连即可。
+- **V.PS（xTom，vps.hosting）**：用现有 HostBill 适配器配 27 个地点子分类（Cloud / Performance / Edge / Mini / Nano / Storage），
+  Cloudflare 托管质询经 FlareSolverr 过盾；HostBill 分类方块选择页的子分类现在取到正确的分类名，补了杜塞尔多夫、华沙、塔林、悉尼的地区识别。
 
 ### 改进
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；

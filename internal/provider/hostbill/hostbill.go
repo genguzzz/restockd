@@ -316,7 +316,7 @@ func ParseCategory(body []byte, slug, pageURL, currency string) (Page, error) {
 		}
 	})
 	heading := htmlutil.CleanText(doc.Find(".section-account-header h1, .orderpage h1, #orderpage h1").First().Text())
-	page.Title = cmp.Or(labels[slug], heading, slug)
+	page.Title = cmp.Or(labels[slug], selectedCategory(doc), heading, slug)
 
 	cards := doc.Find(".cart-product[data-value]")
 	if cards.Length() == 0 {
@@ -341,6 +341,20 @@ func ParseCategory(body []byte, slug, pageURL, currency string) (Page, error) {
 		}
 	})
 	return page, nil
+}
+
+// selectedCategory 分类方块选择页（categories_boxes，如「Cloud KVM VPS → 东京 / 大阪…」）里当前选中的子分类：
+// 方块上只有地点名，页面 <title> 提到它时（如「Amsterdam Mini KVM VPS」）用 <title>，否则用方块文字。
+// 子分类页导航里没有指向自己的链接，页面大标题又是通用文案，不这样取分类名会全是「Setup your server…」。
+func selectedCategory(doc *goquery.Document) string {
+	label := htmlutil.CleanText(doc.Find(".cart-category.selected").First().Text())
+	if label == "" {
+		return ""
+	}
+	if title := htmlutil.CleanText(doc.Find("title").First().Text()); strings.Contains(strings.ToLower(title), strings.ToLower(label)) {
+		return title
+	}
+	return label
 }
 
 func cardID(card *goquery.Selection) string {
@@ -628,7 +642,7 @@ func speedMbps(value string) int {
 	return int(n)
 }
 
-// extraRegions htmlutil.NormalizeRegion 未收录的北美城市（HostBill 商家多为北美小机房）。
+// extraRegions htmlutil.NormalizeRegion 未收录的城市（HostBill 商家多为北美小机房，xTom / V.PS 有欧洲与澳洲机房）。
 var extraRegions = []struct {
 	pattern *regexp.Regexp
 	label   string
@@ -640,6 +654,10 @@ var extraRegions = []struct {
 	{regexp.MustCompile(`(?i)irving`), "美国 得州"},
 	{regexp.MustCompile(`(?i)toronto|多伦多`), "加拿大 多伦多"},
 	{regexp.MustCompile(`(?i)montreal|蒙特利尔`), "加拿大 蒙特利尔"},
+	{regexp.MustCompile(`(?i)d(?:ü|ue|u)sseldorf|杜塞尔多夫`), "德国 杜塞尔多夫"},
+	{regexp.MustCompile(`(?i)warsaw|华沙`), "波兰 华沙"},
+	{regexp.MustCompile(`(?i)tallinn|塔林`), "爱沙尼亚 塔林"},
+	{regexp.MustCompile(`(?i)sydney|悉尼`), "澳大利亚 悉尼"},
 }
 
 // region 先用通用规则识别，未命中再查北美城市补充表；slug 里的连字符换成空格便于匹配。
