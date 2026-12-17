@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -753,5 +754,40 @@ func TestRegistryExpandsGroups(t *testing.T) {
 	}
 	if route, err := r.Route("sub-x"); err != nil || route.ID != "n1" {
 		t.Fatalf("group route: %v %v", route.ID, err)
+	}
+}
+
+// Anubis 工作量证明页：同一出口上算出答案、提交后重发原请求，不换出口也不冷却。
+func TestAnubisChallengeSolvedOnSameRoute(t *testing.T) {
+	wall, err := os.ReadFile("../../testdata/netcup/anubis_403.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const page = "https://www.netcup.com/en/server/vps"
+	passed := false
+	primary := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		if strings.Contains(req.URL, "/.within.website/x/cmd/anubis/api/pass-challenge?") {
+			passed = true
+			return ok()
+		}
+		if !passed {
+			resp := &fetch.Response{StatusCode: http.StatusForbidden, Body: wall, URL: req.URL}
+			return resp, fetch.Classify(resp)
+		}
+		return ok()
+	}}
+	backup := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) { return ok() }}
+	client := newClient(Route{ID: "a", Client: primary}, Route{ID: "b", Client: backup})
+	session, _ := fetch.NewSession("https://www.netcup.com", nil, "")
+
+	resp, err := client.Do(context.Background(), session, &fetch.Request{Method: http.MethodGet, URL: page})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("challenge should be solved in place: resp=%v err=%v", resp, err)
+	}
+	if primary.calls != 3 || backup.calls != 0 {
+		t.Fatalf("want page + pass + page on the primary route only: a=%d b=%d", primary.calls, backup.calls)
+	}
+	if client.Health.Cooling("s", "a", page) > 0 {
+		t.Fatal("a solved challenge must not cool the route")
 	}
 }

@@ -531,10 +531,39 @@ func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch
 			resp, err = httpClient.Do(ctx, session, req)
 		}
 	}
+	resp, err = c.passAnubis(ctx, httpClient, session, req, route, resp, err)
 	if c.Browser == nil || !fetch.IsChallenge(err) {
 		return resp, err
 	}
 	return c.solveChallenge(ctx, session, req, route, host)
+}
+
+// anubisAttempts 一次请求里解 Anubis 质询的次数上限：站点多实例时答案偶尔落到不认识该质询的实例上被拒。
+const anubisAttempts = 3
+
+// passAnubis 遇到 Anubis 工作量证明页时在同一出口上算出答案并提交（通行 Cookie 进会话），再重发原请求。
+// 解不了（算法不支持、难度过高、一直被拒）时原样返回拦截错误，由上层换出口。
+func (c *Client) passAnubis(ctx context.Context, httpClient fetch.Client, session *fetch.Session, req *fetch.Request, route Route, resp *fetch.Response, err error) (*fetch.Response, error) {
+	if session == nil || !idempotent(req.Method) {
+		return resp, err
+	}
+	for i := 0; i < anubisAttempts && ctx.Err() == nil; i++ {
+		var blocked *fetch.BlockedError
+		if !errors.As(err, &blocked) || blocked.Kind != "anubis" {
+			break
+		}
+		passURL, ok := fetch.AnubisPassURL(resp)
+		if !ok {
+			break
+		}
+		if c.Log != nil {
+			c.Log.Info("anubis challenge solving", "site", c.SiteID, "route", route.ID, "url", req.URL, "attempt", i+1)
+		}
+		fetch.NoteChallenge(ctx)
+		_, _ = httpClient.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: passURL})
+		resp, err = httpClient.Do(ctx, session, req)
+	}
+	return resp, err
 }
 
 // solveChallenge 经由 Browser 过 Cloudflare 质询（同 route+host 单飞去重），并把拿到的

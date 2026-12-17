@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,6 +67,7 @@ func (e *ChallengeError) Error() string {
 }
 
 // BlockedError 站点的反爬墙拦下了当前出口（如 Anubis 工作量证明页）：换出口可绕过，该出口暂时冷却。
+// Anubis 页出口层会先尝试自己解（见 AnubisPassURL），解不了才走到这里的冷却与换出口。
 type BlockedError struct {
 	Kind string
 	URL  string
@@ -308,7 +310,31 @@ func Classify(resp *Response) error {
 	if IsAnubisWall(resp) {
 		return &BlockedError{Kind: "anubis", URL: resp.URL}
 	}
+	if status := cloudflareOriginError(resp); status != 0 {
+		return &HTTPError{StatusCode: status, URL: resp.URL}
+	}
 	return nil
+}
+
+// cloudflareErrorTitle Cloudflare 的源站故障页标题，如「cloudnium.net | 504: Gateway time-out」。
+var cloudflareErrorTitle = regexp.MustCompile(`<title>[^<|]{1,80}\| (502|504|52\d): (?:Bad gateway|Gateway time-out|Web server|Connection timed out|Origin is unreachable|A timeout occurred|SSL handshake failed|Invalid SSL certificate)`)
+
+// cloudflareOriginError 识别 Cloudflare 替源站回的 5xx 故障页（源站挂了或超时），返回其中的状态码，否则 0。
+// 经 FlareSolverr 取时拿不到真实状态码，所以看标题；这是站点自己的故障，不该报成「页面里没有商品」。
+func cloudflareOriginError(resp *Response) int {
+	if resp == nil {
+		return 0
+	}
+	head := resp.Body
+	if len(head) > 4<<10 {
+		head = head[:4<<10]
+	}
+	match := cloudflareErrorTitle.FindSubmatch(head)
+	if match == nil {
+		return 0
+	}
+	status, _ := strconv.Atoi(string(match[1]))
+	return status
 }
 
 // IsWAFBlockPage 识别站点自带 WAF 的 IP 拦截页（如云悠「You are blocked」）。
