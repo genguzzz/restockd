@@ -1020,9 +1020,10 @@ var errUnrecognizedResult = errors.New("unrecognized checkout result")
 
 // balanceOutcome 余额支付后站点可能直接落到已支付的订单 / 服务页而不是账单页：只要没报错、也没被打回
 // 购物车 / 结算 / 登录页，就算下单成功（钱已扣，不能当失败重试，否则会重复下单）。
+// 不在这里置 Paid：余额是结算前的快照，扣款可能没成功；是否付清由提码时读账单状态决定（ErrInvoicePaid）。
 func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderResult, err error) (domain.OrderResult, error) {
 	if err == nil {
-		result.Message, result.Paid = "order placed, paid from balance", true
+		result.Message = "order placed, paid from balance"
 		return result, nil
 	}
 	if !errors.Is(err, errUnrecognizedResult) {
@@ -1042,6 +1043,6 @@ func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderRes
 	if target.Host != base.Host || path == "" || path == "/cart" || path == "/login" || strings.HasPrefix(path, "/orders/create") || strings.HasPrefix(path, "/checkout") {
 		return result, err
 	}
-	result.PayURL, result.Message, result.Paid = target.String(), "order placed, paid from balance (landed on "+path+")", true
+	result.PayURL, result.Message = target.String(), "order placed, paid from balance (landed on "+path+")"
 	return result, nil
 }

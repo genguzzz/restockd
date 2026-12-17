@@ -590,7 +590,7 @@ func executeCashierRequest(ctx context.Context, env provider.Env, baseURL string
 				}
 			}
 			if doc, parseErr := htmlutil.Parse(resp.Body); parseErr == nil {
-				if nextForm := findAutoSubmitForm(doc, finalURL, resp.Body); nextForm != nil {
+				if nextForm := findAutoSubmitForm(doc, finalURL, baseURL, resp.Body); nextForm != nil {
 					nextQRs, nextErr := followPaymentForm(ctx, env, baseURL, finalURL, nextForm, gateway, hop+1, leftSite)
 					if nextErr != nil {
 						return nil, nextErr
@@ -610,7 +610,8 @@ func executeCashierRequest(ctx context.Context, env provider.Env, baseURL string
 }
 
 // findAutoSubmitForm 仅匹配明确的网关自动提交跳转表单（纯 hidden 输入框或页面含 .submit() 脚本），避免误提普通表单。
-func findAutoSubmitForm(doc *goquery.Document, pageURL string, rawBody []byte) *goquery.Selection {
+// 提交目标在商家站内时只认 /modules/gateways/ 下的网关回调：账单页上切换支付方式、购物车等站内表单带着账号会话，不能自动提交。
+func findAutoSubmitForm(doc *goquery.Document, pageURL, baseURL string, rawBody []byte) *goquery.Selection {
 	hasAutoScript := strings.Contains(strings.ToLower(string(rawBody)), ".submit()")
 	var found *goquery.Selection
 	doc.Find("form[action]").EachWithBreak(func(_ int, form *goquery.Selection) bool {
@@ -623,6 +624,9 @@ func findAutoSubmitForm(doc *goquery.Document, pageURL string, rawBody []byte) *
 		}
 		resolved := htmlutil.Resolve(pageURL, action)
 		if resolved == pageURL {
+			return true
+		}
+		if payqr.SameOrigin(resolved, baseURL) && !strings.Contains(strings.ToLower(resolved), "/modules/gateways/") {
 			return true
 		}
 		hasVisibleTextInput := form.Find(`input[type="text"], input[type="email"], input[type="tel"], input[type="number"], textarea`).Length() > 0

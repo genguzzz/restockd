@@ -351,3 +351,17 @@ func TestBlossomQRExpiryCappedByHold(t *testing.T) {
 		t.Fatalf("cashier request must be marked ThirdParty: %+v", client.reqs)
 	}
 }
+
+func TestCheckoutURLResolvesRelative(t *testing.T) {
+	base := "https://blossomhost.us"
+	for raw, want := range map[string]string{
+		"/pay/abc":                      base + "/pay/abc",
+		"https://checkout.stripe.com/x": "https://checkout.stripe.com/x",
+		"":                              "",
+		"javascript:alert(1)":           "",
+	} {
+		if got := checkoutURL(base, raw); got != want {
+			t.Errorf("checkoutURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

@@ -534,7 +534,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: checkout returned no order (provider %s)", provider.ErrOrderRejected, resp.Provider)
 	}
 	return domain.OrderResult{
-		OrderID: resp.OrderID.String(), PayURL: payqr.SanitizeHTTPURL(resp.CheckoutURL), Total: quote.Total,
+		OrderID: resp.OrderID.String(), PayURL: checkoutURL(p.baseURL, resp.CheckoutURL), Total: quote.Total,
 		Message: timings.Append(fmt.Sprintf("payment page via %s; the site holds the server for 7 minutes", cmp.Or(resp.Provider, payload.Provider))),
 	}, nil
 }
@@ -640,6 +640,15 @@ func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req prov
 		}
 	}
 	return provider.PayQRResolution{QRs: qrs}, nil
+}
+
+// checkoutURL 站点给的支付页地址可能是相对路径：先补全再过滤，免得 7 分钟保留期内唯一的付款链接被丢掉。
+func checkoutURL(baseURL, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	return payqr.SanitizeHTTPURL(htmlutil.Resolve(baseURL, raw))
 }
 
 func isStripeCheckoutURL(rawURL string) bool {

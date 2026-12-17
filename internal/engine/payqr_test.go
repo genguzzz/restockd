@@ -166,10 +166,6 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 	if err != nil || placed.Status != domain.OrderPlaced {
 		t.Fatalf("order failed: %v %+v", err, placed)
 	}
-	if len(placed.Result.PayQRs) != 1 || placed.Result.PayQRs[0].Kind != domain.PayQRAlipay || !placed.Result.PayQRs[0].Native {
-		t.Fatalf("expected native alipay qr on order, got %+v", placed.Result.PayQRs)
-	}
-
 	select {
 	case msg := <-capNotif.ch:
 		if len(msg.QRs) != 1 || len(msg.QRs[0].PNG) == 0 || msg.QRs[0].Kind != domain.PayQRAlipay {
@@ -177,6 +173,13 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for notification")
+	}
+	// 提码在后台进行：通知发出时已写库。
+	if placed, err = st.GetOrder(ctx, placed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(placed.Result.PayQRs) != 1 || placed.Result.PayQRs[0].Kind != domain.PayQRAlipay || !placed.Result.PayQRs[0].Native {
+		t.Fatalf("expected native alipay qr on order, got %+v", placed.Result.PayQRs)
 	}
 
 	// 2. RefreshOrderPayQRs 按指定微信网关切换刷新；空结果时不覆盖已有原生码
@@ -264,6 +267,7 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 	}
 	close(releaseResolve)
 	<-done
+	eng.payQRWG.Wait()
 	if order3Err != nil {
 		t.Fatalf("OrderWatch err: %v", order3Err)
 	}
@@ -356,6 +360,11 @@ func (f qrFixture) place(t *testing.T) domain.Order {
 	order, err := f.eng.OrderWatch(context.Background(), f.watch.ID, false, true)
 	if err != nil || order.Status != domain.OrderPlaced {
 		t.Fatalf("place: %v %+v", err, order)
+	}
+	// 提码在后台进行：等它写完库再返回库里的订单。
+	f.eng.payQRWG.Wait()
+	if order, err = f.st.GetOrder(context.Background(), order.ID); err != nil {
+		t.Fatal(err)
 	}
 	return order
 }
@@ -463,7 +472,10 @@ func TestManualRefreshWinsAndDoesNotBlockCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
-	if order := <-done; len(order.Result.PayQRs) != 1 || order.Result.PayQRs[0].Content != manual.Content {
+	order := <-done
+	f.eng.payQRWG.Wait()
+	order, _ = f.st.GetOrder(ctx, order.ID)
+	if len(order.Result.PayQRs) != 1 || order.Result.PayQRs[0].Content != manual.Content {
 		t.Fatalf("manual result must win: %+v", order.Result.PayQRs)
 	}
 
@@ -487,4 +499,33 @@ func TestClosedInvoiceNoticeDoesNotAskForPayment(t *testing.T) {
 	if msg := f.notice(t); len(msg.QRs) != 0 || strings.Contains(msg.Body, "请尽快支付") || !strings.Contains(msg.Body, "请登录核对") {
 		t.Fatalf("notice=%+v", msg)
 	}
+}
+
+// 提码在后台：卡住时也不占着关注的锁单锁，cooldown 0 的关注可以接着锁下一单，通知等提码完再发。
+func TestPayQRDoesNotHoldWatchLock(t *testing.T) {
+	f := newQRFixture(t)
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	setFakeQR([]domain.PayQR{{Kind: domain.PayQRAlipay, Content: "https://qr.alipay.com/slow", Native: true}}, nil, func() {
+		entered <- struct{}{}
+		<-release
+	})
+	ctx := context.Background()
+	first, err := f.eng.OrderWatch(ctx, f.watch.ID, false, true)
+	if err != nil || first.Status != domain.OrderPlaced {
+		t.Fatalf("first: %v %+v", err, first)
+	}
+	<-entered
+	second, err := f.eng.OrderWatch(ctx, f.watch.ID, false, true)
+	if err != nil || second.Status != domain.OrderPlaced {
+		t.Fatalf("second order must not wait for the first one's QR: %v", err)
+	}
+	select {
+	case msg := <-f.notices:
+		t.Fatalf("notice sent before QR extraction finished: %+v", msg)
+	default:
+	}
+	close(release)
+	f.notice(t)
+	f.notice(t)
+	f.eng.payQRWG.Wait()
 }

@@ -446,7 +446,7 @@ func (e *Engine) applyActivePromo(ctx context.Context, site domain.Site, product
 	return site.ActivePromo.Code
 }
 
-// finishOrder 唯一的收尾路径：定状态、保存、广播、提取支付二维码、记事件与通知。
+// finishOrder 唯一的收尾路径：定状态、保存、广播、记事件与通知；成功的单在后台提取支付二维码后再通知。
 func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domain.OrderResult, err error, started time.Time) {
 	newStoreCtx := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(e.rootCtx), 10*time.Second)
@@ -485,8 +485,6 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 	initCancel()
 	e.bus.Publish("order", *order)
 
-	// 订单已落库并广播，再尽力从收银台提取支付宝 / 微信二维码；失败保留兜底码，不影响锁单结果。
-	cancelledDuringEnrich, invoiceClosed := e.enrichOrderPayQRs(e.rootCtx, site, order)
 	e.log.Info("order finished",
 		"order", order.ID,
 		"site", site.ID,
@@ -503,22 +501,40 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 		"order_id", order.Result.OrderID,
 		"invoice_id", order.Result.InvoiceID,
 		"pay_url", order.Result.PayURL,
-		"pay_qrs", len(order.Result.PayQRs),
 		"duration_ms", order.DurationMs,
 		"message", order.Result.Message,
 		"err", order.Error,
 	)
-	if cancelledDuringEnrich {
+	if !needsPayQREnrich(*order) || !e.canResolvePayQRs(site) {
+		e.notifyOrder(site, *order, false)
 		return
 	}
-	eventCtx, eventCancel := newStoreCtx()
-	defer eventCancel()
-	event, message := orderNotice(site, *order)
+	// 提取二维码最多要 55 s，放到后台：锁单锁（cooldown 0 的关注靠它连续锁单）和手动下单接口不等它。
+	// 订单已落库并广播；提取完写库、广播，再发通知。失败保留兜底码，不影响锁单结果。
+	snapshot := *order
+	e.wg.Add(1)
+	e.payQRWG.Add(1)
+	go func() {
+		defer e.wg.Done()
+		defer e.payQRWG.Done()
+		cancelled, closed := e.enrichOrderPayQRs(e.rootCtx, site, &snapshot)
+		e.log.Info("order pay qr", "order", snapshot.ID, "site", site.ID, "pay_qrs", len(snapshot.Result.PayQRs), "paid", snapshot.Result.Paid, "invoice_id", snapshot.Result.InvoiceID, "closed", closed)
+		if !cancelled {
+			e.notifyOrder(site, snapshot, closed)
+		}
+	}()
+}
+
+// notifyOrder 记订单事件并推送；invoiceClosed 时不催付款、不附二维码。
+func (e *Engine) notifyOrder(site domain.Site, order domain.Order, invoiceClosed bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.rootCtx), 10*time.Second)
+	defer cancel()
+	event, message := orderNotice(site, order)
 	if invoiceClosed && message != nil {
 		message.Body = strings.Replace(message.Body, "请尽快支付", "站点显示账单已取消或退款，请登录核对", 1)
 		message.QRs = nil
 	}
-	e.recordEvent(eventCtx, event, message)
+	e.recordEvent(ctx, event, message)
 }
 
 // retryable 缺货、会话失效、验证取消 / 超时、配置错误、站点限流等不重试（限流时重试只会延长封禁）。

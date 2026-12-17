@@ -23,10 +23,25 @@ func orderOpLockKey(orderID string) string { return "order:" + orderID }
 // payQRLockKey 同一订单同时只允许一次手动刷新；刷新要访问站点，不占用 orderOpLockKey，以免挡住取消订单和自动提码写库。
 func payQRLockKey(orderID string) string { return "payqr:" + orderID }
 
+// needsPayQREnrich 只有已下单、未付清、有账号会话的订单才去站点提取二维码。
+func needsPayQREnrich(order domain.Order) bool {
+	return order.Status == domain.OrderPlaced && !order.Result.Paid && order.AccountID != ""
+}
+
+// canResolvePayQRs 站点的 provider 能从账单页 / 收银台提取二维码。
+func (e *Engine) canResolvePayQRs(site domain.Site) bool {
+	inst, err := e.providerFor(site)
+	if err != nil {
+		return false
+	}
+	_, ok := inst.(provider.PayQRResolver)
+	return ok
+}
+
 // enrichOrderPayQRs 锁单成功后尽力从站点账单页 / 收银台提取支付二维码（带独立超时），写库并广播。
 // cancelled 表示提码期间订单已被用户取消，调用方不再推送付款通知；closed 表示站点已关闭账单，通知不能再催付款。
 func (e *Engine) enrichOrderPayQRs(ctx context.Context, site domain.Site, order *domain.Order) (cancelled, closed bool) {
-	if order.Status != domain.OrderPlaced || order.Result.Paid || order.AccountID == "" {
+	if !needsPayQREnrich(*order) {
 		return false, false
 	}
 	resolveCtx, cancel := context.WithTimeout(ctx, payQRResolveTimeout)

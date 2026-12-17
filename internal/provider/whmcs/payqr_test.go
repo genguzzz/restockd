@@ -372,3 +372,28 @@ func TestWHMCSCashierRequestsAreMarkedThirdParty(t *testing.T) {
 		t.Fatalf("err=%v qrs=%+v wrong flag on %v (seen %v)", err, res.QRs, spy.bad, spy.seen)
 	}
 }
+
+// 商家站内页面上只自动提交网关回调表单：账单页的切换支付方式表单、购物车表单都带着账号会话，不能自动提交。
+func TestAutoSubmitFormSkipsSiteForms(t *testing.T) {
+	base := "https://shop.example"
+	page := base + "/viewinvoice.php?id=9&paymentfailed=true"
+	cases := []struct {
+		action string
+		want   bool
+	}{
+		{"/viewinvoice.php?id=9", false},
+		{"/cart.php?a=checkout", false},
+		{"/modules/gateways/callback/alipay.php", true},
+		{"https://cashier.example/pay", true},
+	}
+	for _, c := range cases {
+		html := `<html><body><form method="post" action="` + c.action + `"><input type="hidden" name="token" value="t"></form></body></html>`
+		doc, err := htmlutil.Parse([]byte(html))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := findAutoSubmitForm(doc, page, base, []byte(html)) != nil; got != c.want {
+			t.Errorf("action %s: follow=%v, want %v", c.action, got, c.want)
+		}
+	}
+}
