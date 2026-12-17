@@ -74,7 +74,7 @@ func toFlareProxy(proxyURL string) (*flareProxy, error) {
 	}
 	parsed, err := url.Parse(proxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse proxy: %w", err)
+		return nil, errInvalidProxyURL
 	}
 	proxy := &flareProxy{}
 	if parsed.User != nil {

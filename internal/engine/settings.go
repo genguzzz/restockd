@@ -259,19 +259,41 @@ func keep(incoming, current string) string {
 }
 
 // redactProxyURL 隐去代理地址里的密码：socks5://user:******@host:port。
+// 直接在原文上替换，不比较重新编码后的 userinfo：密码含 !、*、小写 %2f 等字符时两者写法不同。
+// 认不准密码在哪的地址（解析失败、漏写协议、密码里有未转义的 / ? #）整串打码。
 func redactProxyURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.User == nil {
+	if err != nil || parsed.Host == "" {
+		return SecretMask
+	}
+	start := strings.Index(raw, "://") + len("://")
+	end := len(raw)
+	if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
+		end = start + i
+	}
+	if strings.Contains(raw[end:], "@") {
+		return SecretMask
+	}
+	at := strings.LastIndex(raw[start:end], "@")
+	if at < 0 {
 		return raw
 	}
-	if _, has := parsed.User.Password(); !has {
+	colon := strings.Index(raw[start:start+at], ":")
+	if colon < 0 {
 		return raw
 	}
-	return strings.Replace(raw, parsed.User.String()+"@", parsed.User.Username()+":"+SecretMask+"@", 1)
+	return raw[:start+colon+1] + SecretMask + raw[start+at:]
 }
 
-// mergeProxyURL 传回的地址密码为打码值时换回 stored 中的密码，其余部分（主机、端口、用户名）以传回的为准。
+// mergeProxyURL 传回的地址密码为打码值时换回 stored 中的密码，其余部分（主机、端口、用户名）以传回的为准；
+// 整串都是打码值时原样沿用 stored。
 func mergeProxyURL(incoming, stored string) string {
+	if incoming == SecretMask {
+		return stored
+	}
 	parsed, err := url.Parse(incoming)
 	if err != nil || parsed.User == nil {
 		return incoming
