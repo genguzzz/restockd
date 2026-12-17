@@ -3,8 +3,10 @@ package fetch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,9 +14,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"
 	tlsclient "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
 )
@@ -63,38 +67,14 @@ func (c *ChromeClient) Do(ctx context.Context, session *Session, req *Request) (
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := buildChromeRequest(ctx, req, ua, major)
+	httpReq, err := buildChromeRequest(traceChromeFirst(ctx), req, ua, major)
 	if err != nil {
 		return nil, err
 	}
-	probe, _ := ctx.Value(probeKey{}).(*Probe)
-	markProbe := func(wrote bool) {
-		if probe == nil {
-			return
-		}
-		probe.mu.Lock()
-		defer probe.mu.Unlock()
-		if wrote {
-			if probe.wrote.IsZero() {
-				probe.wrote = time.Now()
-			}
-		} else if probe.firstByte.IsZero() {
-			probe.firstByte = time.Now()
-		}
-	}
-	if probe != nil {
-		first := false
-		probe.once.Do(func() { first = true })
-		if !first {
-			probe = nil
-		}
-	}
-	markProbe(true)
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, c.markProxyDial(err)
 	}
-	markProbe(false)
 	defer httpResp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(httpResp.Body, maxBodyBytes))
 	if err != nil {
@@ -112,6 +92,45 @@ func (c *ChromeClient) Do(ctx context.Context, session *Session, req *Request) (
 	}
 	resp := &Response{StatusCode: httpResp.StatusCode, Header: header, Body: body, URL: finalURL}
 	return resp, Classify(resp)
+}
+
+// traceChromeFirst 给探针的第一个请求挂上 fhttp 的 httptrace。
+// 经 HTTP 代理建连时，CONNECT 沿用同一个 ctx，也会触发 WroteRequest / 首字节回调，而那时隧道与 TLS 都还没建好；
+// GotConn 在连到目标站点的连接可用之后才触发，所以只认它之后的回调。
+func traceChromeFirst(ctx context.Context) context.Context {
+	probe := claimFirst(ctx)
+	if probe == nil {
+		return ctx
+	}
+	var connected atomic.Bool
+	return fhttptrace.WithClientTrace(ctx, &fhttptrace.ClientTrace{
+		GotConn: func(fhttptrace.GotConnInfo) { connected.Store(true) },
+		WroteRequest: func(fhttptrace.WroteRequestInfo) {
+			if connected.Load() {
+				probe.markWrote()
+			}
+		},
+		GotFirstResponseByte: func() {
+			if connected.Load() {
+				probe.markFirstByte()
+			}
+		},
+	})
+}
+
+// markProxyDial 经代理请求发生 dial 失败时将 Op 标记为 proxyconnect，与标准库 Transport 一致，
+// 避免出口层把死代理误判为单个目标站点不可达。
+func (c *ChromeClient) markProxyDial(err error) error {
+	var opErr *net.OpError
+	if c.proxyURL == "" || !errors.As(err, &opErr) || opErr.Op != "dial" {
+		return err
+	}
+	proxyErr := &net.OpError{Op: "proxyconnect", Net: opErr.Net, Source: opErr.Source, Addr: opErr.Addr, Err: opErr.Err}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &url.Error{Op: urlErr.Op, URL: urlErr.URL, Err: proxyErr}
+	}
+	return proxyErr
 }
 
 func (c *ChromeClient) clientFor(session *Session, profileName string, profile profiles.ClientProfile, noRedirect bool) (tlsclient.HttpClient, error) {
