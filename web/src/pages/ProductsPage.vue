@@ -22,7 +22,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import { productsApi } from '@/api'
-import type { EventType, Product, StockStatus } from '@/api/types'
+import type { EventType, Order, Product, StockStatus } from '@/api/types'
 import type { OrderSpecState } from '@/utils/orderSpec'
 import { errorText, useAction, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
@@ -310,6 +310,18 @@ watch(sortBy, (value) => {
   }
 })
 
+// 在「最近下单」标记里刷新了支付二维码：就地更新这一单，不整页重载
+function applyOrderUpdate(order: Order) {
+  const patch = (product: Product): Product => {
+    const last = product.last_order
+    if (product.site_id !== order.site_id || last?.order_id !== order.id) return product
+    const { pay_url, pay_qrs, paid, invoice_id } = order.result
+    return { ...product, last_order: { ...last, status: order.status, pay_url, pay_qrs, paid, invoice_id } }
+  }
+  products.value = products.value.map(patch)
+  if (orderProduct.value) orderProduct.value = patch(orderProduct.value)
+}
+
 onLive('event', (event) => {
   if (!refreshEventTypes.includes(event.type)) return
   if (liveTimer) clearTimeout(liveTimer)
@@ -375,7 +387,7 @@ const rowKey = (row: Product): string => `${row.site_id}/${row.id}`
 function renderName(row: Product) {
   const tags = [
     row.no_discount ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, () => '优惠不可用') : null,
-    row.last_order ? h('span', { onClick: (event: MouseEvent) => event.stopPropagation() }, [h(LastOrderTag, { order: row.last_order })]) : null,
+    row.last_order ? h('span', { onClick: (event: MouseEvent) => event.stopPropagation() }, [h(LastOrderTag, { order: row.last_order, onUpdated: applyOrderUpdate })]) : null,
   ]
   return h('div', [h(ProductTitle, { name: row.name, url: row.url }), h(NSpace, { size: 4, style: 'margin-top: 2px' }, () => tags)])
 }
@@ -558,7 +570,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                     </div>
                   </n-space>
                   <div v-if="product.last_order" class="last-order" @click.stop>
-                    <LastOrderTag :order="product.last_order" />
+                    <LastOrderTag :order="product.last_order" @updated="applyOrderUpdate" />
                   </div>
                   <template #footer>
                     <div class="card-footer">
@@ -614,7 +626,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                 </div>
               </n-space>
               <div v-if="product.last_order" class="last-order" @click.stop>
-                <LastOrderTag :order="product.last_order" />
+                <LastOrderTag :order="product.last_order" @updated="applyOrderUpdate" />
               </div>
               <template #footer>
                 <div class="card-footer">

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
@@ -15,6 +17,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/engine"
 	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/payqr"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/solver"
 	"github.com/genguzzz/restockd/internal/store"
@@ -161,7 +164,7 @@ func (s *Server) buildProductDTO(ctx context.Context, product domain.Product) (p
 	markSince := time.Now().Add(-s.engine.Settings().Orders.MarkTTL())
 	if state, ok := orders[key]; ok && !state.Last.CreatedAt.Before(markSince) {
 		last := state.Last
-		dto.LastOrder = &orderSummary{Status: last.Status, CreatedAt: last.CreatedAt, PayURL: last.Result.PayURL, InvoiceID: last.Result.InvoiceID, Error: last.Error}
+		dto.LastOrder = &orderSummary{OrderID: last.ID, SiteID: last.SiteID, ProductName: last.ProductName, Status: last.Status, CreatedAt: last.CreatedAt, Total: &last.Result.Total, PayURL: last.Result.PayURL, PayQRs: last.Result.PayQRs, Paid: last.Result.Paid, InvoiceID: last.Result.InvoiceID, Error: last.Error}
 	}
 	if state, ok := orders[key]; ok && !state.LastPlacedAt.Before(markSince) {
 		dto.LastPlacedAt = &state.LastPlacedAt
@@ -195,11 +198,17 @@ type productDTO struct {
 }
 
 type orderSummary struct {
-	Status    domain.OrderStatus `json:"status"`
-	CreatedAt time.Time          `json:"created_at"`
-	PayURL    string             `json:"pay_url,omitempty"`
-	InvoiceID string             `json:"invoice_id,omitempty"`
-	Error     string             `json:"error,omitempty"`
+	OrderID     string             `json:"order_id,omitempty"`
+	SiteID      string             `json:"site_id,omitempty"`
+	ProductName string             `json:"product_name,omitempty"`
+	Status      domain.OrderStatus `json:"status"`
+	CreatedAt   time.Time          `json:"created_at"`
+	Total       *domain.Money      `json:"total,omitempty"`
+	PayURL      string             `json:"pay_url,omitempty"`
+	PayQRs      []domain.PayQR     `json:"pay_qrs,omitempty"`
+	Paid        bool               `json:"paid,omitempty"`
+	InvoiceID   string             `json:"invoice_id,omitempty"`
+	Error       string             `json:"error,omitempty"`
 }
 
 func (s *Server) handleListProducts(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +295,7 @@ func (s *Server) handleListProducts(w http.ResponseWriter, r *http.Request) {
 		dto := productDTO{Product: normalizeProductForAPI(product), Watched: watched[key], Hidden: hidden[key]}
 		if state, ok := orders[key]; ok && !state.Last.CreatedAt.Before(markSince) {
 			last := state.Last
-			dto.LastOrder = &orderSummary{Status: last.Status, CreatedAt: last.CreatedAt, PayURL: last.Result.PayURL, InvoiceID: last.Result.InvoiceID, Error: last.Error}
+			dto.LastOrder = &orderSummary{OrderID: last.ID, SiteID: last.SiteID, ProductName: last.ProductName, Status: last.Status, CreatedAt: last.CreatedAt, Total: &last.Result.Total, PayURL: last.Result.PayURL, PayQRs: last.Result.PayQRs, Paid: last.Result.Paid, InvoiceID: last.Result.InvoiceID, Error: last.Error}
 		}
 		if state, ok := orders[key]; ok && !state.LastPlacedAt.Before(markSince) {
 			dto.LastPlacedAt = &state.LastPlacedAt
@@ -622,6 +631,86 @@ func (s *Server) handleCancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, order)
+}
+
+// handleRefreshOrderPayQR 按需刷新或切换支付方式重新提取订单支付二维码（兼容空/Chunked 请求体，客户端断连不中断写库）。
+func (s *Server) handleRefreshOrderPayQR(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Gateway string `json:"gateway"`
+	}
+	if r.Body != nil {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+			return
+		}
+		if trimmed := bytes.TrimSpace(raw); len(trimmed) > 0 {
+			if err := json.Unmarshal(trimmed, &body); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+				return
+			}
+		}
+	}
+	order, err := s.engine.RefreshOrderPayQRs(context.WithoutCancel(r.Context()), r.PathValue("id"), body.Gateway)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, order)
+}
+
+// handleOrderPayQRPNG 输出订单第 index 张支付二维码的本地生成 PNG 图片（严格参数校验与安全响应头）。
+func (s *Server) handleOrderPayQRPNG(w http.ResponseWriter, r *http.Request) {
+	idx := 0
+	if rawIdx := strings.TrimSpace(r.URL.Query().Get("index")); rawIdx != "" {
+		parsed, err := strconv.Atoi(rawIdx)
+		if err != nil || parsed < 0 {
+			writeError(w, http.StatusBadRequest, "invalid index")
+			return
+		}
+		idx = parsed
+	}
+	size := payqr.DefaultPNGSize
+	if rawSize := strings.TrimSpace(r.URL.Query().Get("size")); rawSize != "" {
+		parsed, err := strconv.Atoi(rawSize)
+		if err != nil || parsed < 128 || parsed > 1024 {
+			writeError(w, http.StatusBadRequest, "invalid size (must be 128..1024)")
+			return
+		}
+		size = parsed
+	}
+	order, err := s.store.GetOrder(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if order.Status != domain.OrderPlaced || order.Result.Paid {
+		writeError(w, http.StatusNotFound, "order has nothing to pay")
+		return
+	}
+	qrs := order.Result.PayQRs
+	if len(qrs) == 0 && order.Result.PayURL != "" {
+		baseURL := ""
+		if site, siteErr := s.store.GetSite(r.Context(), order.SiteID); siteErr == nil {
+			baseURL = site.BaseURL
+		}
+		qrs = payqr.FallbackFromPayURL(order.Result.PayURL, baseURL, order.Spec.Gateway)
+	}
+	if idx >= len(qrs) {
+		writeError(w, http.StatusNotFound, "pay qr not found")
+		return
+	}
+	png, err := payqr.EncodePNG(qrs[idx].Content, size)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(png)
 }
 
 func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {

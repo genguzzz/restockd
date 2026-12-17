@@ -435,6 +435,7 @@ func (p *Provider) orderResult(orderID, orderSn string, paid bool, quote domain.
 		Total:     quote.Total,
 		PayURL:    p.baseURL + "/console/billing/orders/" + url.PathEscape(ref),
 		Message:   timings.Append(fmt.Sprintf("order %s created (%s, %s)", ref, state, summary)),
+		Paid:      paid,
 	}, nil
 }
 

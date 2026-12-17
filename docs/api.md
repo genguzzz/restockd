@@ -240,6 +240,18 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 `status`：`pending|placed|dry_run|failed`。每笔订单都会落到 `placed|dry_run|failed` 之一并记 `order` 事件；
 试下单（成败）只记事件不推送通知。订单记录保留 90 天。
 
+`result.paid`：下单时已用账户余额付清，不需要再付款，也没有二维码。
+`result.pay_qrs`：支付二维码，锁单后自动提取；提取不到时为付款链接本身：
+```json
+[{"kind": "alipay", "label": "支付宝扫码", "gateway": "qianjimiao.alipay", "content": "https://qr.alipay.com/bax00000001", "deep_link": "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Fbax00000001", "native": true, "note": "打开支付宝扫一扫直接付款", "fetched_at": "2026-11-24T07:30:03Z", "expires_at": "0001-01-01T00:00:00Z"}]
+```
+- `kind`：`alipay|wechat|cashier|invoice`（支付宝 / 微信 / 免登录的第三方收银台 / 商家账单页）；`native` 为 `true` 表示支付 App 扫码直接付款，否则是网页链接
+- `expires_at` 为零值表示站点没给出有效期
+
+- `POST /api/orders/{id}/pay-qr` body 可省略，或 `{"gateway": "qianjimiao.wechat"}` 切换支付方式（会改账单的支付方式）→ 更新后的 `Order`；
+  只支持已锁单且未付清的订单，同一订单正在刷新或取消时 409
+- `GET /api/orders/{id}/pay-qr.png?index=0&size=320` → PNG（本机生成，`size` 128～1024）；没有二维码或不需要付款时 404
+
 ## Event（事件流）
 
 `GET /api/events?limit=200&site_id=` → `Event[]`

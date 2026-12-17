@@ -49,7 +49,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "VMISS",
 		Description:     "app.vmiss.com（WHMCS Lagom2）：自动从商店侧边栏发现全部商品组与新上架机型，支持库存监控、账号密码登录与自动锁单",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, ProductRefresh: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, ProductRefresh: true},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
@@ -80,6 +80,7 @@ var (
 	_ provider.ProductRefresher = (*Provider)(nil)
 	_ provider.Orderer          = (*Provider)(nil)
 	_ provider.Canceler         = (*Provider)(nil)
+	_ provider.PayQRResolver    = (*Provider)(nil)
 	_ provider.SessionChecker   = (*Provider)(nil)
 	_ provider.Authenticator    = (*Provider)(nil)
 )
@@ -687,4 +688,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 // CancelOrder 实现 provider.Canceler。
 func (p *Provider) CancelOrder(ctx context.Context, env provider.Env, result domain.OrderResult) error {
 	return p.whmcs.CancelOrder(ctx, env, result)
+}
+
+// ResolvePayQRs 实现 provider.PayQRResolver。
+func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req provider.PayQRRequest) (provider.PayQRResolution, error) {
+	return p.whmcs.ResolvePayQRs(ctx, env, req)
 }

@@ -394,6 +394,9 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 			fetch.NoteRoute(ctx, route.ID)
 			return resp, nil
 		}
+		if req.NoFallback {
+			return resp, err
+		}
 		reason, ok := c.fallbackReason(ctx, req, route, resp, err)
 		if !ok {
 			return resp, err

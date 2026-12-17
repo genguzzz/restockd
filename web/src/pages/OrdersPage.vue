@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// 订单页：锁单记录表格，实时推送新订单 / 状态变化；已锁单的未付款订单可在站点取消
+// 订单页：锁单记录表格，实时推送新订单 / 状态变化；已锁单订单可直接扫码付款、跳转付款页或在站点取消
 import { computed, h, onMounted, ref } from 'vue'
-import { NButton, NCard, NDataTable, NEllipsis, NIcon, NTag, NText, type DataTableColumns } from 'naive-ui'
-import { OpenOutline, RefreshOutline } from '@vicons/ionicons5'
+import { NButton, NCard, NDataTable, NEllipsis, NIcon, NSpace, NTag, NText, type DataTableColumns } from 'naive-ui'
+import { OpenOutline, QrCodeOutline, RefreshOutline } from '@vicons/ionicons5'
 import { accountsApi, ordersApi, settingsApi } from '@/api'
 import type { Account, EgressProxy, Order } from '@/api/types'
 import { useAsync } from '@/composables/useAsync'
@@ -12,14 +12,17 @@ import { egressLabel } from '@/utils/egress'
 import { formatDateTime } from '@/utils/format'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
 import { upsertById } from '@/utils/list'
+import { isPayable, safeHttpUrl } from '@/utils/url'
 import PageHeader from '@/components/PageHeader.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import CycleLabel from '@/components/CycleLabel.vue'
 import CancelOrderButton from '@/components/CancelOrderButton.vue'
+import PayQRModal, { type PayQRTarget } from '@/components/PayQRModal.vue'
 
 const orders = ref<Order[]>([])
 const accounts = ref<Account[]>([])
 const proxies = ref<EgressProxy[]>([])
+const qrTarget = ref<PayQRTarget | null>(null)
 const { siteNames } = useSites()
 const accountLabels = computed<Record<string, string>>(() =>
   Object.fromEntries(accounts.value.map((item) => [item.id, item.label])),
@@ -36,9 +39,20 @@ const { loading, run } = useAsync(async () => {
   return orders.value
 })
 
+const openQR = (row: Order) => {
+  qrTarget.value = { order: row }
+}
+
+const syncOrder = (order: Order) => {
+  orders.value = upsertById(orders.value, order, { prepend: true })
+  if (qrTarget.value?.order?.id === order.id) {
+    qrTarget.value = { order }
+  }
+}
+
 // 实时推送：按 id 更新，新订单插到最前
 onLive('order', (order) => {
-  orders.value = upsertById(orders.value, order, { prepend: true })
+  syncOrder(order)
 })
 
 const ellipsis = (text: string, maxWidth: number) => h(NEllipsis, { style: `max-width: ${maxWidth}px` }, { default: () => text })
@@ -89,21 +103,34 @@ const columns = computed<DataTableColumns<Order>>(() => [
   {
     title: '支付',
     key: 'pay_url',
-    width: 80,
-    render: (row) =>
-      row.result?.pay_url && row.status === 'placed'
-        ? h(
+    width: 160,
+    render: (row) => {
+      if (!isPayable(row.status, row.result)) return '-'
+      const btns = [
+        h(
+          NButton,
+          { size: 'tiny', type: 'primary', onClick: () => openQR(row) },
+          { default: () => '扫码', icon: () => h(NIcon, null, { default: () => h(QrCodeOutline) }) },
+        ),
+      ]
+      const safePay = safeHttpUrl(row.result?.pay_url)
+      if (safePay) {
+        btns.push(
+          h(
             NButton,
-            { tag: 'a', href: row.result.pay_url, target: '_blank', rel: 'noopener noreferrer', size: 'tiny', type: 'primary', secondary: true },
+            { tag: 'a', href: safePay, target: '_blank', rel: 'noopener noreferrer', size: 'tiny', type: 'primary', secondary: true },
             { default: () => '去付款', icon: () => h(NIcon, null, { default: () => h(OpenOutline) }) },
-          )
-        : '-',
+          ),
+        )
+      }
+      return h(NSpace, { size: 6, wrap: false }, { default: () => btns })
+    },
   },
   {
     title: '操作',
     key: 'actions',
     width: 90,
-    render: (row) => h(CancelOrderButton, { order: row, onCancelled: (order: Order) => (orders.value = upsertById(orders.value, order)) }),
+    render: (row) => h(CancelOrderButton, { order: row, onCancelled: (order: Order) => syncOrder(order) }),
   },
   { title: '耗时', key: 'duration_ms', width: 80, render: (row) => `${row.duration_ms} ms` },
   {
@@ -140,9 +167,11 @@ onMounted(() => {
         :loading="loading"
         :pagination="pagination"
         :row-key="(row: Order) => row.id"
-        :scroll-x="1200"
+        :scroll-x="1260"
         size="small"
       />
     </n-card>
+
+    <PayQRModal :target="qrTarget" @close="qrTarget = null" @updated="syncOrder" />
   </div>
 </template>

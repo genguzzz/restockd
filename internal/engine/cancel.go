@@ -9,12 +9,10 @@ import (
 	"github.com/genguzzz/restockd/internal/provider"
 )
 
-func cancelLockKey(orderID string) string { return "cancel:" + orderID }
-
 // CancelOrder 在站点取消一笔已锁单（未付款）的订单：成功后标记 cancelled、广播并记事件（手动操作，不推送）。
 // 站点不允许客户取消时返回包装了 provider.ErrNotSupported 的错误，订单状态不变。
 func (e *Engine) CancelOrder(ctx context.Context, orderID string) (domain.Order, error) {
-	lock := e.orderLocks.Get(cancelLockKey(orderID))
+	lock := e.orderLocks.Get(orderOpLockKey(orderID))
 	if !lock.TryLock() {
 		return domain.Order{}, ErrOrderInFlight
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/payqr"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/solver"
 	"github.com/genguzzz/restockd/internal/store"
@@ -445,20 +446,22 @@ func (e *Engine) applyActivePromo(ctx context.Context, site domain.Site, product
 	return site.ActivePromo.Code
 }
 
-// finishOrder 唯一的收尾路径：定状态、保存、广播、记事件与通知。
+// finishOrder 唯一的收尾路径：定状态、保存、广播、提取支付二维码、记事件与通知。
 func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domain.OrderResult, err error, started time.Time) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.rootCtx), 10*time.Second)
-	defer cancel()
+	newStoreCtx := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(e.rootCtx), 10*time.Second)
+	}
 	order.DurationMs = time.Since(started).Milliseconds()
 	order.Result = result
+	initCtx, initCancel := newStoreCtx()
 	switch {
 	case err != nil:
 		order.Status = domain.OrderFailed
 		order.Error = err.Error()
 		if errors.Is(err, provider.ErrSessionExpired) {
-			e.markAccountStatus(ctx, order.AccountID, domain.AccountExpired, err.Error())
+			e.markAccountStatus(initCtx, order.AccountID, domain.AccountExpired, err.Error())
 		}
-		e.markActionRequired(ctx, order.AccountID, err)
+		e.markActionRequired(initCtx, order.AccountID, err)
 		if errors.Is(err, provider.ErrOutOfStock) && !order.Spec.DryRun {
 			e.phantoms.mark(site.ID, order.ProductID, time.Now())
 			e.log.Info("auto order paused until restock: checkout says out of stock", "site", site.ID, "product", order.ProductID, "hold", phantomHold)
@@ -467,15 +470,23 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 		order.Status = domain.OrderDryRun
 	default:
 		order.Status = domain.OrderPlaced
+		if !order.Result.Paid {
+			order.Result.PayQRs = payqr.FallbackFromPayURL(order.Result.PayURL, site.BaseURL, order.Spec.Gateway)
+		}
 		if order.WatchID != "" {
-			if touchErr := e.touchWatch(ctx, order.WatchID, true); touchErr != nil {
+			if touchErr := e.touchWatch(initCtx, order.WatchID, true); touchErr != nil {
 				e.log.Warn("update watch", "err", touchErr)
 			}
 		}
 	}
-	if saveErr := e.store.SaveOrder(ctx, *order); saveErr != nil {
+	if saveErr := e.store.SaveOrder(initCtx, *order); saveErr != nil {
 		e.log.Warn("save order", "err", saveErr)
 	}
+	initCancel()
+	e.bus.Publish("order", *order)
+
+	// 订单已落库并广播，再尽力从收银台提取支付宝 / 微信二维码；失败保留兜底码，不影响锁单结果。
+	cancelledDuringEnrich := e.enrichOrderPayQRs(e.rootCtx, site, order)
 	e.log.Info("order finished",
 		"order", order.ID,
 		"site", site.ID,
@@ -492,13 +503,18 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 		"order_id", order.Result.OrderID,
 		"invoice_id", order.Result.InvoiceID,
 		"pay_url", order.Result.PayURL,
+		"pay_qrs", len(order.Result.PayQRs),
 		"duration_ms", order.DurationMs,
 		"message", order.Result.Message,
 		"err", order.Error,
 	)
-	e.bus.Publish("order", *order)
+	if cancelledDuringEnrich {
+		return
+	}
+	eventCtx, eventCancel := newStoreCtx()
+	defer eventCancel()
 	event, message := orderNotice(site, *order)
-	e.recordEvent(ctx, event, message)
+	e.recordEvent(eventCtx, event, message)
 }
 
 // retryable 缺货、会话失效、验证取消 / 超时、配置错误、站点限流等不重试（限流时重试只会延长封禁）。

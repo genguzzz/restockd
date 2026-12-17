@@ -46,7 +46,7 @@ func meta() provider.Meta {
 		Kind:        Kind,
 		Name:        "usvps24",
 		Description: "usvps24.com（Inertia 计费系统）：公开库存接口 /api/v1/stock 监控，登录会话 + Turnstile 锁单",
-		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true},
+		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true},
 		// 接口每 60 秒更新且要求间隔 ≥60 秒；调度有 ±10% 抖动，取 70 秒保证下限。
 		MinInterval:     70 * time.Second,
 		DefaultInterval: 70 * time.Second,
@@ -802,6 +802,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			codes = append(codes, code)
 			timings.Lap("image_code")
 		}
+		submittedAt := time.Now().UTC()
 		resp, err := p.postJSON(ctx, env, "/cart/checkout", payload, version)
 		if err != nil {
 			logOf(env).Warn("usvps24 checkout request failed", "product", spec.ProductID, "attempt", attempt, "err", err)
@@ -811,6 +812,10 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		result, err = parseCheckoutResult(resp, p.baseURL, quote)
 		if gateway == gatewayBalance {
 			result, err = balanceOutcome(resp, p.baseURL, result, err)
+		} else if err == nil && result.InvoiceID == "" {
+			if foundID := p.lookupRecentInvoiceID(ctx, env, quote.Total, submittedAt); foundID != "" {
+				result.InvoiceID = foundID
+			}
 		}
 		logOf(env).Info("usvps24 checkout",
 			"product", spec.ProductID,
@@ -1022,7 +1027,7 @@ var errUnrecognizedResult = errors.New("unrecognized checkout result")
 // 购物车 / 结算 / 登录页，就算下单成功（钱已扣，不能当失败重试，否则会重复下单）。
 func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderResult, err error) (domain.OrderResult, error) {
 	if err == nil {
-		result.Message = "order placed, paid from balance"
+		result.Message, result.Paid = "order placed, paid from balance", true
 		return result, nil
 	}
 	if !errors.Is(err, errUnrecognizedResult) {
@@ -1042,6 +1047,6 @@ func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderRes
 	if target.Host != base.Host || path == "" || path == "/cart" || path == "/login" || strings.HasPrefix(path, "/orders/create") || strings.HasPrefix(path, "/checkout") {
 		return result, err
 	}
-	result.PayURL, result.Message = target.String(), "order placed, paid from balance (landed on "+path+")"
+	result.PayURL, result.Message, result.Paid = target.String(), "order placed, paid from balance (landed on "+path+")", true
 	return result, nil
 }

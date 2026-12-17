@@ -304,3 +304,22 @@ func TestPlaceOrder(t *testing.T) {
 		t.Errorf("bad coupon: %v", err)
 	}
 }
+
+func TestBlossomResolvePayQRsSkipsStripeCheckoutFetch(t *testing.T) {
+	inst, err := New(domain.Site{ID: "blossom", Kind: Kind, BaseURL: "https://blossomhost.us"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	p := inst.(*Provider)
+	// Client 为 nil：若发起任何 HTTP 请求必 panic，验证 Stripe Checkout 零网络开销直接出码
+	res, err := p.ResolvePayQRs(context.Background(), provider.Env{}, provider.PayQRRequest{
+		Result:  domain.OrderResult{OrderID: "501", PayURL: "https://checkout.stripe.com/c/pay/cs_test_blossom"},
+		Gateway: "alipay",
+	})
+	if err != nil {
+		t.Fatalf("ResolvePayQRs: %v", err)
+	}
+	if len(res.QRs) != 1 || res.QRs[0].Kind != domain.PayQRCashier || res.QRs[0].ExpiresAt.IsZero() {
+		t.Fatalf("expected stripe cashier qr with 7m expiry, got %+v", res.QRs)
+	}
+}

@@ -198,7 +198,7 @@ func TestBalanceOutcome(t *testing.T) {
 	redirect := func(location string) *fetch.Response {
 		return &fetch.Response{StatusCode: 409, URL: base + "/cart/checkout", Header: http.Header{"X-Inertia-Location": {location}}}
 	}
-	if result, err := balanceOutcome(redirect("/services/77"), base, domain.OrderResult{}, fmt.Errorf("%w: x", errUnrecognizedResult)); err != nil || !strings.Contains(result.Message, "paid from balance") || result.PayURL != base+"/services/77" {
+	if result, err := balanceOutcome(redirect("/services/77"), base, domain.OrderResult{}, fmt.Errorf("%w: x", errUnrecognizedResult)); err != nil || !strings.Contains(result.Message, "paid from balance") || !result.Paid || result.PayURL != base+"/services/77" {
 		t.Fatalf("landing on a service page after paying from balance is a success: %+v %v", result, err)
 	}
 	if _, err := balanceOutcome(redirect("/login"), base, domain.OrderResult{}, fmt.Errorf("%w: x", errUnrecognizedResult)); err == nil {
@@ -208,7 +208,7 @@ func TestBalanceOutcome(t *testing.T) {
 	if _, err := balanceOutcome(redirect("/services/77"), base, domain.OrderResult{}, rejected); !errors.Is(err, provider.ErrOrderRejected) {
 		t.Fatal("explicit rejection must stay a failure")
 	}
-	if result, err := balanceOutcome(redirect("/invoices/9"), base, domain.OrderResult{InvoiceID: "9"}, nil); err != nil || result.Message != "order placed, paid from balance" {
+	if result, err := balanceOutcome(redirect("/invoices/9"), base, domain.OrderResult{InvoiceID: "9"}, nil); err != nil || !result.Paid || result.Message != "order placed, paid from balance" {
 		t.Fatalf("invoice landing: %+v %v", result, err)
 	}
 }
