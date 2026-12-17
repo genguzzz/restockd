@@ -46,7 +46,6 @@ func meta() provider.Meta {
 		Name:            "HKCloudX 奔驰云",
 		Description:     "my.hkcloudx.com（自研客户中心）：公开 /order 页监控香港 / 美国 / CloudFlare 云主机库存与月付、年付价（USD）",
 		Caps:            provider.Capabilities{Catalog: true, Order: true, Login: true, SessionCheck: true},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

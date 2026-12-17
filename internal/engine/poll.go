@@ -245,7 +245,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			}
 			interval, watched := e.siteInterval(ctx, runner)
 			if kind != wakeViewer || watched || time.Since(lastArrival) < viewerRefreshMin {
-				plan(interval, lastArrival.Add(runner.minGap(interval))) // 按新间隔重排到网格
+				plan(interval, lastArrival.Add(offGridGap)) // 按新间隔重排到网格
 				continue
 			}
 			// 有人来看：无关注站点立即刷一次。
@@ -271,7 +271,7 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 			return
 		}
 		interval, _ := e.siteInterval(ctx, runner)
-		earliest := lastArrival.Add(runner.minGap(interval))
+		earliest := lastArrival.Add(offGridGap)
 		if err != nil {
 			failures++
 			earliest = backoff(lastArrival, time.Now(), interval, failures, err)
@@ -285,15 +285,9 @@ func (e *Engine) runSite(ctx context.Context, runner *siteRunner) {
 	}
 }
 
-// minGap 两次轮询抵达站点的最小间隔：Provider 的安全下限（不超过当前间隔）。
-// 上次在网格上时，下一个网格时刻本来就隔了整个间隔；上次不在网格上（启动、手动）时，
-// 这个下限让节拍尽快回到最近的网格时刻，又不至于比站点允许的更密。
-func (r *siteRunner) minGap(interval time.Duration) time.Duration {
-	if floor := r.provider.Meta().MinInterval; floor > 0 && floor < interval {
-		return floor
-	}
-	return interval
-}
+// offGridGap 上一轮之后至少隔这么久再排下一轮（间隔的最小粒度是 1 秒）。上次在网格上时，
+// 下一个网格时刻本来就隔了整个间隔；上次不在网格上（启动、手动）时直接回到最近的网格时刻。
+const offGridGap = time.Second
 
 // pollSite 抓取目录 → 比对 → 落库 → 广播 → 触发关注规则，返回商品数。
 func (e *Engine) pollSite(ctx context.Context, runner *siteRunner, prevFailures int) (int, error) {

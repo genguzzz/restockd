@@ -298,8 +298,8 @@ func TestSiteValidationAndProviders(t *testing.T) {
 	for _, item := range providers {
 		meta := item.(map[string]any)
 		kinds[meta["kind"].(string)] = true
-		if meta["min_interval_sec"].(float64) <= 0 {
-			t.Fatalf("min interval missing: %v", meta)
+		if meta["default_interval_sec"].(float64) <= 0 {
+			t.Fatalf("default interval missing: %v", meta)
 		}
 	}
 	if !kinds["whmcs"] || !kinds["usvps24"] {

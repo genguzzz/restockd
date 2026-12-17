@@ -72,16 +72,16 @@ func TestPacerNext(t *testing.T) {
 	p := pacer{samples: []time.Duration{120 * time.Millisecond}}
 	interval := 3 * time.Minute
 	// 上次在网格上：下一格正好隔一个间隔，出发时刻提前 120ms。
-	slot := p.next(at("12:00:00.400"), at("12:00:00.000").Add(70*time.Second), interval)
+	slot := p.next(at("12:00:00.400"), at("12:00:00.000").Add(offGridGap), interval)
 	if !slot.Equal(at("12:03:00.000")) || !p.departure(slot).Equal(at("12:02:59.880")) {
 		t.Fatalf("slot %s departure %s", slot.Format(time.TimeOnly), p.departure(slot).Format("15:04:05.000"))
 	}
 	// 来不及按提前量出发：顺延一格，不迟到。
-	if slot := p.next(at("12:02:59.950"), at("12:01:10.000"), interval); !slot.Equal(at("12:06:00.000")) {
+	if slot := p.next(at("12:02:59.950"), at("12:00:01.000"), interval); !slot.Equal(at("12:06:00.000")) {
 		t.Fatalf("too late for 12:03, got %s", slot.Format(time.TimeOnly))
 	}
-	// 启动 / 手动轮询不在网格上：至少隔安全下限，然后回到最近的网格。
-	if slot := p.next(at("12:01:17.000"), at("12:01:17.000").Add(70*time.Second), interval); !slot.Equal(at("12:03:00.000")) {
+	// 启动 / 手动轮询不在网格上：直接回到最近的网格。
+	if slot := p.next(at("12:01:17.000"), at("12:01:17.000").Add(offGridGap), interval); !slot.Equal(at("12:03:00.000")) {
 		t.Fatalf("off-grid poll should rejoin the grid at 12:03, got %s", slot.Format(time.TimeOnly))
 	}
 }

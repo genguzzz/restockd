@@ -32,12 +32,12 @@ import (
 const Kind = "vmiss"
 
 const (
-	defaultBaseURL       = "https://app.vmiss.com"
-	defaultCurrency      = "CAD"
-	configGroups         = "groups"
-	configExcludeGroups  = "exclude_groups"
-	configExtraPIDs      = "extra_pids"
-	specialsGroup        = "specials"
+	defaultBaseURL      = "https://app.vmiss.com"
+	defaultCurrency     = "CAD"
+	configGroups        = "groups"
+	configExcludeGroups = "exclude_groups"
+	configExtraPIDs     = "extra_pids"
+	specialsGroup       = "specials"
 )
 
 func init() {
@@ -50,7 +50,6 @@ func meta() provider.Meta {
 		Name:            "VMISS",
 		Description:     "app.vmiss.com（WHMCS Lagom2）：自动从商店侧边栏发现全部商品组与新上架机型，支持库存监控、账号密码登录与自动锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, ProductRefresh: true},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{

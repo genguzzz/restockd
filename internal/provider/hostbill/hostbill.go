@@ -49,7 +49,6 @@ func meta() provider.Meta {
 		Name:            "HostBill",
 		Description:     "HostBill 计费系统购物车（如 Cloudnium）：按 cart/<分类> 抓商品卡片的有货状态与各周期价格；账号密码登录，按默认配置加购物车、套优惠码并结算成未付款账单",
 		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		// 登录失败多次后 HostBill 加图片验证码（装了插件的站点换成 hCaptcha）。

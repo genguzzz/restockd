@@ -47,7 +47,6 @@ func meta() provider.Meta {
 		Name:            "DMIT",
 		Description:     "dmit.io（定制 WHMCS 购物车 dmit_cart_2020）：单次抓取全量机房 / 线路库存与规格，支持额外特价 PID、账号密码登录与自动锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, ProductRefresh: true},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		Captcha:         []solver.Kind{solver.KindTurnstile},

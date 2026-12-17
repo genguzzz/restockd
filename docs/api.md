@@ -26,7 +26,6 @@
     "description": "通用 WHMCS（含 Lagom 主题）",
     "capabilities": {"catalog": true, "coupon": true, "order": true, "session_check": true, "login": true, "stock_needs_login": false},
     "default_fetch_mode": "flaresolverr",
-    "min_interval_sec": 20,
     "default_interval_sec": 60,
     "captcha": ["recaptcha_v2"],
     "config_fields": [
@@ -307,7 +306,8 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 - 自动轮询对齐到时间网格：每个整点（UTC）起按间隔排开，间隔 180 秒即每小时 :00、:03、:06… 的第 0 秒；
   不整除一小时的间隔每小时重新起算。出发时间按最近几轮实测的「开始轮询 → 请求抵达站点」耗时提前，
   让请求在网格时刻到达站点。`next_poll_at` 是网格时刻。启动首轮、手动轮询、访问触发的刷新不在网格上，
-  之后的轮询隔开 Provider 的 `min_interval_sec` 回到网格。
+  之后的轮询直接回到最近的网格时刻。
+  站点 `interval_sec` 没有下限（最小 1 秒），设多少就按多少轮询；`default_interval_sec` 只是新建站点时的默认值。
 - `bark.device_urls`：Bark 设备地址 `https://<server>/<device key>`，逗号 / 换行分隔多台；属于密钥，读取时回传 `"******"`。
   补货 / 锁单 / 人工验证以 `timeSensitive` 级别推送，其余事件为 `active`。
 - `egress.proxies[].url` 中的密码读取时为 `******`，原样传回表示密码不修改（主机、端口、用户名以传回的为准）；

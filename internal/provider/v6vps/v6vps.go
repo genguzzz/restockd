@@ -43,7 +43,6 @@ func meta() provider.Meta {
 		Description:     "my.v6vps.com（自研客户中心）：公开 /store 页监控香港 IPv6 / 独立 IPv4 VPS 库存与月付价（USD）",
 		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, Login: true, SessionCheck: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 	}

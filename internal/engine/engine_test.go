@@ -149,7 +149,7 @@ func (f *fakeProvider) CancelOrder(_ context.Context, _ provider.Env, result dom
 var fakeState = &fakeProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "fake", Name: "fake", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "fake", Name: "fake", DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
 		return fakeState, nil
 	})
 }

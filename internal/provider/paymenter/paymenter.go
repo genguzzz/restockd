@@ -53,7 +53,6 @@ func meta() provider.Meta {
 		Description:     "Paymenter（Laravel/Livewire）商店分类页：支持分步选购商店（商品组 → 国家 → 区域 → 套餐，如 AetherCloud）与普通商品列表，监控库存与月付价格；分步商店支持登录与锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

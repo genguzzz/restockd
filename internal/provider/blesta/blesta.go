@@ -53,7 +53,6 @@ func meta() provider.Meta {
 		Description:     "Blesta 计费系统自带 Order 插件（如 LowEndRack）：抓订单表单各分组的套餐、价格与有货状态，支持账号密码自动登录与自动锁单（登录页带 reCAPTCHA v2 时交给 Solver 或人工兜底）",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindRecaptchaV2},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{

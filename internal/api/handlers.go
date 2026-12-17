@@ -27,7 +27,6 @@ import (
 
 type providerDTO struct {
 	provider.Meta
-	MinIntervalSec     int `json:"min_interval_sec"`
 	DefaultIntervalSec int `json:"default_interval_sec"`
 }
 
@@ -35,7 +34,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	metas := provider.List()
 	out := make([]providerDTO, 0, len(metas))
 	for _, meta := range metas {
-		out = append(out, providerDTO{Meta: meta, MinIntervalSec: int(meta.MinInterval.Seconds()), DefaultIntervalSec: int(meta.DefaultInterval.Seconds())})
+		out = append(out, providerDTO{Meta: meta, DefaultIntervalSec: int(meta.DefaultInterval.Seconds())})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

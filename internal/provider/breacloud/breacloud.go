@@ -51,7 +51,6 @@ func meta() provider.Meta {
 		Name:            "BreaCloud 破云",
 		Description:     "brea.cloud（自研面板）：公开 /api/v1/products 监控各地区资源池库存与各周期价格",
 		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

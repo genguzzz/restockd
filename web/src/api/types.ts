@@ -61,7 +61,6 @@ export interface ProviderMeta {
     stock_needs_login: boolean
   }
   default_fetch_mode: FetchMode
-  min_interval_sec: number
   default_interval_sec: number
   captcha?: ChallengeKind[]
   config_fields: ProviderField[]

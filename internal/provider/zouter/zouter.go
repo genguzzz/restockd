@@ -51,7 +51,6 @@ func meta() provider.Meta {
 		Description:     "console.zouter.io（自研控制台 JSON 接口，Cloudflare 保护）：按国家 × 机型抓取云服务器的有货标记与人民币月付起步价",
 		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
-		MinInterval:     60 * time.Second,
 		DefaultInterval: 2 * time.Minute,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{

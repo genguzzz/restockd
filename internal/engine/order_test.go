@@ -248,7 +248,7 @@ type serialCartProvider struct {
 var serialCartState = &serialCartProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "serialcart", Name: "serialcart", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "serialcart", Name: "serialcart", DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
 		return serialCartState, nil
 	})
 }
@@ -344,7 +344,7 @@ type promoTestProvider struct {
 var promoTestState = &promoTestProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "promotest", Name: "PromoTest", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "promotest", Name: "PromoTest", DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
 		return promoTestState, nil
 	})
 }
@@ -451,7 +451,7 @@ type parallelTestProvider struct {
 var parallelTestState = &parallelTestProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "paralleltest", Name: "ParallelTest", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "paralleltest", Name: "ParallelTest", DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true}}, func(domain.Site) (provider.Provider, error) {
 		return parallelTestState, nil
 	})
 }

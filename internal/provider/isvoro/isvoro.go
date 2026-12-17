@@ -55,7 +55,6 @@ func meta() provider.Meta {
 		Description:     "isvoro.com（自研面板）：公开 /api/v1/products 监控库存（剩余台数）与各周期价格",
 		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, SessionCheck: true, Login: true, Cancel: true},
 		Captcha:         []solver.Kind{solver.KindHCaptcha},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

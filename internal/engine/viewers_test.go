@@ -19,7 +19,7 @@ type lazyProvider struct{ polls atomic.Int32 }
 var lazyState = &lazyProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "fakelazy", Name: "fakelazy", MinInterval: time.Second, DefaultInterval: time.Second, Caps: provider.Capabilities{Catalog: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "fakelazy", Name: "fakelazy", DefaultInterval: time.Second, Caps: provider.Capabilities{Catalog: true}}, func(domain.Site) (provider.Provider, error) {
 		return lazyState, nil
 	})
 }
@@ -112,7 +112,7 @@ type limitedProvider struct{ polls atomic.Int32 }
 var limitedState = &limitedProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "fakelimited", Name: "fakelimited", MinInterval: time.Second, DefaultInterval: time.Second, Caps: provider.Capabilities{Catalog: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "fakelimited", Name: "fakelimited", DefaultInterval: time.Second, Caps: provider.Capabilities{Catalog: true}}, func(domain.Site) (provider.Provider, error) {
 		return limitedState, nil
 	})
 }

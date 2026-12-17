@@ -79,7 +79,6 @@ const tagOptions = computed(() => tagSelectOptions([...usedTags.value.keys(), ..
 const selectedHints = computed(() => (form.value.tags ?? []).map((tag) => siteTagDef(tag)).filter((def) => def.group !== 'custom'))
 
 const selectedProvider = computed<ProviderMeta | undefined>(() => providerOf(form.value.kind))
-const minInterval = computed<number>(() => selectedProvider.value?.min_interval_sec || 1)
 const providerOptions = computed<SelectOption[]>(() => providers.value.map((item) => ({ label: `${item.name}（${item.kind}）`, value: item.kind })))
 const { options: egressSelectOptions } = useEgressExits()
 const accountOptions = computed<SelectOption[]>(() =>
@@ -197,13 +196,12 @@ const submit = async () => {
           </div>
         </n-form-item>
         <SchemaForm v-if="selectedProvider" v-model="form.config" :fields="selectedProvider.config_fields" />
-        <n-form-item label="轮询间隔" :feedback="selectedProvider ? `最小 ${selectedProvider.min_interval_sec} 秒` : undefined">
-          <n-input-number :value="form.interval_sec" :min="minInterval" style="width: 100%" @update:value="setIntervalSec">
+        <n-form-item label="轮询间隔">
+          <n-input-number :value="form.interval_sec" :min="1" :precision="0" style="width: 100%" @update:value="setIntervalSec">
             <template #suffix>秒</template>
           </n-input-number>
           <QuickIntervalButtons
             :value="form.interval_sec"
-            :min-sec="minInterval"
             size="small"
             style="margin-left: 8px; flex-shrink: 0"
             @select="(sec: number) => (form.interval_sec = sec)"

@@ -31,7 +31,7 @@ type authProvider struct {
 var authState = &authProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "fakeauth", Name: "fakeauth", MinInterval: time.Hour, DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true, Login: true}}, func(domain.Site) (provider.Provider, error) {
+	provider.Register(provider.Meta{Kind: "fakeauth", Name: "fakeauth", DefaultInterval: time.Hour, Caps: provider.Capabilities{Catalog: true, Order: true, Login: true}}, func(domain.Site) (provider.Provider, error) {
 		return authState, nil
 	})
 }

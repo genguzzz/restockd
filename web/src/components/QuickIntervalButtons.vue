@@ -1,12 +1,11 @@
 <script setup lang="ts">
-// 轮询间隔快捷按钮（1 / 3 分钟），低于 Provider 最小间隔的不可选
+// 轮询间隔快捷按钮（1 / 3 分钟）
 import { NButton, NSpace } from 'naive-ui'
 import { formatInterval } from '@/utils/format'
 
 const QUICK_INTERVALS_SEC = [60, 180]
 
-withDefaults(defineProps<{ value: number; minSec?: number; size?: 'tiny' | 'small'; disabled?: boolean }>(), {
-  minSec: 0,
+withDefaults(defineProps<{ value: number; size?: 'tiny' | 'small'; disabled?: boolean }>(), {
   size: 'tiny',
 })
 const emit = defineEmits<{ (e: 'select', seconds: number): void }>()
@@ -20,7 +19,7 @@ const emit = defineEmits<{ (e: 'select', seconds: number): void }>()
       :size="size"
       :type="value === sec ? 'primary' : 'default'"
       :secondary="value !== sec"
-      :disabled="disabled || minSec > sec"
+      :disabled="disabled"
       @click="value !== sec && emit('select', sec)"
     >
       {{ formatInterval(sec) }}

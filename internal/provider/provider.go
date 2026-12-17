@@ -99,12 +99,10 @@ type Capabilities struct {
 
 // Meta Provider 元信息。
 type Meta struct {
-	Kind        string       `json:"kind"`
-	Name        string       `json:"name"`
-	Description string       `json:"description"`
-	Caps        Capabilities `json:"capabilities"`
-	// MinInterval 站点能承受的最短轮询间隔；用户设置更短会被抬高到这里。
-	MinInterval     time.Duration    `json:"-"`
+	Kind            string           `json:"kind"`
+	Name            string           `json:"name"`
+	Description     string           `json:"description"`
+	Caps            Capabilities     `json:"capabilities"`
 	DefaultInterval time.Duration    `json:"-"`
 	DefaultFetch    domain.FetchMode `json:"default_fetch_mode"`
 	ConfigFields    []Field          `json:"config_fields"`
@@ -327,14 +325,11 @@ func List() []Meta {
 	return out
 }
 
-// EffectiveInterval 合并用户设置与 Provider 限制。
+// EffectiveInterval 站点轮询间隔：用户设置多少就是多少，未设置时用 Provider 默认值。
 func EffectiveInterval(meta Meta, site domain.Site) time.Duration {
 	interval := time.Duration(site.IntervalSec) * time.Second
 	if interval <= 0 {
 		interval = meta.DefaultInterval
-	}
-	if interval < meta.MinInterval {
-		interval = meta.MinInterval
 	}
 	return interval
 }

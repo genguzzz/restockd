@@ -50,7 +50,6 @@ func meta() provider.Meta {
 		Description:     "nnb.ltd（自研面板）：公开 /api/v1/nodes 监控各节点可售状态与最低配置起价（CNY）",
 		Caps:            provider.Capabilities{Catalog: true, Order: true, Coupon: true, Login: true, SessionCheck: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
-		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

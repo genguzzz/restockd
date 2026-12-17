@@ -59,7 +59,6 @@ func meta() provider.Meta {
 		Description:     "panstar.ai（自研 JSON 接口，响应 AES-GCM 加密）：按地区 → 商品 → 套餐抓取经典云服务器的库存与月 / 季 / 半年 / 年付价格",
 		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
-		MinInterval:     2 * time.Minute,
 		DefaultInterval: 3 * time.Minute,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{

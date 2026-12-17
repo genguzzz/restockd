@@ -40,7 +40,6 @@ const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLa
         <n-text depth="3">每 {{ formatInterval(site.interval_sec) }}</n-text>
         <QuickIntervalButtons
           :value="site.interval_sec"
-          :min-sec="provider?.min_interval_sec"
           :disabled="busy(site, 'interval')"
           @select="(sec: number) => setIntervalSec(site, sec)"
         />

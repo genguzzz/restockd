@@ -47,9 +47,8 @@ func meta() provider.Meta {
 		Name:        "usvps24",
 		Description: "usvps24.com（Inertia 计费系统）：公开库存接口 /api/v1/stock 监控，登录会话 + Turnstile 锁单",
 		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true},
-		// 接口每 60 秒更新且要求间隔 ≥60 秒；调度有 ±10% 抖动，取 70 秒保证下限。
-		MinInterval:     70 * time.Second,
-		DefaultInterval: 70 * time.Second,
+		// 接口文档写每 60 秒更新、间隔 ≥60 秒；只作默认值，用户可以设得更短。
+		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
 		// 页面被封约 6 小时且 429 不带 Retry-After：提前重试只会让站点重新计时。

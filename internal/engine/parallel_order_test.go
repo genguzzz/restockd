@@ -30,7 +30,7 @@ type sessionCartProvider struct {
 var sessionCartState = &sessionCartProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "sessioncart", Name: "sessioncart", MinInterval: time.Hour, DefaultInterval: time.Hour,
+	provider.Register(provider.Meta{Kind: "sessioncart", Name: "sessioncart", DefaultInterval: time.Hour,
 		Caps: provider.Capabilities{Catalog: true, Order: true, Login: true, IsolatedSessions: true}}, func(domain.Site) (provider.Provider, error) {
 		return sessionCartState, nil
 	})
@@ -227,7 +227,7 @@ type statelessProvider struct {
 var statelessState = &statelessProvider{}
 
 func init() {
-	provider.Register(provider.Meta{Kind: "stateless", Name: "stateless", MinInterval: time.Hour, DefaultInterval: time.Hour,
+	provider.Register(provider.Meta{Kind: "stateless", Name: "stateless", DefaultInterval: time.Hour,
 		Caps: provider.Capabilities{Catalog: true, Order: true, StatelessOrders: true}}, func(domain.Site) (provider.Provider, error) {
 		return statelessState, nil
 	})
