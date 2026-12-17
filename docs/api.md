@@ -27,6 +27,7 @@
     "capabilities": {"catalog": true, "coupon": true, "order": true, "session_check": true, "login": true, "stock_needs_login": false},
     "default_fetch_mode": "flaresolverr",
     "default_interval_sec": 60,
+    "suggested_interval_sec": 0,
     "captcha": ["recaptcha_v2"],
     "config_fields": [
       {"key": "groups", "label": "商品组", "type": "list", "required": true, "placeholder": "cox-isp-vps", "help": "store/<组名> 路径，逗号分隔"},
@@ -307,7 +308,8 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
   不整除一小时的间隔每小时重新起算。出发时间按最近几轮实测的「开始轮询 → 请求抵达站点」耗时提前，
   让请求在网格时刻到达站点。`next_poll_at` 是网格时刻。启动首轮、手动轮询、访问触发的刷新不在网格上，
   之后的轮询直接回到最近的网格时刻。
-  站点 `interval_sec` 没有下限（最小 1 秒），设多少就按多少轮询；`default_interval_sec` 只是新建站点时的默认值。
+  站点 `interval_sec` 没有下限（最小 1 秒），设多少就按多少轮询；`default_interval_sec` 只是新建站点时的默认值；
+  站点有已知限流机制时 Provider 给出 `suggested_interval_sec`（0 = 无）与 `interval_note`，只用于界面提示。
 - `bark.device_urls`：Bark 设备地址 `https://<server>/<device key>`，逗号 / 换行分隔多台；属于密钥，读取时回传 `"******"`。
   补货 / 锁单 / 人工验证以 `timeSensitive` 级别推送，其余事件为 `active`。
 - `egress.proxies[].url` 中的密码读取时为 `******`，原样传回表示密码不修改（主机、端口、用户名以传回的为准）；

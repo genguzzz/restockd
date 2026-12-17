@@ -43,14 +43,15 @@ func init() {
 
 func meta() provider.Meta {
 	return provider.Meta{
-		Kind:        Kind,
-		Name:        "usvps24",
-		Description: "usvps24.com（Inertia 计费系统）：公开库存接口 /api/v1/stock 监控，登录会话 + Turnstile 锁单",
-		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true},
-		// 接口文档写每 60 秒更新、间隔 ≥60 秒；只作默认值，用户可以设得更短。
-		DefaultInterval: 60 * time.Second,
-		DefaultFetch:    domain.FetchDirect,
-		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
+		Kind:              Kind,
+		Name:              "usvps24",
+		Description:       "usvps24.com（Inertia 计费系统）：公开库存接口 /api/v1/stock 监控，登录会话 + Turnstile 锁单",
+		Caps:              provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true},
+		DefaultInterval:   60 * time.Second,
+		SuggestedInterval: 60 * time.Second,
+		IntervalNote:      "库存接口每 60 秒才更新一次，站点要求调用间隔 ≥60 秒；更短可能被限流（429 后该出口约 6 小时不可用）",
+		DefaultFetch:      domain.FetchDirect,
+		Captcha:           []solver.Kind{solver.KindTurnstile, solver.KindImage},
 		// 页面被封约 6 小时且 429 不带 Retry-After：提前重试只会让站点重新计时。
 		RateLimitCooldown: 6 * time.Hour,
 		ConfigFields: []provider.Field{

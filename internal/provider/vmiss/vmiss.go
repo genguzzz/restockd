@@ -46,12 +46,14 @@ func init() {
 
 func meta() provider.Meta {
 	return provider.Meta{
-		Kind:            Kind,
-		Name:            "VMISS",
-		Description:     "app.vmiss.com（WHMCS Lagom2）：自动从商店侧边栏发现全部商品组与新上架机型，支持库存监控、账号密码登录与自动锁单",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, ProductRefresh: true},
-		DefaultInterval: 60 * time.Second,
-		DefaultFetch:    domain.FetchFlareSolverr,
+		Kind:              Kind,
+		Name:              "VMISS",
+		Description:       "app.vmiss.com（WHMCS Lagom2）：自动从商店侧边栏发现全部商品组与新上架机型，支持库存监控、账号密码登录与自动锁单",
+		Caps:              provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, ProductRefresh: true},
+		DefaultInterval:   60 * time.Second,
+		SuggestedInterval: 180 * time.Second,
+		IntervalNote:      "库存要逐个分组页抓取，站点按 IP 限流并封 24 小时；分组多时间隔别太短",
+		DefaultFetch:      domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{
 			{Key: configGroups, Label: "只看这些商品组", Type: provider.FieldList, Placeholder: "cn-hong-kong-bgp, jp-tokyo-iij", Help: "store/<组名> 的 slug；留空自动发现全部商品组（含服务端后续新增分组与机型）"},
 			{Key: configExcludeGroups, Label: "排除这些商品组", Type: provider.FieldList, Placeholder: "others", Help: "自动发现时跳过的商品组；留空表示全量监控不遗漏"},

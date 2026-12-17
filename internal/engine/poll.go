@@ -475,6 +475,10 @@ func isTransientPollError(err error) bool {
 	if errors.As(err, &rateLimit) {
 		return true
 	}
+	var crash *fetch.BrowserCrashError
+	if errors.As(err, &crash) {
+		return true
+	}
 	var blocked *fetch.BlockedError
 	if errors.As(err, &blocked) {
 		return true

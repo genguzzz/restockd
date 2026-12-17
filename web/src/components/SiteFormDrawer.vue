@@ -79,6 +79,12 @@ const tagOptions = computed(() => tagSelectOptions([...usedTags.value.keys(), ..
 const selectedHints = computed(() => (form.value.tags ?? []).map((tag) => siteTagDef(tag)).filter((def) => def.group !== 'custom'))
 
 const selectedProvider = computed<ProviderMeta | undefined>(() => providerOf(form.value.kind))
+// Provider 的建议间隔只是提示，不限制输入
+const intervalHint = computed<string | undefined>(() => {
+  const provider = selectedProvider.value
+  if (!provider?.suggested_interval_sec) return undefined
+  return `建议不短于 ${provider.suggested_interval_sec} 秒（仅提示，不限制）：${provider.interval_note ?? ''}`
+})
 const providerOptions = computed<SelectOption[]>(() => providers.value.map((item) => ({ label: `${item.name}（${item.kind}）`, value: item.kind })))
 const { options: egressSelectOptions } = useEgressExits()
 const accountOptions = computed<SelectOption[]>(() =>
@@ -196,7 +202,7 @@ const submit = async () => {
           </div>
         </n-form-item>
         <SchemaForm v-if="selectedProvider" v-model="form.config" :fields="selectedProvider.config_fields" />
-        <n-form-item label="轮询间隔">
+        <n-form-item label="轮询间隔" :feedback="intervalHint">
           <n-input-number :value="form.interval_sec" :min="1" :precision="0" style="width: 100%" @update:value="setIntervalSec">
             <template #suffix>秒</template>
           </n-input-number>

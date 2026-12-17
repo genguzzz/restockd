@@ -62,6 +62,8 @@ export interface ProviderMeta {
   }
   default_fetch_mode: FetchMode
   default_interval_sec: number
+  suggested_interval_sec: number
+  interval_note?: string
   captcha?: ChallengeKind[]
   config_fields: ProviderField[]
 }

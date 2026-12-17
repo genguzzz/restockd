@@ -28,13 +28,15 @@ import (
 type providerDTO struct {
 	provider.Meta
 	DefaultIntervalSec int `json:"default_interval_sec"`
+	// SuggestedIntervalSec 建议最短间隔（0 = 无建议），仅提示，不限制。
+	SuggestedIntervalSec int `json:"suggested_interval_sec"`
 }
 
 func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	metas := provider.List()
 	out := make([]providerDTO, 0, len(metas))
 	for _, meta := range metas {
-		out = append(out, providerDTO{Meta: meta, DefaultIntervalSec: int(meta.DefaultInterval.Seconds())})
+		out = append(out, providerDTO{Meta: meta, DefaultIntervalSec: int(meta.DefaultInterval.Seconds()), SuggestedIntervalSec: int(meta.SuggestedInterval.Seconds())})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

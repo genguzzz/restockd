@@ -99,13 +99,17 @@ type Capabilities struct {
 
 // Meta Provider 元信息。
 type Meta struct {
-	Kind            string           `json:"kind"`
-	Name            string           `json:"name"`
-	Description     string           `json:"description"`
-	Caps            Capabilities     `json:"capabilities"`
-	DefaultInterval time.Duration    `json:"-"`
-	DefaultFetch    domain.FetchMode `json:"default_fetch_mode"`
-	ConfigFields    []Field          `json:"config_fields"`
+	Kind            string        `json:"kind"`
+	Name            string        `json:"name"`
+	Description     string        `json:"description"`
+	Caps            Capabilities  `json:"capabilities"`
+	DefaultInterval time.Duration `json:"-"`
+	// SuggestedInterval 站点有已知限流机制时的建议最短间隔，IntervalNote 说明原因。只在界面上提示，
+	// 不参与调度：站点间隔设多少就按多少轮询。
+	SuggestedInterval time.Duration    `json:"-"`
+	IntervalNote      string           `json:"interval_note,omitempty"`
+	DefaultFetch      domain.FetchMode `json:"default_fetch_mode"`
+	ConfigFields      []Field          `json:"config_fields"`
 	// Captcha 下单环节可能出现的验证类型，前端提示用户配置对应 Solver。
 	Captcha []solver.Kind `json:"captcha,omitempty"`
 	// RateLimitCooldown 站点 429 未带 Retry-After 时出口的冷却时间，0 为出口层默认（1 小时）。

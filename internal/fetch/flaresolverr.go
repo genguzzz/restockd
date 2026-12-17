@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -103,6 +104,31 @@ type flareResponse struct {
 // JSON 请求返回错误，调用方应先用 GET 过质询、再用普通客户端重发（见 egress.Client）。
 // 连不上 FlareSolverr 等错误不包装原始网络错误，避免被出口层误判为出口故障。
 func (c *FlareSolverrClient) Do(ctx context.Context, session *Session, req *Request, proxyURL string) (*Response, error) {
+	resp, err := c.do(ctx, session, req, proxyURL)
+	// 浏览器崩溃时请求没有结果：GET 重试一次（新开的浏览器）；POST 可能已提交，不重试。
+	var crash *BrowserCrashError
+	if errors.As(err, &crash) && req.Method != http.MethodPost && ctx.Err() == nil {
+		return c.do(ctx, session, req, proxyURL)
+	}
+	return resp, err
+}
+
+// BrowserCrashError FlareSolverr 里的浏览器崩溃或断开（容器内存紧张时偶发），与站点无关。
+type BrowserCrashError struct{ Message string }
+
+func (e *BrowserCrashError) Error() string { return "flaresolverr: " + e.Message }
+
+// isBrowserCrash 判断 FlareSolverr 的报错是否来自浏览器进程崩溃 / 断开。
+func isBrowserCrash(message string) bool {
+	for _, mark := range []string{"invalid session id", "tab crashed", "Unable to receive message from renderer", "chrome not reachable", "disconnected: not connected to DevTools"} {
+		if strings.Contains(message, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Request, proxyURL string) (*Response, error) {
 	if req.JSON != nil {
 		return nil, fmt.Errorf("flaresolverr: json body not supported")
 	}
@@ -147,6 +173,9 @@ func (c *FlareSolverrClient) Do(ctx context.Context, session *Session, req *Requ
 	var parsed flareResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, fmt.Errorf("flaresolverr: decode: %w", err)
+	}
+	if parsed.Status != "ok" && isBrowserCrash(parsed.Message) {
+		return nil, &BrowserCrashError{Message: firstLine(parsed.Message)}
 	}
 	if parsed.Status != "ok" {
 		return nil, fmt.Errorf("flaresolverr: %s", parsed.Message)
@@ -194,4 +223,15 @@ func UnwrapChromePre(body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return []byte(html.UnescapeString(string(m[1]))), true
+}
+
+// firstLine 取报错的第一行（FlareSolverr 把 Selenium 堆栈拼在后面，字面量 \n 分隔）。
+func firstLine(message string) string {
+	if i := strings.Index(message, `\n`); i >= 0 {
+		message = message[:i]
+	}
+	if i := strings.IndexByte(message, '\n'); i >= 0 {
+		message = message[:i]
+	}
+	return strings.TrimSpace(message)
 }
