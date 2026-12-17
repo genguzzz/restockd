@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// 设置页：分区子导航（桌面左侧竖排、窄屏顶部横向滚动，选中分区记在 ?tab=），一次只显示一个分区；
+// 设置页：所有分区依次排在一个滚动容器里，子导航（桌面左侧竖排、窄屏顶部横向）点击平滑滚动到分区，
+// 滚动时高亮当前分区并记在 ?tab=（可直接打开某个分区）；
 // 载入 / 保存 / 未保存提示；各分区卡片 v-model 各自的设置片段。密钥字段 "******" 表示已设置且不修改。
 // 「代理订阅」分区走自己的接口即时生效，不属于设置表单
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NCheckbox, NCheckboxGroup, NSpace, NSpin, NTag, NText, useThemeVars } from 'naive-ui'
 import { egressApi, settingsApi } from '@/api'
@@ -48,12 +49,75 @@ const notifyOptions = notifyEventOrder.map((item) => ({ value: item, label: even
 const route = useRoute()
 const router = useRouter()
 const themeVars = useThemeVars()
-const tab = computed<SectionKey>(() => {
-  const value = String(route.query.tab ?? '')
-  return sections.some((item) => item.key === value) ? (value as SectionKey) : 'general'
-})
+const isSection = (value: unknown): value is SectionKey => sections.some((item) => item.key === value)
+const tab = ref<SectionKey>(isSection(route.query.tab) ? route.query.tab : 'general')
+
+// ---- 滚动容器与分区定位 ----
+const scroller = ref<HTMLElement | null>(null)
+const navEl = ref<HTMLElement | null>(null)
+const sectionEls = new Map<SectionKey, HTMLElement>()
+const setSectionEl = (key: SectionKey) => (el: unknown) => {
+  if (el instanceof HTMLElement) sectionEls.set(key, el)
+  else sectionEls.delete(key)
+}
+// 点击导航后平滑滚动期间不按滚动位置改高亮，免得高亮在途经的分区上跳动
+let scrollingTo: SectionKey | null = null
+let settleTimer: number | undefined
+
+const syncQuery = (key: SectionKey) => {
+  if (route.query.tab !== key) void router.replace({ query: { ...route.query, tab: key } })
+}
+// 窄屏横向导航：把高亮项滚进可见区
+const revealNavItem = (key: SectionKey) => {
+  const nav = navEl.value
+  const item = nav?.querySelector<HTMLElement>(`[data-key="${key}"]`)
+  if (!nav || !item || nav.scrollWidth <= nav.clientWidth) return
+  nav.scrollTo({ left: item.offsetLeft - (nav.clientWidth - item.offsetWidth) / 2, behavior: 'smooth' })
+}
+const setActive = (key: SectionKey) => {
+  if (tab.value === key) return
+  tab.value = key
+  syncQuery(key)
+  revealNavItem(key)
+}
+
+const scrollToSection = (key: SectionKey, smooth = true) => {
+  const container = scroller.value
+  const el = sectionEls.get(key)
+  if (!container || !el) return
+  const top = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+  if (smooth) {
+    scrollingTo = key
+    window.clearTimeout(settleTimer)
+    settleTimer = window.setTimeout(() => (scrollingTo = null), 900) // 兜底：不支持 scrollend 的浏览器
+  }
+  container.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' })
+}
 const selectTab = (key: SectionKey) => {
-  if (key !== tab.value) void router.replace({ query: { ...route.query, tab: key } })
+  tab.value = key
+  syncQuery(key)
+  revealNavItem(key)
+  scrollToSection(key)
+}
+
+// 当前分区 = 顶部越过容器上沿（留 48px 余量）的最后一个分区；滚到底时取最后一个
+const onScroll = () => {
+  const container = scroller.value
+  if (!container || scrollingTo) return
+  const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 4
+  const containerTop = container.getBoundingClientRect().top
+  let current: SectionKey = sections[0].key
+  for (const section of sections) {
+    const el = sectionEls.get(section.key)
+    if (el && el.getBoundingClientRect().top - containerTop <= 48) current = section.key
+  }
+  if (atBottom) current = sections[sections.length - 1].key
+  setActive(current)
+}
+const onScrollEnd = () => {
+  if (!scrollingTo) return
+  window.clearTimeout(settleTimer)
+  scrollingTo = null
 }
 
 const act = useAction()
@@ -70,9 +134,23 @@ const applySettings = (settings: Settings) => {
 
 const { loading, run } = useAsync(async () => {
   const settings = await settingsApi.get()
+  const first = form.value === null
   applySettings(settings)
+  // 首次载入后定位到地址栏里的分区
+  if (first && tab.value !== 'general') {
+    await nextTick()
+    scrollToSection(tab.value, false)
+  }
   return settings
 })
+
+// 浏览器前进后退改了 ?tab：滚过去
+watch(
+  () => route.query.tab,
+  (value) => {
+    if (isSection(value) && value !== tab.value) selectTab(value)
+  },
+)
 
 const dirty = computed<boolean>(() => form.value !== null && JSON.stringify(form.value) !== savedSnapshot.value)
 // 有未保存修改的分区（导航上加圆点）
@@ -119,7 +197,10 @@ const beforeUnload = (event: BeforeUnloadEvent) => {
   event.preventDefault()
 }
 window.addEventListener('beforeunload', beforeUnload)
-onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', beforeUnload)
+  window.clearTimeout(settleTimer)
+})
 
 onMounted(() => {
   void run()
@@ -127,18 +208,23 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page settings-page">
     <PageHeader title="设置" subtitle="版本更新、通知、出口与代理订阅、验证码求解、轮询下单、账号收信">
       <n-tag v-if="dirty" type="warning" size="small" :bordered="false" style="align-self: center">未保存</n-tag>
       <n-button type="primary" :loading="isBusy('save')" :disabled="!dirty" @click="save">保存</n-button>
     </PageHeader>
     <div class="settings-layout">
-      <nav class="section-nav" :style="{ '--nav-bg': themeVars.bodyColor, '--nav-active': themeVars.primaryColor, '--nav-hover': themeVars.hoverColor }">
+      <nav
+        ref="navEl"
+        class="section-nav"
+        :style="{ '--nav-active': themeVars.primaryColor, '--nav-hover': themeVars.hoverColor }"
+      >
         <button
           v-for="section in sections"
           :key="section.key"
           type="button"
           class="nav-item"
+          :data-key="section.key"
           :class="{ active: tab === section.key }"
           @click="selectTab(section.key)"
         >
@@ -146,14 +232,19 @@ onMounted(() => {
           <span v-if="dirtySections.has(section.key)" class="dirty-dot" title="有未保存的修改" />
         </button>
       </nav>
-      <div class="section-body">
-        <ProxyPoolSection v-if="tab === 'proxypool'" />
-        <n-spin v-else :show="loading && !form">
-          <template v-if="form">
-            <div v-if="tab === 'general'" class="cards">
+      <div ref="scroller" class="section-scroller" @scroll.passive="onScroll" @scrollend="onScrollEnd">
+        <n-spin v-if="!form" :show="loading">
+          <div class="placeholder" />
+        </n-spin>
+        <template v-else>
+          <section :ref="setSectionEl('general')" class="section">
+            <div class="cards">
               <UpdateCard />
             </div>
-            <div v-else-if="tab === 'notify'" class="cards">
+          </section>
+          <section :ref="setSectionEl('notify')" class="section">
+            <h3 class="section-title">通知</h3>
+            <div class="cards">
               <TelegramCard v-model="form.telegram" />
               <EmailCard v-model="form.email" />
               <BarkCard v-model="form.bark" />
@@ -172,41 +263,62 @@ onMounted(() => {
                 </n-space>
               </n-card>
             </div>
-            <EgressCard v-else-if="tab === 'egress'" v-model="form.egress" :test="testEgress" />
-            <div v-else-if="tab === 'solver'" class="cards">
+          </section>
+          <section :ref="setSectionEl('egress')" class="section">
+            <EgressCard v-model="form.egress" :test="testEgress" />
+          </section>
+          <section :ref="setSectionEl('proxypool')" class="section">
+            <h3 class="section-title">代理订阅</h3>
+            <ProxyPoolSection />
+          </section>
+          <section :ref="setSectionEl('solver')" class="section">
+            <div class="cards">
               <SolverCard v-model="form.solver" />
             </div>
-            <div v-else-if="tab === 'polling'" class="cards">
+          </section>
+          <section :ref="setSectionEl('polling')" class="section">
+            <h3 class="section-title">轮询与下单</h3>
+            <div class="cards">
               <PollingCard v-model="form.polling" />
               <OrdersCard v-model="form.orders" />
               <AutoWatchCard v-model="form.auto_watch" />
             </div>
-            <div v-else-if="tab === 'accounts'" class="cards">
+          </section>
+          <section :ref="setSectionEl('accounts')" class="section">
+            <h3 class="section-title">账号与收信</h3>
+            <div class="cards">
               <AccountsCard v-model="form.accounts" />
               <SmsCard v-model="form.sms" />
               <MailCard v-model="form.mail" />
             </div>
-          </template>
-          <div v-else class="placeholder" />
-        </n-spin>
+          </section>
+        </template>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* 整页正好占满内容区高度（顶栏 57px）：外层不滚，只有右侧分区容器滚动 */
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 57px);
+  box-sizing: border-box;
+  padding-bottom: 0;
+}
 .settings-layout {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
 }
 .section-nav {
-  position: sticky;
-  top: 12px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .nav-item {
   position: relative;
@@ -223,6 +335,7 @@ onMounted(() => {
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
 }
 .nav-item:hover {
   background: var(--nav-hover);
@@ -238,23 +351,44 @@ onMounted(() => {
   border-radius: 50%;
   background: #f0a020;
 }
-.section-body {
+.section-scroller {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 40px 0;
+}
+.section {
   min-width: 0;
 }
-/* 窄屏：导航变成顶部横向滚动条，吸顶 */
+.section + .section {
+  margin-top: 28px;
+}
+.section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* 最后一个分区也能滚到顶部，点导航时停在标题处 */
+.section:last-child {
+  min-height: calc(100% - 40px);
+}
+/* 窄屏：导航变成顶部横向滚动条（在滚动容器外，始终可见） */
 @media (max-width: 768px) {
+  .settings-page {
+    height: calc(100dvh - 57px);
+  }
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
   }
   .section-nav {
-    top: 0;
-    z-index: 5;
     flex-direction: row;
     overflow-x: auto;
     margin: 0 -16px;
-    padding: 6px 16px;
-    background: var(--nav-bg);
+    padding: 4px 16px;
     scrollbar-width: none;
   }
   .section-nav::-webkit-scrollbar {
@@ -266,12 +400,19 @@ onMounted(() => {
     border-radius: 16px;
     font-size: 13px;
   }
+  .section-scroller {
+    padding-right: 0;
+  }
 }
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
   gap: 14px;
   align-items: start;
+  min-width: 0;
+}
+.cards > * {
+  min-width: 0;
 }
 .test {
   display: flex;
