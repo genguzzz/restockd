@@ -286,7 +286,8 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		if product.Specs.Location == "" {
 			product.Specs.Location = p.location
 		}
-		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, category, p.location)
+		// 组 slug 兜底（japan-yokohama-softbank-biz-vps 这类组名本身带地区，而组标题与商品名不带）。
+		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, category, p.location, group)
 		product.Line = htmlutil.InferLine(product.Name, category, product.Specs.IPType, parsedLocation, p.location, group)
 		product.Stock = parseStock(node)
 		if href := orderButton.AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
@@ -382,15 +383,15 @@ var (
 	trafficPattern   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(GB|TB)\b.*(?:Traffic|Transfer|Bandwidth|流量)`)
 	ipv4Pattern      = regexp.MustCompile(`(?i)^(.*ipv4.*)$`)
 	unlimitedPattern = regexp.MustCompile(`(?i)^(.*(?:unlimited.*traffic|traffic.*unlimited).*)$`)
-	// 「标签：数值」或「标签 数值」写法（中文主题常见：内存：512MB、内存 1 GB、月流量 2T、线路 美国 AT&T 家宽）。
-	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|v?RAM|Memory)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
-	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
-	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:]\s*|\s+)(.+)$`)
-	ipLabelPattern       = regexp.MustCompile(`(?i)^(?:IPv4|IP)\s*[：:]\s*(.+)$`)
+	// 「标签：数值」「标签 | 数值」或「标签 数值」写法（中文主题常见：内存：512MB、RAM | 1.5 GB、月流量 2T、线路 美国 AT&T 家宽）。
+	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|v?RAM|Memory)\s*(?:[：:|｜]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
+	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:|｜]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
+	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:|｜]\s*|\s+)(.+)$`)
+	ipLabelPattern       = regexp.MustCompile(`(?i)^(?:IPv4|IP)\s*[：:|｜]\s*(.+)$`)
 	// 旧版模板「SSD: 40 GB RAID-10」「CPU: 3x Intel Xeon」「Link speed: 1 Gigabit」。
-	diskLabelPattern      = regexp.MustCompile(`(?i)^(?:SSD|NVMe|HDD|Disk|Storage|硬盘|磁盘)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
-	cpuLabelPattern       = regexp.MustCompile(`(?i)^(?:CPU|vCPU|Cores?|处理器)\s*[：:]\s*(\d{1,3})\s*(?:x\b|vCPU|cores?|核|$)`)
-	bandwidthLabelPattern = regexp.MustCompile(`(?i)^(?:Link\s*speed|Port(?:\s*speed)?|Uplink|带宽|端口)\s*[：:]\s*(\d+(?:\.\d+)?)\s*(Gigabit|Gbps|Gbit|G|Megabit|Mbps|Mbit|M)\b`)
+	diskLabelPattern      = regexp.MustCompile(`(?i)^(?:SSD|NVMe|HDD|Disk|Storage|硬盘|磁盘)\s*[：:|｜]\s*(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
+	cpuLabelPattern       = regexp.MustCompile(`(?i)^(?:CPU|vCPU|Cores?|处理器)\s*[：:|｜]\s*(\d{1,3})\s*(?:x\b|vCPU|v?cores?|核|$)`)
+	bandwidthLabelPattern = regexp.MustCompile(`(?i)^(?:Link\s*speed|Port(?:\s*speed)?|Uplink|带宽|端口)\s*[：:|｜]\s*(\d+(?:\.\d+)?)\s*(Gigabit|Gbps|Gbit|G|Megabit|Mbps|Mbit|M)\b`)
 )
 
 // specRule 一个规格字段的识别规则：字段未设置时依次试 patterns，第一个命中的交给 set 写入。

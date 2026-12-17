@@ -9,6 +9,7 @@ func TestNormalizeRegion(t *testing.T) {
 	}{
 		{[]string{"Los Angeles, United States"}, "美国 洛杉矶"},
 		{[]string{"Hong Kong, China"}, "中国香港"},
+		{[]string{"HKBN Dedicated Package", "hong-kong-broadband"}, "中国香港"},
 		{[]string{"Tokyo, Japan"}, "日本 东京"},
 		{[]string{"FRA-IDC Lite 轻量版", "US Las Vegas (Cox ISP)"}, "德国 法兰克福"},
 		{[]string{"LAS-COX Lite 轻量版", "US Las Vegas (Cox ISP)"}, "美国 拉斯维加斯"},

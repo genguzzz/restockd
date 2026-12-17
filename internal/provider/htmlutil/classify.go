@@ -20,7 +20,7 @@ var regionRules = []classifyRule{
 	{regexp.MustCompile(`(?i)odessa|dallas|texas|,\s*tx\b|得州|达拉斯`), "美国 得州"},
 	{regexp.MustCompile(`(?i)san\s*jose|\bsjc\b|圣何塞`), "美国 圣何塞"},
 	{regexp.MustCompile(`(?i)california|usa,?\s*ca\b|,\s*ca\b|lake\s*forest|corona|pomona|加州`), "美国 加州"},
-	{regexp.MustCompile(`(?i)hong\s*kong|\bhkg\b|香港`), "中国香港"},
+	{regexp.MustCompile(`(?i)hong[\s_-]*kong|\bhkg\b|香港`), "中国香港"},
 	{regexp.MustCompile(`(?i)tokyo|\btyo\b|[东東]京`), "日本 东京"},
 	{regexp.MustCompile(`(?i)osaka|大阪`), "日本 大阪"},
 	{regexp.MustCompile(`(?i)japan|\bjp\b|日本`), "日本"},

@@ -20,6 +20,14 @@
 ### 改进
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
   规格识别 `vCore` 写法，CPU 型号里的 `v3` 不再被读成 3 核。
+- Radonet（WHMCS Lagom2，未开短网址，日本出口 zouter / kddi 免质询，direct 走 FlareSolverr 兜底）。
+- SA.net / Riven Cloud（WHMCS，cloud-server 两组）。
+- TCSCloud 台湾（WHMCS twenty-one，`billing.tcscloud.net`，未开短网址）。
+- ZoroCloud（WHMCS Lagom2，26 个 VPS 商品组，CNY，3 分钟一轮）。
+
+### 改进
+- WHMCS 规格识别支持「CPU | 2 vCore」「RAM | 1.5 GB」这类竖线分隔写法和 vCore；页面与商品名都不带地区时按商品组 slug
+  （如 `japan-yokohama-softbank-biz-vps`、`hong-kong-broadband`）识别地区。
 - **轮询间隔不再有下限**：去掉各 Provider 的最小间隔，站点间隔设多少就按多少轮询（最小 1 秒）；各 Provider 只保留默认值。
   站点有已知限流机制时（如 usvps24 库存接口、VMISS）只在站点表单里给出建议间隔和原因，不做限制。
 - **轮询间隔自动对齐**：间隔保存时规约到能对齐整点网格的最近取值（1 分钟内为 60 的约数，如 14 → 15 秒、45 → 30 秒；
