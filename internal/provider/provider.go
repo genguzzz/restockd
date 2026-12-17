@@ -87,6 +87,9 @@ type Capabilities struct {
 	ProductRefresh bool `json:"product_refresh"`
 	// StockNeedsLogin 查询库存是否必须登录（决定监控时是否带账号会话）。
 	StockNeedsLogin bool `json:"stock_needs_login"`
+	// IsolatedSessions 购物车 / 结算状态只存在登录会话里（如 WHMCS 的 PHP 会话），同一账号可另开会话重新登录后并行下单；
+	// 未声明时同一账号的下单串行，避免共用购物车互相清空。
+	IsolatedSessions bool `json:"isolated_sessions"`
 }
 
 // Meta Provider 元信息。

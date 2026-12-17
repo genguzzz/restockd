@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
+	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 )
 
@@ -25,6 +26,8 @@ type call struct {
 	account *domain.Account
 	inst    provider.Provider
 	env     provider.Env
+	// isolated 用的是临时独立会话（同账号并行下单）：登录不写回账号、不影响主会话与登录暂停。
+	isolated bool
 }
 
 // prepare 组装站点（及可选账号）的调用环境。
@@ -146,6 +149,9 @@ func (e *Engine) login(ctx context.Context, c *call, manual bool) error {
 	if !ok {
 		return ErrNoAuthenticator
 	}
+	if c.isolated {
+		return e.loginIsolated(ctx, c, auth)
+	}
 	requested := time.Now()
 	lock := e.loginLocks.Get(account.ID)
 	lock.Lock()
@@ -205,6 +211,36 @@ func (e *Engine) login(ctx context.Context, c *call, manual bool) error {
 	}
 	e.log.Info("auto login ok", "account", account.ID, "site", account.SiteID, "elapsed", time.Since(started))
 	return nil
+}
+
+// loginIsolated 在临时独立会话里登录：同账号登录仍串行（Authenticator 约定），但不复用别的会话的登录结果、
+// 不改账号状态、不触发登录暂停或通知——失败由调用方退回主会话处理。
+func (e *Engine) loginIsolated(ctx context.Context, c *call, auth provider.Authenticator) error {
+	lock := e.loginLocks.Get(c.account.ID)
+	lock.Lock()
+	defer lock.Unlock()
+	started := time.Now()
+	if _, err := auth.Login(ctx, c.env, c.account.Credentials); err != nil {
+		return upstream(fmt.Errorf("%w: isolated session: %w", errAutoLogin, err))
+	}
+	c.account.Cookies = c.env.Session.Cookies()
+	e.log.Info("isolated session login ok", "account", c.account.ID, "site", c.account.SiteID, "elapsed", time.Since(started))
+	return nil
+}
+
+// isolate 把调用切到一个全新的空会话（同账号 UA），并立即登录；用于同账号并行下单。
+func (e *Engine) isolate(ctx context.Context, c *call) error {
+	if !e.autoLoginAllowed(c) {
+		return errors.New("isolated session needs usable credentials and a login-capable provider")
+	}
+	session, err := fetch.NewSession(c.site.BaseURL, nil, c.account.UserAgent)
+	if err != nil {
+		return err
+	}
+	account := *c.account
+	account.Cookies = nil
+	c.account, c.env.Session, c.env.Account, c.isolated = &account, session, &account, true
+	return e.login(ctx, c, false)
 }
 
 // LoginAccount 立即用托管凭据登录（界面「登录」按钮），不受自动登录暂停限制。

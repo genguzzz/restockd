@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,11 +36,19 @@ func isPoolWatch(watch domain.Watch) bool {
 // triggerWatches 对可下单商品的自动锁单关注异步执行锁单；
 // 号池关注走故障轮换；配置了多个具体账号时并行抢单并按出口池分配代理。
 func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Product, watches []domain.Watch) {
+	dispatched := map[string]string{}
 	for _, watch := range watches {
 		product, ok := products[watch.ProductID]
 		if !ok || !e.shouldAutoOrder(watch, product) || e.phantoms.held(site.ID, product.ID, time.Now()) {
 			continue
 		}
+		// 同一商品、同一账号组的重复关注（误建两条一样的）同一轮只下一单。
+		key := duplicateWatchKey(watch)
+		if first, dup := dispatched[key]; dup {
+			e.log.Info("skip duplicate auto order watch", "site", site.ID, "watch", watch.ID, "same_as", first, "product", product.ID)
+			continue
+		}
+		dispatched[key] = watch.ID
 		if isPoolWatch(watch) {
 			e.wg.Add(1)
 			go func(watch domain.Watch, product domain.Product) {
@@ -72,6 +83,16 @@ func (e *Engine) triggerWatches(site domain.Site, products map[string]domain.Pro
 			}(watch, product, accountID, i)
 		}
 	}
+}
+
+// duplicateWatchKey 判定重复关注：商品、账号组与下单规格（周期 / 数量 / 配置 / 系统）都相同。
+func duplicateWatchKey(watch domain.Watch) string {
+	options := make([]string, 0, len(watch.Options))
+	for k, v := range watch.Options {
+		options = append(options, k+"="+v)
+	}
+	slices.Sort(options)
+	return strings.Join([]string{watch.ProductID, strings.Join(watch.EffectiveAccounts(), ","), string(watch.Cycle), strconv.Itoa(max(watch.Qty, 1)), watch.OS, strings.Join(options, "&")}, "|")
 }
 
 // selectAutoOrderAccounts 返回本轮自动锁单要并行派发的账号：
@@ -245,19 +266,11 @@ func (e *Engine) accountLabel(ctx context.Context, id string) string {
 
 // placeWithAccount 准备 order.AccountID 的会话并下单，瞬时错误重试；order.Spec 补上账号默认值。
 func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *domain.Order, egressPool []string, routeIndex int, automatic bool) (domain.OrderResult, error) {
-	// 同一账号的购物车状态在服务端共享：串行化下单，防止多条关注同时补货时互相清空购物车。
-	if order.AccountID != "" {
-		acctLock := e.accountOrderLocks.Get(order.AccountID)
-		acctLock.Lock()
-		defer acctLock.Unlock()
-		if err := ctx.Err(); err != nil {
-			return domain.OrderResult{}, err
-		}
-	}
-	c, primaryEgress, err := e.prepareWithEgress(ctx, site, order.AccountID, egressPool, routeIndex)
+	c, primaryEgress, unlock, err := e.orderCall(ctx, site, order, egressPool, routeIndex)
 	if err != nil {
-		return domain.OrderResult{}, fmt.Errorf("prepare: %w", err)
+		return domain.OrderResult{}, err
 	}
+	defer unlock()
 	if primaryEgress != "" {
 		order.EgressID = primaryEgress
 	}
@@ -316,6 +329,52 @@ func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *
 		case <-time.After(attemptDelay):
 		}
 	}
+}
+
+// orderCall 取下单用的调用环境。同一账号的购物车可能在服务端共享，所以同账号下单默认串行（账号锁）；
+// 账号锁被占用且站点声明购物车只在会话里（IsolatedSessions）时，不排队而是另开独立会话重新登录并行下单，
+// 独立会话登录失败才退回排队用主会话。返回的 unlock 必须调用。
+func (e *Engine) orderCall(ctx context.Context, site domain.Site, order *domain.Order, egressPool []string, routeIndex int) (*call, string, func(), error) {
+	noop := func() {}
+	if order.AccountID == "" {
+		c, primaryEgress, err := e.prepareWithEgress(ctx, site, "", egressPool, routeIndex)
+		if err != nil {
+			return nil, "", noop, fmt.Errorf("prepare: %w", err)
+		}
+		return c, primaryEgress, noop, nil
+	}
+	acctLock := e.accountOrderLocks.Get(order.AccountID)
+	if !acctLock.TryLock() {
+		if c, primaryEgress, ok := e.isolatedOrderCall(ctx, site, order, egressPool, routeIndex); ok {
+			return c, primaryEgress, noop, nil
+		}
+		acctLock.Lock()
+	}
+	if err := ctx.Err(); err != nil {
+		acctLock.Unlock()
+		return nil, "", noop, err
+	}
+	c, primaryEgress, err := e.prepareWithEgress(ctx, site, order.AccountID, egressPool, routeIndex)
+	if err != nil {
+		acctLock.Unlock()
+		return nil, "", noop, fmt.Errorf("prepare: %w", err)
+	}
+	return c, primaryEgress, acctLock.Unlock, nil
+}
+
+// isolatedOrderCall 为同账号并行下单准备独立会话；站点不支持或登录失败时返回 false（调用方改为排队）。
+func (e *Engine) isolatedOrderCall(ctx context.Context, site domain.Site, order *domain.Order, egressPool []string, routeIndex int) (*call, string, bool) {
+	c, primaryEgress, err := e.prepareWithEgress(ctx, site, order.AccountID, egressPool, routeIndex)
+	if err != nil || !c.inst.Meta().Caps.IsolatedSessions {
+		return nil, "", false
+	}
+	started := time.Now()
+	if err := e.isolate(ctx, c); err != nil {
+		e.log.Warn("isolated session unavailable, queueing behind the running order", "order", order.ID, "site", site.ID, "account", order.AccountID, "err", err)
+		return nil, "", false
+	}
+	e.log.Info("parallel order on isolated session", "order", order.ID, "site", site.ID, "account", order.AccountID, "product", order.ProductID, "login", time.Since(started))
+	return c, primaryEgress, true
 }
 
 // applyActivePromo 当下单未指定优惠码（关注与账号默认都为空）、站点当前有生效的公开促销且商品支持优惠时，自动填入促销码并返回该码。
