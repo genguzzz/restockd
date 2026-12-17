@@ -232,6 +232,7 @@ func clientIP(r *http.Request) string {
 type loginLimiter struct {
 	mu       sync.Mutex
 	failures map[string][]time.Time
+	swept    time.Time
 }
 
 func newLoginLimiter() *loginLimiter {
@@ -246,20 +247,36 @@ const (
 func (l *loginLimiter) allow(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return len(l.prune(ip)) < loginMaxFailures
+}
+
+// prune 去掉该 IP 已过期的失败记录，一条不剩时删除整项；调用方持锁。
+func (l *loginLimiter) prune(ip string) []time.Time {
 	recent := l.failures[ip][:0]
 	for _, at := range l.failures[ip] {
 		if time.Since(at) < loginWindow {
 			recent = append(recent, at)
 		}
 	}
+	if len(recent) == 0 {
+		delete(l.failures, ip)
+		return nil
+	}
 	l.failures[ip] = recent
-	return len(recent) < loginMaxFailures
+	return recent
 }
 
 func (l *loginLimiter) fail(ip string) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	// 失败后不再来的 IP 不会触发自己的清理：每个窗口顺带清一遍全部。
+	if time.Since(l.swept) >= loginWindow {
+		for other := range l.failures {
+			l.prune(other)
+		}
+		l.swept = time.Now()
+	}
 	l.failures[ip] = append(l.failures[ip], time.Now())
-	l.mu.Unlock()
 }
 
 func (l *loginLimiter) reset(ip string) {
