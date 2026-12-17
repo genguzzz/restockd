@@ -2,8 +2,8 @@
 // 下单 / 试下单结果（兼容单账号与多账号并发批次）：状态、账号、分配出口、金额、订单与账单号、说明、错误；已锁单时可扫码、去付款或取消订单
 import { computed } from 'vue'
 import { NButton, NCard, NDescriptions, NDescriptionsItem, NModal, NSpace, NTag, NText } from 'naive-ui'
-import type { EgressProxy, Order } from '@/api/types'
-import { egressLabel } from '@/utils/egress'
+import type { Order } from '@/api/types'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { useSites } from '@/composables/useSites'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
 import { isPayable, safeHttpUrl } from '@/utils/url'
@@ -15,7 +15,6 @@ const props = defineProps<{
   order?: Order | null
   orders?: Order[]
   accountLabels?: Record<string, string>
-  proxies?: EgressProxy[]
 }>()
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'cancelled', order: Order): void; (e: 'updated', order: Order): void }>()
@@ -39,7 +38,8 @@ const modalTitle = computed(() => {
 })
 
 const accountText = (order: Order): string => props.accountLabels?.[order.account_id] || order.account_id
-const egressText = (order: Order): string => (order.egress_id ? egressLabel(order.egress_id, props.proxies ?? []) : '')
+const { label: egressLabel } = useEgressExits()
+const egressText = (order: Order): string => (order.egress_id ? egressLabel(order.egress_id) : '')
 </script>
 
 <template>

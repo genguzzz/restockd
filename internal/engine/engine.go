@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/genguzzz/restockd/internal/proxypool"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -39,6 +40,9 @@ type Options struct {
 	// SolverDefaults 首次启动（库里还没保存过设置）时的求解服务地址，非空字段覆盖内置默认；
 	// Docker 部署经环境变量传入，之后以界面保存的设置为准。
 	SolverDefaults SolverSettings
+	// ProxyPortBase 代理订阅节点本机端口起点（0 = proxypool.DefaultPortBase）；ProxyRunner 测试时替换内置 sing-box。
+	ProxyPortBase int
+	ProxyRunner   proxypool.Runner
 }
 
 // Engine 见包说明。
@@ -54,6 +58,9 @@ type Engine struct {
 	egress           *egress.Registry
 	egressHealth     *egress.Health
 	egressClearances *egress.ClearanceCache
+	// proxyPool 代理订阅节点池（内置 sing-box），节点和订阅整组都作为出口注入 egress；Start 时载入。
+	proxyPool *proxypool.Pool
+	proxyOpts proxypool.Options
 
 	// 锁顺序：docMu → mu，反之不允许。
 	mu       sync.RWMutex
@@ -116,6 +123,7 @@ func New(options Options) (*Engine, error) {
 		phantoms:         phantomStock{until: map[string]time.Time{}},
 		poolHeads:        map[string]string{},
 		autoChecks:       map[string]time.Time{},
+		proxyOpts:        proxypool.Options{Runner: options.ProxyRunner, PortBase: options.ProxyPortBase},
 	}
 	engine.broker.OnNew = engine.onChallenge
 	engine.broker.OnDone = func(id string) { engine.bus.Publish("challenge_done", map[string]string{"id": id}) }
@@ -139,6 +147,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.store.GetSetting(ctx, SettingsKey, &settings); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("load settings: %w", err)
 	}
+	if err := e.startProxyPool(ctx); err != nil {
+		return err
+	}
 	e.ApplySettings(settings)
 	sites, err := e.store.ListSites(ctx)
 	if err != nil {
@@ -150,9 +161,10 @@ func (e *Engine) Start(ctx context.Context) error {
 		}
 	}
 	e.initPoolHeads(ctx, sites)
-	e.wg.Add(2)
+	e.wg.Add(3)
 	go e.housekeeping()
 	go e.accountChecker()
+	go e.proxyRefresher()
 	return nil
 }
 
@@ -162,6 +174,9 @@ func (e *Engine) Stop() {
 		e.cancel()
 	}
 	e.wg.Wait()
+	if e.proxyPool != nil {
+		e.proxyPool.Shutdown()
+	}
 }
 
 // housekeeping 定期清理过期的事件、订单、在售期与轮询记录。
@@ -192,7 +207,7 @@ func (e *Engine) housekeeping() {
 
 // ApplySettings 热更新出口、通知通道与 Solver 链：外部服务 → FlareSolverr → 人工兜底。
 func (e *Engine) ApplySettings(settings Settings) {
-	e.egress.Apply(settings.Egress)
+	e.egress.Apply(e.composeEgress(settings.Egress))
 	e.hub.Apply(notify.Settings{Telegram: settings.Telegram, Email: settings.Email, Bark: settings.Bark, Events: settings.NotifyEvents})
 	e.broker.SetTimeout(settings.Solver.manualTimeout())
 	var flare *fetch.FlareSolverrClient

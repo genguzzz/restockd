@@ -150,6 +150,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/settings", s.auth(s.handlePutSettings))
 	s.mux.HandleFunc("POST /api/settings/test-notify", s.auth(s.handleTestNotify))
 	s.mux.HandleFunc("POST /api/egress/{id}/test", s.auth(s.handleTestEgress))
+	s.proxyPoolRoutes()
 	s.mux.HandleFunc("GET /api/stats", s.auth(s.handleStats))
 	s.mux.HandleFunc("GET /api/update", s.auth(s.handleUpdate))
 	s.mux.HandleFunc("POST /api/update/check", s.auth(s.handleUpdateCheck))

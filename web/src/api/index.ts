@@ -26,6 +26,12 @@ import type {
   Watch,
   WatchInput,
   EgressTestResult,
+  EgressExit,
+  ProxyNode,
+  ProxyNodeTest,
+  ProxyPoolState,
+  ProxySubscription,
+  ProxySubscriptionInput,
 } from './types'
 
 type Ok = { ok: boolean }
@@ -130,7 +136,38 @@ export const challengesApi = {
 }
 
 export const egressApi = {
+  /** 全部可选出口（直连、自建代理、订阅整组与节点、手动导入节点） */
+  list: () => http.get<{ exits: EgressExit[] | null }>('/api/egress').then((res) => res.exits ?? []),
   test: (id: string) => http.post<EgressTestResult>(`/api/egress/${encodeURIComponent(id)}/test`),
+}
+
+// Go 的 nil 切片序列化为 null：统一补成空数组
+export function normalizeProxyPool(raw: ProxyPoolState): ProxyPoolState {
+  return {
+    status: raw.status ?? { running: false, version: '', nodes: 0 },
+    subscriptions: raw.subscriptions ?? [],
+    nodes: raw.nodes ?? [],
+  }
+}
+
+const subscriptionPath = (id: string) => `/api/proxypool/subscriptions/${encodeURIComponent(id)}`
+
+export const proxyPoolApi = {
+  get: () => http.get<ProxyPoolState>('/api/proxypool').then(normalizeProxyPool),
+  /** 添加后服务端会立即下载订阅，可能要二三十秒 */
+  createSubscription: (input: ProxySubscriptionInput) => http.post<ProxySubscription>('/api/proxypool/subscriptions', input),
+  updateSubscription: (id: string, input: ProxySubscriptionInput) => http.put<ProxySubscription>(subscriptionPath(id), input),
+  removeSubscription: (id: string) => http.del<Ok>(subscriptionPath(id)),
+  refreshSubscription: (id: string) => http.post<ProxySubscription>(`${subscriptionPath(id)}/refresh`),
+  /** 粘贴的分享链接（每行一个）或整段订阅内容 */
+  importNodes: (text: string) =>
+    http.post<{ added: number; total: number; errors: string[] | null }>('/api/proxypool/import', { text }),
+  updateNode: (id: string, input: { name: string; enabled: boolean }) =>
+    http.put<ProxyNode>(`/api/proxypool/nodes/${encodeURIComponent(id)}`, input),
+  removeNodes: (ids: string[]) => http.post<{ deleted: number }>('/api/proxypool/nodes/delete', { ids }),
+  /** ids 为空则测试全部已启用节点 */
+  testNodes: (ids: string[]) =>
+    http.post<{ results: Record<string, ProxyNodeTest | undefined> | null }>('/api/proxypool/nodes/test', { ids }),
 }
 
 // 密钥字段（设置里的 token / 密码、账号密码）读取时的掩码；原样传回表示不修改，空串表示清除

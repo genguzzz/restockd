@@ -42,6 +42,7 @@ const streamEventKeys: Record<keyof StreamEvents, true> = {
   order: true,
   account: true,
   update: true,
+  proxypool: true,
 }
 export const streamEventNames = Object.keys(streamEventKeys) as (keyof StreamEvents)[]
 

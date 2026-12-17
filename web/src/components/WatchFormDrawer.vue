@@ -19,7 +19,7 @@ import {
   type SelectOption,
 } from 'naive-ui'
 import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
-import type { Account, EgressProxy, Product, Watch, WatchInput } from '@/api/types'
+import type { Account, Product, Watch, WatchInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { useSites } from '@/composables/useSites'
 import { centsToYuan, formatMoney, yuanToCents } from '@/utils/format'
@@ -71,7 +71,6 @@ const rule = ref<RuleState>(emptyRule())
 const spec = ref<OrderSpecState>(emptySpec())
 const products = ref<Product[]>([])
 const accounts = ref<Account[]>([])
-const proxies = ref<EgressProxy[]>([])
 const defaultEgress = ref<string[]>([])
 const isEdit = computed(() => Boolean(props.watch?.id))
 
@@ -96,7 +95,6 @@ const drawerTitle = computed(() => {
 async function loadEgressSettings(): Promise<void> {
   try {
     const settings = await settingsApi.get()
-    proxies.value = settings.egress.proxies
     defaultEgress.value = settings.egress.default
   } catch {
     // 出口列表拉取失败不阻断表单使用
@@ -269,7 +267,7 @@ async function submit(): Promise<void> {
           v-model="spec"
           :product="selectedProduct"
           :accounts="accounts"
-          :proxies="proxies"
+          with-egress
           :site-egress="siteEgress"
           :default-egress="defaultEgress"
           :account-required="rule.autoOrder"

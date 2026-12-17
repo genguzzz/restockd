@@ -26,10 +26,10 @@ jobs:
           npm run build
       - name: go
         run: |
-          go vet ./...
-          go test -race ./...
+          go vet -tags with_quic,with_utls ./...
+          go test -race -tags with_quic,with_utls ./...
       - name: build linux binary
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/genguzzz/restockd/internal/updater.Version=dev-${GITHUB_SHA::7}" -o restockd-linux-amd64 ./cmd/restockd
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags with_quic,with_utls -ldflags "-s -w -X github.com/genguzzz/restockd/internal/updater.Version=dev-${GITHUB_SHA::7}" -o restockd-linux-amd64 ./cmd/restockd
       - uses: actions/upload-artifact@v4
         with:
           name: restockd-linux-amd64

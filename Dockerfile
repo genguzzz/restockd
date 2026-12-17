@@ -14,7 +14,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X github.com/genguzzz/restockd/internal/updater.Version=${VERSION}" -o /out/restockd ./cmd/restockd
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags with_quic,with_utls -ldflags "-s -w -X github.com/genguzzz/restockd/internal/updater.Version=${VERSION}" -o /out/restockd ./cmd/restockd
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata \

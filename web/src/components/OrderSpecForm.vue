@@ -15,8 +15,9 @@ import {
   NText,
   type SelectOption,
 } from 'naive-ui'
-import type { Account, BillingCycle, EgressProxy, Money, Product } from '@/api/types'
-import { assignEgressPreview, egressOptions } from '@/utils/egress'
+import type { Account, BillingCycle, Money, Product } from '@/api/types'
+import { assignEgressPreview, assignableExitIds } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { cycleLabel, formatMoney } from '@/utils/format'
 import { estimatePrice, specAccountIds, type OrderSpecState } from '@/utils/orderSpec'
 import { POOL_ACCOUNT, poolHead, poolSorted, poolUsable } from '@/utils/pool'
@@ -37,8 +38,8 @@ const props = defineProps<{
   accounts: Account[]
   accountRequired?: boolean
   allowPool?: boolean
-  /** 传入后显示出口代理池选择器与多账号并行分配预览 */
-  proxies?: EgressProxy[]
+  /** 显示出口代理池选择器与多账号并行分配预览 */
+  withEgress?: boolean
   siteEgress?: string[]
   defaultEgress?: string[]
 }>()
@@ -91,16 +92,17 @@ const accountOptions = computed<SelectOption[]>(() => {
   return [{ label: poolLabel, value: POOL_ACCOUNT }, ...options]
 })
 
-const showEgress = computed(() => props.proxies !== undefined)
-const egressSelectOptions = computed<SelectOption[]>(() => egressOptions(props.proxies ?? []))
-const enabledProxyIds = computed(() => (props.proxies ?? []).filter((p) => p.enabled && p.id).map((p) => p.id))
+const showEgress = computed(() => props.withEgress)
+const { exits: egressExits, options: egressSelectOptions } = useEgressExits()
+// 可单独分给账号的出口（自建代理与节点）
+const enabledProxyIds = computed(() => assignableExitIds(egressExits.value))
 const distribution = computed(() =>
   assignEgressPreview(
     isParallel.value ? selectedAccountIds.value : [],
     model.value.egress,
     props.siteEgress,
     props.defaultEgress,
-    props.proxies ?? [],
+    egressExits.value,
   ),
 )
 
@@ -198,6 +200,7 @@ const accountName = (id: string) => accountMap.value[id]?.label || id
         multiple
         clearable
         :options="egressSelectOptions"
+        filterable
         placeholder="留空继承站点/全局出口；多账号时按 1:1 或均匀分配"
       />
       <div v-if="isParallel" class="dispatch-preview">

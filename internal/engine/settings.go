@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"github.com/genguzzz/restockd/internal/proxypool"
 	"net/url"
 	"slices"
 	"strings"
@@ -236,6 +237,9 @@ func (s Settings) Validate() error {
 		if id == "" || id == egress.Direct {
 			return invalidf("proxy id is required and must not be %q", egress.Direct)
 		}
+		if strings.HasPrefix(id, proxypool.NodePrefix) || strings.HasPrefix(id, proxypool.GroupPrefix) {
+			return invalidf("proxy id %q must not start with %q or %q (reserved for subscription exits)", id, proxypool.NodePrefix, proxypool.GroupPrefix)
+		}
 		if seen[id] {
 			return invalidf("duplicate proxy id %q", id)
 		}
@@ -332,9 +336,13 @@ func (e *Engine) SaveSettings(ctx context.Context, incoming Settings) error {
 
 // pruneSiteEgress 去掉站点出口列表里已不存在的出口 ID（否则站点会一直报 ErrNoEgress）。
 func (e *Engine) pruneSiteEgress(ctx context.Context, settings egress.Settings) error {
+	settings = e.composeEgress(settings)
 	known := map[string]bool{egress.Direct: true}
 	for _, proxy := range settings.Proxies {
 		known[proxy.ID] = true
+	}
+	for id := range settings.Groups {
+		known[id] = true
 	}
 	e.docMu.Lock()
 	defer e.docMu.Unlock()

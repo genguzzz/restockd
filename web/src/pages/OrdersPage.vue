@@ -3,12 +3,12 @@
 import { computed, h, onMounted, ref } from 'vue'
 import { NButton, NCard, NDataTable, NEllipsis, NIcon, NSpace, NTag, NText, type DataTableColumns } from 'naive-ui'
 import { OpenOutline, QrCodeOutline, RefreshOutline } from '@vicons/ionicons5'
-import { accountsApi, ordersApi, settingsApi } from '@/api'
-import type { Account, EgressProxy, Order } from '@/api/types'
+import { accountsApi, ordersApi } from '@/api'
+import type { Account, Order } from '@/api/types'
 import { useAsync } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
-import { egressLabel } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { formatDateTime } from '@/utils/format'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
 import { upsertById } from '@/utils/list'
@@ -21,21 +21,16 @@ import PayQRModal, { type PayQRTarget } from '@/components/PayQRModal.vue'
 
 const orders = ref<Order[]>([])
 const accounts = ref<Account[]>([])
-const proxies = ref<EgressProxy[]>([])
+const { label: egressLabel } = useEgressExits()
 const qrTarget = ref<PayQRTarget | null>(null)
 const { siteNames } = useSites()
 const accountLabels = computed<Record<string, string>>(() =>
   Object.fromEntries(accounts.value.map((item) => [item.id, item.label])),
 )
 const { loading, run } = useAsync(async () => {
-  const [orderList, accountRes, settingsRes] = await Promise.all([
-    ordersApi.list(200),
-    accountsApi.list().catch(() => null),
-    settingsApi.get().catch(() => null),
-  ])
+  const [orderList, accountRes] = await Promise.all([ordersApi.list(200), accountsApi.list().catch(() => null)])
   orders.value = orderList
   if (accountRes) accounts.value = accountRes
-  if (settingsRes) proxies.value = settingsRes.egress.proxies
   return orders.value
 })
 
@@ -71,7 +66,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
     key: 'egress_id',
     width: 95,
     render: (row) =>
-      row.egress_id ? h(NTag, { size: 'tiny', bordered: false }, { default: () => egressLabel(row.egress_id!, proxies.value) }) : '-',
+      row.egress_id ? h(NTag, { size: 'tiny', bordered: false }, { default: () => egressLabel(row.egress_id!) }) : '-',
   },
   { title: '商品', key: 'product_name', minWidth: 180, render: (row) => ellipsis(row.product_name || row.product_id, 260) },
   {

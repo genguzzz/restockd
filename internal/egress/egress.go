@@ -52,6 +52,8 @@ type Proxy struct {
 type Settings struct {
 	Proxies []Proxy  `json:"proxies"`
 	Default []string `json:"default"`
+	// Groups 出口组（代理订阅整组）：优先级里出现组 ID 时按顺序展开成组内出口。由节点池运行时注入，不保存。
+	Groups map[string][]string `json:"-"`
 }
 
 // Route 一个可用出口。
@@ -79,6 +81,7 @@ type Registry struct {
 	health        *Health
 	clearances    *ClearanceCache
 	proxies       map[string]Proxy
+	groups        map[string][]string
 	defaults      []string
 	clients       map[string]fetch.Client
 	chromeClients map[string]fetch.Client
@@ -127,6 +130,7 @@ func (r *Registry) Apply(settings Settings) {
 		}
 	}
 	r.proxies = proxies
+	r.groups = settings.Groups
 	r.defaults = append([]string(nil), settings.Default...)
 	clearances := r.clearances
 	r.mu.Unlock()
@@ -151,6 +155,7 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 	if !explicit {
 		chain = r.defaults
 	}
+	chain = r.expandGroups(chain)
 	r.mu.RUnlock()
 	if len(chain) == 0 {
 		return []Route{r.directRoute()}, nil
@@ -179,12 +184,39 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 	return routes, nil
 }
 
+// expandGroups 把组 ID 按顺序展开成组内出口（调用方持读锁）；未知 ID 原样保留，由 route 判断。
+func (r *Registry) expandGroups(chain []string) []string {
+	if len(r.groups) == 0 {
+		return chain
+	}
+	out := make([]string, 0, len(chain))
+	for _, id := range chain {
+		if members, ok := r.groups[id]; ok {
+			out = append(out, members...)
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
 func (r *Registry) directRoute() Route {
 	return Route{ID: Direct, Name: "直连", Client: r.direct, Chrome: r.chromeDirect}
 }
 
-// Route 单个出口（测试连通性用）。
+// Route 单个出口（测试连通性、下载订阅用）；组取第一个可用成员。
 func (r *Registry) Route(id string) (Route, error) {
+	r.mu.RLock()
+	members, isGroup := r.groups[id]
+	r.mu.RUnlock()
+	if isGroup {
+		for _, member := range members {
+			if route, ok, err := r.route(member); err == nil && ok {
+				return route, nil
+			}
+		}
+		return Route{}, fmt.Errorf("egress group %s has no usable exit", id)
+	}
 	route, ok, err := r.route(id)
 	if err != nil {
 		return Route{}, err

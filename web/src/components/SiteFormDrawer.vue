@@ -21,11 +21,11 @@ import {
   type SelectOption,
 } from 'naive-ui'
 import { accountsApi, productsApi, sitesApi } from '@/api'
-import type { Account, EgressProxy, ProviderMeta, Site, SiteInput } from '@/api/types'
+import type { Account, ProviderMeta, Site, SiteInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { useProductHiding } from '@/composables/useProductHiding'
 import { toSiteInput, upsertSite, useProviders, useSites } from '@/composables/useSites'
-import { egressOptions } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { challengeKindMeta, metaOf } from '@/utils/labels'
 import { URL_TEXT } from '@/utils/placeholders'
 import { siteTagDef, tagCounts, tagSelectOptions } from '@/utils/siteTags'
@@ -48,7 +48,7 @@ const capabilityLabels: Record<keyof ProviderMeta['capabilities'], string> = {
   stock_needs_login: '库存需登录',
 }
 
-const props = defineProps<{ show: boolean; site?: Site | null; proxies: EgressProxy[] }>()
+const props = defineProps<{ show: boolean; site?: Site | null }>()
 const emit = defineEmits<{ (e: 'update:show', value: boolean): void }>()
 
 const message = useMessage()
@@ -81,7 +81,7 @@ const selectedHints = computed(() => (form.value.tags ?? []).map((tag) => siteTa
 const selectedProvider = computed<ProviderMeta | undefined>(() => providerOf(form.value.kind))
 const minInterval = computed<number>(() => selectedProvider.value?.min_interval_sec || 1)
 const providerOptions = computed<SelectOption[]>(() => providers.value.map((item) => ({ label: `${item.name}（${item.kind}）`, value: item.kind })))
-const egressSelectOptions = computed(() => egressOptions(props.proxies))
+const { options: egressSelectOptions } = useEgressExits()
 const accountOptions = computed<SelectOption[]>(() =>
   siteAccounts.value.map((item) => ({ label: item.identity ? `${item.label}（${item.identity}）` : item.label, value: item.id })),
 )
@@ -218,7 +218,7 @@ const submit = async () => {
           </n-radio-group>
         </n-form-item>
         <n-form-item label="出口优先级" feedback="按选择顺序排优先级，连接失败或被限流时自动换下一个；留空用「设置 → 出口」的默认优先级">
-          <n-select v-model:value="form.egress" multiple :options="egressSelectOptions" placeholder="使用默认出口" />
+          <n-select v-model:value="form.egress" multiple :options="egressSelectOptions" filterable placeholder="使用默认出口" />
         </n-form-item>
         <n-form-item
           label="监控账号"

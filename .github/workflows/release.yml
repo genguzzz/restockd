@@ -28,7 +28,7 @@ jobs:
       - name: test
         run: |
           cd web && npm ci && npm run test && npm run build && cd ..
-          go test -race ./...
+          go test -race -tags with_quic,with_utls ./...
       - name: build
         run: |
           mkdir -p dist

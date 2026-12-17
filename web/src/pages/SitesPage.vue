@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 站点页：卡片 / 列表两种视图，按关键词、商家标签（任一 / 全部）、类型、状态、抓取方式筛选并排序；
 // 筛选与视图同步到地址栏，视图另记在本机。站点列表全局共享并由 SSE 实时更新。
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
@@ -23,13 +23,11 @@ import {
   type SelectOption,
 } from 'naive-ui'
 import { AddOutline, GridOutline, ListOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
-import { settingsApi } from '@/api'
-import type { EgressProxy, Site } from '@/api/types'
-import { useAction } from '@/composables/useAsync'
+import type { Site } from '@/api/types'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useSiteOps } from '@/composables/useSiteOps'
 import { useProviders, useSites } from '@/composables/useSites'
-import { egressLabel } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { formatInterval } from '@/utils/format'
 import { fetchModeMeta, metaOf } from '@/utils/labels'
 import { matchTags, siteTagDef, tagCounts, tagSelectOptions } from '@/utils/siteTags'
@@ -67,22 +65,16 @@ const SORT_OPTIONS: SelectOption[] = [
 
 const route = useRoute()
 const router = useRouter()
-const act = useAction()
 const isMobile = useIsMobile()
 const { sites, loading, reload } = useSites()
 const { providers, providerOf } = useProviders()
 const ops = useSiteOps()
-const proxies = ref<EgressProxy[]>([])
+const egressExits = useEgressExits()
 
-const loadProxies = async () => {
-  const settings = await act(() => settingsApi.get())
-  if (settings) proxies.value = settings.egress.proxies
-}
 const refresh = () => {
   void reload()
-  void loadProxies()
+  void egressExits.reload()
 }
-onMounted(() => void loadProxies())
 
 // ---- 视图与筛选（地址栏同步；视图另存本机） ----
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? (route.query[key] as string) : '')
@@ -144,7 +136,7 @@ const kindOptions = computed<SelectOption[]>(() => {
   return [...byKind].map(([kind, count]) => ({ label: `${providerOf(kind)?.name ?? kind}（${count}）`, value: kind }))
 })
 
-const egressText = (site: Site) => (site.egress ?? []).map((id) => egressLabel(id, proxies.value)).join(' → ')
+const egressText = (site: Site) => (site.egress ?? []).map((id) => egressExits.label(id)).join(' → ')
 
 const visibleSites = computed(() => {
   const words = keyword.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -358,7 +350,6 @@ const rowClass = (site: Site) => (site.enabled ? '' : 'row-disabled')
           :key="site.id"
           :site="site"
           :provider="providerOf(site.kind)"
-          :proxies="proxies"
           @edit="openDrawer(site)"
           @tag="addTag"
         />
@@ -377,7 +368,7 @@ const rowClass = (site: Site) => (site.enabled ? '' : 'row-disabled')
       </n-card>
     </n-spin>
 
-    <SiteFormDrawer v-model:show="drawerVisible" :site="editing" :proxies="proxies" />
+    <SiteFormDrawer v-model:show="drawerVisible" :site="editing" />
   </div>
 </template>
 

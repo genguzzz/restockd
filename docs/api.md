@@ -317,6 +317,28 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 - `POST /api/settings/test-notify` → `{"ok":true,"results":{"telegram":"ok","email":"disabled","bark":"not configured"}}`
   （每个通道：`ok` / 错误信息 / `disabled` 未启用 / `not configured` 已启用但缺少必填项）
 
+## 代理订阅（内置 sing-box）
+
+机场订阅和粘贴的分享链接（vless / vmess / trojan / ss / hysteria2 / tuic / anytls / socks / http，Clash YAML、sing-box JSON、
+base64 订阅都认）经内置 sing-box 变成出口：每个启用的节点占一个 `127.0.0.1` 本机端口（起点 `RESTOCKD_PROXY_PORT_BASE`，默认 23000），
+出口 ID 为 `node-…`；每个订阅另有整组出口 `sub-<订阅 id>`，在站点 / 关注 / 默认的出口优先级里按顺序展开成组内启用的节点。
+订阅刷新后同一节点的 ID 和端口不变；机场删掉的节点会从站点 / 关注的出口列表里移除（整组出口保留）。
+
+- `GET /api/egress` → `{"exits":[{"id":"direct","name":"直连","kind":"direct","enabled":true}, {"id":"p1","kind":"proxy",…},
+  {"id":"sub-ab12cd34","name":"机场","kind":"group","group":"ab12cd34","group_name":"机场",…}, {"id":"node-1a2b3c4d5e","kind":"node","group":"ab12cd34",…}]}`
+  ——所有出口选择框的选项（直连、设置里的代理、每个订阅先整组再节点、手动导入的节点）。
+- `GET /api/proxypool` → `{"status":{"running":true,"version":"1.14.8","nodes":12},"subscriptions":[…],"nodes":[…]}`；
+  订阅地址只回 `url_masked`（含 token）；订阅带 `traffic`（来自 `subscription-userinfo`，字节，`expire` 为 Unix 秒）。
+  变化时 SSE 推 `proxypool`（同样的结构）。
+- `POST /api/proxypool/subscriptions` `{"name","url","update_hours":24,"enabled":true,"egress":""}` 添加并立即下载（`egress` 为下载订阅用的出口，空 = 直连）；
+  下载失败时订阅仍保存，返回的订阅里 `last_error` 是原因。`PUT …/subscriptions/{id}` 修改（`url` 为空表示不改，改了地址会重新下载），
+  `DELETE …/subscriptions/{id}` 删除订阅及其节点，`POST …/subscriptions/{id}/refresh` 立即更新。`update_hours` 为 0 时只手动更新。
+- `POST /api/proxypool/import` `{"text":"vless://…\ntrojan://…"}` → `{"added":2,"total":3,"errors":["…"]}`，导入为手动节点，已有的节点跳过。
+- `PUT /api/proxypool/nodes/{id}` `{"name","enabled"}`；`POST /api/proxypool/nodes/delete` `{"ids":[…]}` → `{"deleted":n}`
+  （订阅里的节点下次更新会回来，长期不用请停用）；`POST /api/proxypool/nodes/test` `{"ids":[]}`（空 = 全部启用节点）
+  → `{"results":{"node-…":{"ok":true,"ms":420,"ip":"…","loc":"JP","tested_at":"…"}}}`，结果随节点保存。
+- 设置里自建代理的 `id` 不能以 `node-` / `sub-` 开头（留给订阅出口）。
+
 ## Stats（首页）
 
 `GET /api/stats`

@@ -727,3 +727,31 @@ func TestThirdPartyFailureDoesNotCoolRoutes(t *testing.T) {
 		t.Fatalf("site must not be throttled, got %d limited routes", n)
 	}
 }
+
+// 组 ID 在优先级里按顺序展开成组内出口，组外的出口照常排在前后。
+func TestRegistryExpandsGroups(t *testing.T) {
+	r := NewRegistry(&stubClient{}, time.Second, NewHealth())
+	r.Apply(Settings{
+		Proxies: []Proxy{
+			{ID: "a", URL: "socks5://127.0.0.1:1", Enabled: true},
+			{ID: "n1", URL: "socks5://127.0.0.1:2", Enabled: true},
+			{ID: "n2", URL: "socks5://127.0.0.1:3", Enabled: false},
+			{ID: "n3", URL: "socks5://127.0.0.1:4", Enabled: true},
+		},
+		Groups: map[string][]string{"sub-x": {"n1", "n2", "n3"}},
+	})
+	routes, err := r.Routes("s", []string{"sub-x", "a", Direct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, route := range routes {
+		ids = append(ids, route.ID)
+	}
+	if strings.Join(ids, ",") != "n1,n3,a,direct" {
+		t.Fatalf("got %v", ids)
+	}
+	if route, err := r.Route("sub-x"); err != nil || route.ID != "n1" {
+		t.Fatalf("group route: %v %v", route.ID, err)
+	}
+}

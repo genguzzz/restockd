@@ -13,4 +13,6 @@ export const URL_TEXT = {
   externalSolver: 'https://solver.example.com/solve',
   smshub: 'http://127.0.0.1:8099',
   mailhub: 'http://127.0.0.1:8096',
+  subscription: 'https://example.com/api/v1/client/subscribe?token=…',
+  shareLinks: 'vless://…\nvmess://…\nss://…\ntrojan://…\nhysteria2://…\ntuic://…\nanytls://…\nsocks5://user:pass@host:port\nhttp://host:port\n\n每行一个分享链接，或直接粘贴整段订阅内容',
 } as const

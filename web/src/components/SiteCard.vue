@@ -2,9 +2,9 @@
 // 单个站点卡片：标签、启停、轮询间隔快捷设置、出口、轮询状态、立即轮询 / 编辑 / 删除
 import { computed } from 'vue'
 import { NButton, NCard, NEllipsis, NSpace, NSwitch, NTag, NText } from 'naive-ui'
-import type { EgressProxy, ProviderMeta, Site } from '@/api/types'
+import type { ProviderMeta, Site } from '@/api/types'
 import { useSiteOps } from '@/composables/useSiteOps'
-import { egressLabel } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { formatInterval } from '@/utils/format'
 import { fetchModeMeta, metaOf } from '@/utils/labels'
 import ConfirmButton from './ConfirmButton.vue'
@@ -12,12 +12,13 @@ import QuickIntervalButtons from './QuickIntervalButtons.vue'
 import SiteTags from './SiteTags.vue'
 import TimeAgo from './TimeAgo.vue'
 
-const props = defineProps<{ site: Site; provider?: ProviderMeta; proxies: EgressProxy[] }>()
+const props = defineProps<{ site: Site; provider?: ProviderMeta }>()
+const { label: egressLabel } = useEgressExits()
 const emit = defineEmits<{ edit: []; tag: [tag: string] }>()
 
 const { busy, setEnabled, setIntervalSec, pollNow, remove } = useSiteOps()
 const fetchMode = computed(() => metaOf(fetchModeMeta, props.site.fetch_mode))
-const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLabel(id, props.proxies)).join(' → '))
+const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLabel(id)).join(' → '))
 </script>
 
 <template>

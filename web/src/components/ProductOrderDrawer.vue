@@ -21,11 +21,12 @@ import {
 } from 'naive-ui'
 import { FlashOutline, LayersOutline, Star, StarOutline } from '@vicons/ionicons5'
 import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
-import type { Account, EgressProxy, Order, Product, ProductOrderInput, Watch, WatchInput } from '@/api/types'
+import type { Account, Order, Product, ProductOrderInput, Watch, WatchInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
 import { assignEgressPreview } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { cycleLabel, formatMoney, yuanToCents } from '@/utils/format'
 import { upsertById } from '@/utils/list'
 import {
@@ -66,7 +67,7 @@ const { isBusy, track } = useBusy()
 const { sites, siteNames } = useSites()
 
 const accounts = ref<Account[]>([])
-const proxies = ref<EgressProxy[]>([])
+const { exits: egressExits } = useEgressExits()
 const defaultEgress = ref<string[]>([])
 const spec = ref<OrderSpecState>(emptySpec())
 const resultOrders = ref<Order[]>([])
@@ -86,7 +87,7 @@ const accountLabels = computed<Record<string, string>>(() =>
 )
 const estimate = computed(() => estimatePrice(props.product, spec.value.cycle, spec.value.options, spec.value.qty))
 const distribution = computed(() =>
-  assignEgressPreview(selectedAccountIds.value, spec.value.egress, siteEgress.value, defaultEgress.value, proxies.value),
+  assignEgressPreview(selectedAccountIds.value, spec.value.egress, siteEgress.value, defaultEgress.value, egressExits.value),
 )
 
 watch(
@@ -107,7 +108,6 @@ watch(
     )
     if (props.product !== product) return
     if (settingsRes.status === 'fulfilled') {
-      proxies.value = settingsRes.value.egress.proxies
       defaultEgress.value = settingsRes.value.egress.default
     }
     if (acctRes.status === 'fulfilled') {
@@ -286,7 +286,7 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
           v-model="spec"
           :product="product"
           :accounts="accounts"
-          :proxies="proxies"
+          with-egress
           :site-egress="siteEgress"
           :default-egress="defaultEgress"
           account-required
@@ -398,7 +398,6 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
   <OrderResultModal
     :orders="resultOrders"
     :account-labels="accountLabels"
-    :proxies="proxies"
     @close="resultOrders = []"
     @cancelled="onModalCancelled"
     @updated="onModalUpdated"

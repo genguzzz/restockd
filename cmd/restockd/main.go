@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -100,7 +101,13 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 		ExternalURL:     os.Getenv("RESTOCKD_SOLVER_URL"),
 		ExternalToken:   os.Getenv("RESTOCKD_SOLVER_TOKEN"),
 	}
-	eng, err := engine.New(engine.Options{Store: st, Log: logger, PublicURL: publicURL, SolverDefaults: solverDefaults})
+	proxyPortBase := 0
+	if raw := os.Getenv("RESTOCKD_PROXY_PORT_BASE"); raw != "" {
+		if proxyPortBase, err = strconv.Atoi(raw); err != nil || proxyPortBase < 1024 || proxyPortBase > 65000 {
+			return fmt.Errorf("RESTOCKD_PROXY_PORT_BASE must be a port between 1024 and 65000, got %q", raw)
+		}
+	}
+	eng, err := engine.New(engine.Options{Store: st, Log: logger, PublicURL: publicURL, SolverDefaults: solverDefaults, ProxyPortBase: proxyPortBase})
 	if err != nil {
 		return err
 	}

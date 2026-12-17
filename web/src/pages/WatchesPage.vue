@@ -24,13 +24,13 @@ import {
 } from 'naive-ui'
 import { FlashOutline } from '@vicons/ionicons5'
 import { POOL_ACCOUNT, POOL_LABEL } from '@/utils/pool'
-import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
-import type { Account, EgressProxy, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
+import { accountsApi, productsApi, watchesApi } from '@/api'
+import type { Account, Order, Product, Quote, Watch, WatchInput } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
-import { egressLabel } from '@/utils/egress'
+import { useEgressExits } from '@/composables/useEgressExits'
 import { removeById, upsertById } from '@/utils/list'
 import { cycleMonths, unwrapOrders } from '@/utils/orderSpec'
 import {
@@ -77,7 +77,7 @@ const { sites, siteNames } = useSites()
 const watches = ref<Watch[]>([])
 const accounts = ref<Account[]>([])
 const products = ref<Product[]>([])
-const proxies = ref<EgressProxy[]>([])
+const { label: egressLabel } = useEgressExits()
 const tableRef = ref<DataTableInst | null>(null)
 const drawerShow = ref(false)
 const editing = ref<Watch | null>(null)
@@ -150,14 +150,9 @@ const { loading, run: loadWatches } = useAsync(async () => {
 })
 
 async function loadLookups(): Promise<void> {
-  const [accountList, productList, settingsRes] = await Promise.allSettled([
-    accountsApi.list(),
-    productsApi.list(),
-    settingsApi.get(),
-  ])
+  const [accountList, productList] = await Promise.allSettled([accountsApi.list(), productsApi.list()])
   if (accountList.status === 'fulfilled') accounts.value = accountList.value
   if (productList.status === 'fulfilled') products.value = productList.value
-  if (settingsRes.status === 'fulfilled') proxies.value = settingsRes.value.egress.proxies
 }
 
 function replaceWatch(saved: Watch): void {
@@ -278,7 +273,7 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       const ids = watchAccountIds(row)
       const names = ids.map((id) => accountLabels.value[id] ?? id)
       const egressList = row.egress ?? []
-      const egressText = egressList.length > 0 ? egressList.map((id) => egressLabel(id, proxies.value)).join(', ') : ''
+      const egressText = egressList.length > 0 ? egressList.map((id) => egressLabel(id)).join(', ') : ''
       if (ids.length === 0) return h(NText, { depth: 3 }, () => '未设置')
       const head =
         ids.length === 1
@@ -466,7 +461,6 @@ const columns = computed<DataTableColumns<Watch>>(() => [
     <OrderResultModal
       :orders="orderResults"
       :account-labels="accountLabels"
-      :proxies="proxies"
       @close="orderResults = []"
       @cancelled="(value) => (orderResults = upsertById(orderResults, value))"
       @updated="(value) => (orderResults = upsertById(orderResults, value))"

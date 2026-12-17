@@ -1,7 +1,7 @@
 // list / egress / labels / orderSpec / 时间工具单元测试
 import { describe, expect, it } from 'vitest'
-import type { Account, EgressProxy, Product } from '@/api/types'
-import { DIRECT_EGRESS_ID, assignEgressPreview, egressLabel, egressOptions, newEgressId } from './egress'
+import type { Account, EgressExit, EgressProxy, Product } from '@/api/types'
+import { DIRECT_EGRESS_ID, assignEgressPreview, assignableExitIds, egressLabel, egressOptions, mergeProxyExits, newEgressId } from './egress'
 import { formatInterval, hasTime, isRecent } from './format'
 import { accountStatusMeta, metaOf, notifyResultMeta } from './labels'
 import { removeById, upsertById } from './list'
@@ -24,35 +24,76 @@ describe('upsertById / removeById', () => {
 })
 
 describe('egress', () => {
-  const proxies: EgressProxy[] = [
-    { id: 'p1', name: 'dmit LA', url: '', enabled: true },
-    { id: 'p2', name: '', url: '', enabled: false },
+  const exits: EgressExit[] = [
+    { id: 'direct', name: '直连', kind: 'direct', enabled: true },
+    { id: 'p1', name: 'dmit LA', kind: 'proxy', enabled: true },
+    { id: 'p2', name: '', kind: 'proxy', enabled: false },
+    { id: 'sub-ab12', name: '机场A', kind: 'group', enabled: true, group: 'ab12', group_name: '机场A' },
+    { id: 'node-1', name: '香港 01', kind: 'node', enabled: true, group: 'ab12', group_name: '机场A' },
+    { id: 'node-2', name: '日本 02', kind: 'node', enabled: false, group: 'ab12', group_name: '机场A' },
+    { id: 'node-m', name: 'my vless', kind: 'node', enabled: true },
   ]
-  it('builds options with direct first and disabled proxies', () => {
-    expect(egressOptions(proxies)).toEqual([
-      { label: '直连（本服务器出口）', value: DIRECT_EGRESS_ID },
-      { label: 'dmit LA', value: 'p1', disabled: false },
-      { label: 'p2', value: 'p2', disabled: true },
+  it('builds grouped options: direct, proxies, one group per subscription, manual nodes', () => {
+    expect(egressOptions(exits)).toEqual([
+      { type: 'group', key: 'direct', label: '直连', children: [{ label: '直连（本服务器出口）', value: DIRECT_EGRESS_ID, disabled: false }] },
+      {
+        type: 'group',
+        key: 'proxy',
+        label: '自建代理',
+        children: [
+          { label: 'dmit LA', value: 'p1', disabled: false },
+          { label: 'p2', value: 'p2', disabled: true },
+        ],
+      },
+      {
+        type: 'group',
+        key: 'sub:ab12',
+        label: '订阅：机场A',
+        children: [
+          { label: '整组：机场A（自动换节点）', value: 'sub-ab12', disabled: false },
+          { label: '香港 01', value: 'node-1', disabled: false },
+          { label: '日本 02', value: 'node-2', disabled: true },
+        ],
+      },
+      { type: 'group', key: 'manual', label: '手动导入节点', children: [{ label: 'my vless', value: 'node-m', disabled: false }] },
+    ])
+  })
+  it('always offers direct even before exits load', () => {
+    expect(egressOptions([])).toEqual([
+      { type: 'group', key: 'direct', label: '直连', children: [{ label: '直连（本服务器出口）', value: DIRECT_EGRESS_ID, disabled: false }] },
     ])
   })
   it('labels ids', () => {
-    expect(egressLabel(DIRECT_EGRESS_ID, proxies)).toBe('直连')
-    expect(egressLabel('p1', proxies)).toBe('dmit LA')
-    expect(egressLabel('gone', proxies)).toBe('gone')
+    expect(egressLabel(DIRECT_EGRESS_ID, exits)).toBe('直连')
+    expect(egressLabel('p1', exits)).toBe('dmit LA')
+    expect(egressLabel('p2', exits)).toBe('p2')
+    expect(egressLabel('sub-ab12', exits)).toBe('机场A（整组）')
+    expect(egressLabel('node-1', exits)).toBe('香港 01')
+    expect(egressLabel('gone', exits)).toBe('gone')
+  })
+  it('merges unsaved form proxies into exits after direct', () => {
+    const proxies: EgressProxy[] = [{ id: 'p9', name: 'new', url: '', enabled: true }]
+    expect(mergeProxyExits(exits, proxies).map((x) => x.id)).toEqual(['direct', 'p9', 'sub-ab12', 'node-1', 'node-2', 'node-m'])
+    expect(mergeProxyExits([], proxies).map((x) => x.id)).toEqual(['direct', 'p9'])
+  })
+  it('lists assignable exits: enabled proxies and nodes only', () => {
+    expect(assignableExitIds(exits)).toEqual(['p1', 'node-1', 'node-m'])
   })
   it('generates unique ids avoiding direct and existing ones', () => {
+    const proxies: EgressProxy[] = [{ id: 'p1', name: '', url: '', enabled: true }]
     const queue = ['direct', 'p1', 'fresh']
     expect(newEgressId(proxies, () => queue.shift()!)).toBe('fresh')
     expect(newEgressId([])).toMatch(/^[0-9a-f]{8}$/)
   })
-  it('assigns proxies 1-to-1 when proxies >= accounts and splits evenly when fewer', () => {
-    const fullProxies: EgressProxy[] = [
-      { id: 'p1', name: 'dmit LA', url: '', enabled: true },
-      { id: 'p2', name: 'zouter', url: '', enabled: true },
-      { id: 'p3', name: 'bero', url: '', enabled: true },
-      { id: 'off', name: 'disabled', url: '', enabled: false },
+  it('assigns exits 1-to-1 when exits >= accounts and splits evenly when fewer', () => {
+    const fullExits: EgressExit[] = [
+      { id: 'p1', name: 'dmit LA', kind: 'proxy', enabled: true },
+      { id: 'p2', name: 'zouter', kind: 'proxy', enabled: true },
+      { id: 'p3', name: 'bero', kind: 'proxy', enabled: true },
+      { id: 'off', name: 'disabled', kind: 'proxy', enabled: false },
+      { id: 'sub-x', name: '机场', kind: 'group', enabled: true, group: 'x', group_name: '机场' },
     ]
-    const oneToOne = assignEgressPreview(['a1', 'a2', 'a3'], ['p1', 'p2', 'p3', 'off'], [], [], fullProxies)
+    const oneToOne = assignEgressPreview(['a1', 'a2', 'a3'], ['p1', 'p2', 'p3', 'off'], [], [], fullExits)
     expect(oneToOne.assignments.map((x) => [x.accountId, x.egressId])).toEqual([
       ['a1', 'p1'],
       ['a2', 'p2'],
@@ -61,14 +102,19 @@ describe('egress', () => {
     expect(oneToOne.summary).toContain('3 路并行')
     expect(oneToOne.summary).toContain('1 对 1')
 
-    const split = assignEgressPreview(['a1', 'a2', 'a3', 'a4'], ['p1', 'p2'], [], [], fullProxies)
+    const split = assignEgressPreview(['a1', 'a2', 'a3', 'a4'], ['p1', 'p2'], [], [], fullExits)
     expect(split.assignments.map((x) => x.egressId)).toEqual(['p1', 'p2', 'p1', 'p2'])
     expect(split.summary).toContain('均匀分配')
     expect(split.summary).toContain('每口 2 号')
 
-    const inherited = assignEgressPreview(['a1', 'a2'], [], ['p2'], ['p1'], fullProxies)
+    const inherited = assignEgressPreview(['a1', 'a2'], [], ['p2'], ['p1'], fullExits)
     expect(inherited.assignments.map((x) => x.egressId)).toEqual(['p2', 'p2'])
     expect(inherited.summary).toContain('共用出口')
+
+    // 整组出口视为一个出口
+    const group = assignEgressPreview(['a1', 'a2'], ['sub-x'], [], [], fullExits)
+    expect(group.assignments.map((x) => x.egressLabel)).toEqual(['机场（整组）', '机场（整组）'])
+    expect(group.summary).toContain('共用出口「机场（整组）」')
   })
 })
 

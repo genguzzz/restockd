@@ -497,6 +497,83 @@ export interface EgressTestResult {
   error?: string
 }
 
+/** 可选出口（GET /api/egress）：直连 → 自建代理 → 每个订阅（整组 + 节点）→ 手动导入节点 */
+export interface EgressExit {
+  id: string
+  name: string
+  kind: 'direct' | 'proxy' | 'node' | 'group'
+  enabled: boolean
+  /** 节点（及整组出口）所属订阅 ID；手动导入的节点为空 */
+  group?: string
+  group_name?: string
+}
+
+/** 代理订阅池：内嵌 sing-box，每个节点占一个本地回环端口，作为出口使用 */
+export interface ProxyPoolState {
+  status: { running: boolean; version: string; error?: string; nodes: number; started_at?: string }
+  subscriptions: ProxySubscription[]
+  nodes: ProxyNode[]
+}
+
+/** 订阅流量（字节，来自 subscription-userinfo）；expire 为 Unix 秒，0 为不过期 */
+export interface ProxyTraffic {
+  upload: number
+  download: number
+  total: number
+  expire: number
+}
+
+export interface ProxySubscription {
+  id: string
+  name: string
+  url_masked: string
+  enabled: boolean
+  /** 自动更新间隔（小时），0 为仅手动 */
+  update_hours: number
+  /** 下载订阅用的出口 ID，空为直连 */
+  egress: string
+  /** 整个订阅作为一个出口（节点间自动换）时的出口 ID，如 sub-ab12 */
+  group_id: string
+  updated_at?: string
+  last_error?: string
+  node_count: number
+  traffic?: ProxyTraffic
+}
+
+export interface ProxySubscriptionInput {
+  name: string
+  /** 编辑时留空表示不修改 */
+  url: string
+  update_hours: number
+  enabled: boolean
+  egress: string
+}
+
+export interface ProxyNodeTest {
+  ok: boolean
+  ms?: number
+  ip?: string
+  loc?: string
+  error?: string
+  tested_at: string
+}
+
+export interface ProxyNode {
+  /** 出口 ID，如 node-1a2b3c4d5e */
+  id: string
+  name: string
+  /** vless / vmess / trojan / ss / hysteria2 / tuic / anytls / socks / http */
+  type: string
+  server: string
+  port: number
+  /** 订阅 ID，手动导入为 manual */
+  source: string
+  source_name: string
+  enabled: boolean
+  local_port: number
+  test?: ProxyNodeTest
+}
+
 export interface ProductPollResult {
   ok: boolean
   scope: 'product' | 'site'
@@ -526,6 +603,8 @@ export interface StreamEvents {
   account: Account
   /** 检查更新的结果变化（发现新版本等） */
   update: UpdateInfo
+  /** 代理订阅 / 节点 / sing-box 状态变化，数据为完整状态 */
+  proxypool: ProxyPoolState
 }
 
 /** GitHub 上的一个正式版本 */

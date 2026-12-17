@@ -153,6 +153,17 @@ POST <external_url>   Authorization: Bearer <token>
 
 `image` 的 `token` 是识别出的字符；`click` 表示站点只认真实点击该按钮生成的 token（见 turnstile-solver 的点击模式）。
 
+## 代理订阅
+
+「设置 → 代理订阅」可以添加机场订阅或粘贴节点链接（vless / vmess / trojan / ss / hysteria2 / tuic / anytls 等）。
+restockd 内置 sing-box（不需要另装），每个节点变成一个出口，每个订阅还有一个「整组」出口（按顺序用组内节点，出问题自动换下一个）；
+在站点、关注或默认出口优先级里直接选。订阅按设定的间隔自动更新，节点 ID 与本机端口不变。
+
+- 节点入站只监听 `127.0.0.1`，端口从 23000 起（`RESTOCKD_PROXY_PORT_BASE` 可改），注意别和本机其它服务冲突。
+- Docker 部署时 FlareSolverr 在另一个容器里，连不到 restockd 容器的 `127.0.0.1`：走 FlareSolverr 的站点（Cloudflare 整站质询）
+  请选自建代理出口，或把 FlareSolverr 与 restockd 放在同一网络命名空间。
+- 从源码构建需要带上 `-tags with_quic,with_utls`（`make` 已带），否则 Hysteria2 / TUIC / REALITY 节点启动不了。
+
 ## 注意
 
 - `cf_clearance` 绑定 UA 与出口 IP：在本机浏览器复制的 Cookie 放到服务器上通常无效，Cloudflare 站点请用 FlareSolverr。
