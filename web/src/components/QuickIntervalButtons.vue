@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// 轮询间隔快捷按钮（1 / 3 分钟）
+// 轮询间隔快捷按钮
 import { NButton, NSpace } from 'naive-ui'
 import { formatInterval } from '@/utils/format'
 
-const QUICK_INTERVALS_SEC = [60, 180]
+const QUICK_INTERVALS_SEC = [15, 30, 60, 180]
 
 withDefaults(defineProps<{ value: number; size?: 'tiny' | 'small'; disabled?: boolean }>(), {
   size: 'tiny',

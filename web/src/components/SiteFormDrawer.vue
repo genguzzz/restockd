@@ -27,6 +27,7 @@ import { useProductHiding } from '@/composables/useProductHiding'
 import { toSiteInput, upsertSite, useProviders, useSites } from '@/composables/useSites'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { challengeKindMeta, metaOf } from '@/utils/labels'
+import { alignInterval } from '@/utils/format'
 import { URL_TEXT } from '@/utils/placeholders'
 import { siteTagDef, tagCounts, tagSelectOptions } from '@/utils/siteTags'
 import { renderTagChip, renderTagOption } from '@/utils/siteTagRender'
@@ -80,10 +81,11 @@ const selectedHints = computed(() => (form.value.tags ?? []).map((tag) => siteTa
 
 const selectedProvider = computed<ProviderMeta | undefined>(() => providerOf(form.value.kind))
 // Provider 的建议间隔只是提示，不限制输入
-const intervalHint = computed<string | undefined>(() => {
+const intervalHint = computed<string>(() => {
+  const base = '自动取到能对齐整点的间隔：1 分钟内为 60 的约数（1/2/3/4/5/6/10/12/15/20/30 秒）'
   const provider = selectedProvider.value
-  if (!provider?.suggested_interval_sec) return undefined
-  return `建议不短于 ${provider.suggested_interval_sec} 秒（仅提示，不限制）：${provider.interval_note ?? ''}`
+  if (!provider?.suggested_interval_sec) return base
+  return `${base}。建议不短于 ${provider.suggested_interval_sec} 秒（仅提示，不限制）：${provider.interval_note ?? ''}`
 })
 const providerOptions = computed<SelectOption[]>(() => providers.value.map((item) => ({ label: `${item.name}（${item.kind}）`, value: item.kind })))
 const { options: egressSelectOptions } = useEgressExits()
@@ -110,6 +112,10 @@ const onKindChange = (kind: string) => {
 
 const setIntervalSec = (value: number | null) => {
   if (value !== null) form.value.interval_sec = value
+}
+// 输入完成后规约到能对齐整点网格的最近取值（如 14 → 15 秒、45 → 30 秒、70 → 60 秒）
+const snapInterval = () => {
+  form.value.interval_sec = alignInterval(form.value.interval_sec)
 }
 
 watch(
@@ -203,7 +209,7 @@ const submit = async () => {
         </n-form-item>
         <SchemaForm v-if="selectedProvider" v-model="form.config" :fields="selectedProvider.config_fields" />
         <n-form-item label="轮询间隔" :feedback="intervalHint">
-          <n-input-number :value="form.interval_sec" :min="1" :precision="0" style="width: 100%" @update:value="setIntervalSec">
+          <n-input-number :value="form.interval_sec" :min="1" :precision="0" style="width: 100%" @update:value="setIntervalSec" @blur="snapInterval">
             <template #suffix>秒</template>
           </n-input-number>
           <QuickIntervalButtons

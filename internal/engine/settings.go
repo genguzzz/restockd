@@ -84,14 +84,14 @@ type PollingSettings struct {
 
 func (p PollingSettings) idle() time.Duration {
 	if p.IdleIntervalSec > 0 {
-		return time.Duration(p.IdleIntervalSec) * time.Second
+		return time.Duration(domain.AlignInterval(p.IdleIntervalSec)) * time.Second
 	}
 	return defaultIdleInterval
 }
 
 func (p PollingSettings) viewer() time.Duration {
 	if p.ViewerIntervalSec > 0 {
-		return time.Duration(p.ViewerIntervalSec) * time.Second
+		return time.Duration(domain.AlignInterval(p.ViewerIntervalSec)) * time.Second
 	}
 	return defaultViewerInterval
 }

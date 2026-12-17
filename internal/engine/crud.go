@@ -35,6 +35,7 @@ func (e *Engine) SaveSite(ctx context.Context, site domain.Site) (domain.Site, e
 		return domain.Site{}, err
 	}
 	site.Tags = tags
+	site.IntervalSec = domain.AlignInterval(site.IntervalSec)
 	for _, field := range meta.ConfigFields {
 		if field.Required && strings.TrimSpace(site.Config[field.Key]) == "" {
 			return domain.Site{}, invalidf("config %s (%s) is required", field.Key, field.Label)

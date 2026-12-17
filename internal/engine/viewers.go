@@ -111,7 +111,7 @@ func (e *Engine) siteWatched(ctx context.Context, siteID string) bool {
 	return false
 }
 
-// siteInterval 当前应使用的轮询间隔；降频值不会低于站点自身配置与 Provider 下限。
+// siteInterval 当前应使用的轮询间隔；降频值不会低于站点自身配置。
 func (e *Engine) siteInterval(ctx context.Context, runner *siteRunner) (time.Duration, bool) {
 	base := provider.EffectiveInterval(runner.provider.Meta(), runner.site)
 	if e.siteWatched(ctx, runner.site.ID) {

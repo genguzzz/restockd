@@ -329,9 +329,10 @@ func List() []Meta {
 	return out
 }
 
-// EffectiveInterval 站点轮询间隔：用户设置多少就是多少，未设置时用 Provider 默认值。
+// EffectiveInterval 站点轮询间隔：按用户设置（规约到能对齐时间网格的取值，见 domain.AlignInterval），
+// 没有下限；未设置时用 Provider 默认值。
 func EffectiveInterval(meta Meta, site domain.Site) time.Duration {
-	interval := time.Duration(site.IntervalSec) * time.Second
+	interval := time.Duration(domain.AlignInterval(site.IntervalSec)) * time.Second
 	if interval <= 0 {
 		interval = meta.DefaultInterval
 	}

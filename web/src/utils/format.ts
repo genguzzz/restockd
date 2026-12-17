@@ -100,6 +100,19 @@ export function hasTime(value: string | null | undefined): value is string {
 }
 
 // 轮询间隔：整小时 / 整分钟优先，如 "1 小时"、"3 分钟"、"90 秒"
+// 把轮询间隔（秒）规约到能对齐时间网格的最近取值（与后端 domain.AlignInterval 一致）：
+// 不足 1 分钟取 60 的约数，1 分钟到 1 小时取整除 60 的分钟数，更长取整除 24 的小时数；等距取较短的。
+export function alignInterval(sec: number): number {
+  if (!(sec > 0)) return sec
+  const [unit, period] = sec >= 3600 ? [3600, 24] : sec >= 60 ? [60, 60] : [1, 60]
+  let best = unit
+  for (let n = 1; n <= period; n++) {
+    if (period % n !== 0) continue
+    if (Math.abs(sec - n * unit) < Math.abs(sec - best)) best = n * unit
+  }
+  return best
+}
+
 export function formatInterval(sec: number): string {
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600} 小时`
   if (sec >= 60 && sec % 60 === 0) return `${sec / 60} 分钟`
