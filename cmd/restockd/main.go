@@ -36,6 +36,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/panstar"
 	_ "github.com/genguzzz/restockd/internal/provider/paymenter"
 	_ "github.com/genguzzz/restockd/internal/provider/ppflight"
+	_ "github.com/genguzzz/restockd/internal/provider/sixclouds"
 	_ "github.com/genguzzz/restockd/internal/provider/usvps24"
 	_ "github.com/genguzzz/restockd/internal/provider/v6vps"
 	_ "github.com/genguzzz/restockd/internal/provider/vmiss"

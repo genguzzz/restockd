@@ -160,11 +160,66 @@ func (p *Provider) fetchCategory(ctx context.Context, env provider.Env, category
 	if isStepStore(doc.Selection) {
 		return p.walkStepStore(ctx, env, category, pageURL, doc, resp.Body)
 	}
-	products := p.parseListing(doc, category, pageURL)
+	products, hasCheckout := p.parseListing(doc, category, pageURL)
 	if len(products) == 0 {
 		return nil, fmt.Errorf("paymenter: no products found at %s (title %q)", pageURL, htmlutil.Title(resp.Body))
 	}
+	if !hasCheckout {
+		// 页面上没有任何结账链接：可能整个分类售罄，也可能主题不显示结账按钮；逐个查看商品详情页的库存徽标
+		for i := range products {
+			if products[i].Stock.Reason != "" {
+				continue
+			}
+			stock, err := p.fetchDetailStock(ctx, env, products[i].URL)
+			if err != nil {
+				return nil, fmt.Errorf("product %s: %w", products[i].ID, err)
+			}
+			products[i].Stock = stock
+		}
+	}
 	return products, nil
+}
+
+// fetchDetailStock 读取商品详情页的库存徽标（"已售罄" / "Out of stock" / "有現貨" / "5 in stock"）。
+func (p *Provider) fetchDetailStock(ctx context.Context, env provider.Env, pageURL string) (domain.Stock, error) {
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
+	if err != nil {
+		return domain.Stock{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return domain.Stock{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: pageURL}
+	}
+	doc, err := htmlutil.Parse(resp.Body)
+	if err != nil {
+		return domain.Stock{}, err
+	}
+	return parseDetailStock(doc.Selection), nil
+}
+
+// parseDetailStock 详情页里商品标题上方的库存徽标；没有售罄徽标即视为有货（不限库存的商品不显示徽标）。
+func parseDetailStock(sel *goquery.Selection) domain.Stock {
+	stock := domain.Stock{Status: domain.StockIn, Reason: "detail page"}
+	sel.Find("main span").EachWithBreak(func(_ int, span *goquery.Selection) bool {
+		text := htmlutil.CleanText(span.Text())
+		if text == "" || len([]rune(text)) > 80 {
+			return true
+		}
+		if soldOutPattern.MatchString(text) {
+			zero := 0
+			stock = domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: text}
+			return false
+		}
+		if m := qtyPattern.FindStringSubmatch(text); m != nil {
+			if qty, err := strconv.Atoi(m[1]); err == nil {
+				stock = domain.Stock{Status: domain.StockIn, Qty: &qty, Reason: text}
+				if qty == 0 {
+					stock.Status = domain.StockOut
+				}
+			}
+		}
+		return true
+	})
+	return stock
 }
 
 // ---- 分步选购商店（Livewire） ----
@@ -346,7 +401,7 @@ type location struct {
 }
 
 var (
-	soldOutPattern = regexp.MustCompile(`(?i)sold\s*out|out\s*of\s*stock|unavailable`)
+	soldOutPattern = regexp.MustCompile(`(?i)sold\s*out|out\s*of\s*stock|unavailable|售罄|缺[货貨]|無貨|无货`)
 	inStockPattern = regexp.MustCompile(`(?i)available|in\s*stock|low\s*stock|left`)
 	qtyPattern     = regexp.MustCompile(`(?i)(\d+)\s*(?:left|in\s*stock|available)`)
 	sizePattern    = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(T|G|M)B?`)
@@ -520,11 +575,14 @@ func parsePlanStock(card *goquery.Selection, regionSoldOut bool) domain.Stock {
 // ---- 普通 Paymenter 分类页 ----
 
 // parseListing 普通分类页：每个 /products/<分类>/<商品> 链接对应一张商品卡片。
-func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string) []domain.Product {
+// Paymenter 默认主题只给可购买的商品渲染 /products/<分类>/<商品>/checkout 链接：页面上只要出现过结账链接，
+// 没有结账链接的卡片即视为售罄。hasCheckout 表示页面上是否出现过结账链接。
+func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string) (products []domain.Product, hasCheckout bool) {
 	prefix := "/products/" + category + "/"
 	now := time.Now().UTC()
 	var out []domain.Product
 	seen := map[string]bool{}
+	checkout := map[string]bool{}
 	doc.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
 		href := htmlutil.Resolve(p.baseURL+"/", a.AttrOr("href", ""))
 		parsed, err := url.Parse(href)
@@ -532,6 +590,10 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 			return
 		}
 		slug := strings.Trim(strings.TrimPrefix(parsed.Path, prefix), "/")
+		if base, ok := strings.CutSuffix(slug, "/checkout"); ok && base != "" && !strings.Contains(base, "/") {
+			checkout[base] = true
+			return
+		}
 		if slug == "" || strings.Contains(slug, "/") || seen[slug] {
 			return
 		}
@@ -571,7 +633,8 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 				}
 			}
 		}
-		if priceText := moneyPattern.FindString(text); priceText != "" {
+		// 去掉商品名再找价格，避免名称里的数字（如 "Bromine 2445 £11.99"）被当成金额
+		if priceText := moneyPattern.FindString(strings.Replace(text, name, "", 1)); priceText != "" {
 			if money, ok := parseMoney(priceText, p.currency); ok {
 				cycle := cmp.Or(htmlutil.ParseCycle(text), domain.CycleMonthly)
 				prod.Prices = []domain.Price{{Cycle: cycle, Amount: money, Setup: domain.Money{Currency: money.Currency}}}
@@ -579,7 +642,15 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 		}
 		out = append(out, prod)
 	})
-	return out
+	if len(checkout) > 0 {
+		for i := range out {
+			if !checkout[out[i].ID] && out[i].Stock.Status != domain.StockOut {
+				zero := 0
+				out[i].Stock = domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "no checkout link"}
+			}
+		}
+	}
+	return out, len(checkout) > 0
 }
 
 var (

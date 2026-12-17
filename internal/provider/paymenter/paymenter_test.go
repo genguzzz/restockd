@@ -145,7 +145,7 @@ func TestParseListingStandardTheme(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	products := p.parseListing(doc, "vps", "https://shop.example/products/vps")
+	products, _ := p.parseListing(doc, "vps", "https://shop.example/products/vps")
 	if len(products) != 2 {
 		t.Fatalf("got %d", len(products))
 	}
