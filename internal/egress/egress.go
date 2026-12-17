@@ -390,7 +390,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	var err error
 	for i, route := range candidates {
 		resp, err = c.attempt(ctx, session, req, route)
-		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && isTransientGateway(resp)) {
+		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && (isTransientGateway(resp) || fetch.IsEmptyPage(resp))) {
 			fetch.NoteRoute(ctx, route.ID)
 			return resp, nil
 		}
@@ -575,6 +575,11 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 	if idempotent(req.Method) && (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) {
 		c.Health.cool(coolKey{site: c.SiteID, route: route.ID, scope: hostOf(req.URL)}, challengeCooldown)
 		return "cloudflare blocked", true
+	}
+	if err == nil && idempotent(req.Method) && fetch.IsEmptyPage(resp) {
+		// GET 拿到空白文档：源站按 IP 丢弃了请求（LowEndRack），按拦截处理。
+		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
+		return "blocked by empty page", true
 	}
 	if idempotent(req.Method) && isTransientGateway(resp) {
 		return fmt.Sprintf("http %d", resp.StatusCode), true

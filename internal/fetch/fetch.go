@@ -293,6 +293,10 @@ func Classify(resp *Response) error {
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return &RateLimitError{RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
+	if IsWAFBlockPage(resp) {
+		// 先于 Cloudflare 判断：站点在 CF 后面时拦截页也带 challenge-platform 脚本。
+		return &BlockedError{Kind: "waf", URL: resp.URL}
+	}
 	if IsCloudflareChallenge(resp) {
 		return &ChallengeError{Kind: "cloudflare", URL: resp.URL}
 	}
@@ -300,6 +304,28 @@ func Classify(resp *Response) error {
 		return &BlockedError{Kind: "anubis", URL: resp.URL}
 	}
 	return nil
+}
+
+// IsWAFBlockPage 识别站点自带 WAF 的 IP 拦截页（如云悠「You are blocked」）。
+// 经 FlareSolverr 取时状态码可能是 200，所以只看标题。
+func IsWAFBlockPage(resp *Response) bool {
+	if resp == nil {
+		return false
+	}
+	head := resp.Body
+	if len(head) > 16<<10 {
+		head = head[:16<<10]
+	}
+	return bytes.Contains(head, []byte("<title>You are blocked")) || bytes.Contains(head, []byte("你的请求已被屏蔽"))
+}
+
+// IsEmptyPage 识别浏览器渲染出的空白文档：源站按 IP 丢弃请求时 FlareSolverr 返回的就是它（LowEndRack）。
+// 不放进 Classify：WHMCS 的 ajax POST 成功时也可能是空文档，只有 GET 才能当成被拦（见 egress）。
+func IsEmptyPage(resp *Response) bool {
+	if resp == nil {
+		return false
+	}
+	return string(bytes.TrimSpace(resp.Body)) == "<html><head></head><body></body></html>"
 }
 
 // IsAnubisWall 识别 Anubis 反爬页（工作量证明质询，按 IP 打分；被盯上的出口直接 403）。

@@ -420,6 +420,23 @@ func TestFallbackOnBlocked(t *testing.T) {
 	}
 }
 
+// GET 拿到空白文档（源站按 IP 丢弃，LowEndRack）换出口并冷却；POST 的空文档可能是正常结果，不换。
+func TestFallbackOnEmptyPage(t *testing.T) {
+	c := &Client{SiteID: "lowendrack", Health: NewHealth()}
+	empty := &fetch.Response{StatusCode: http.StatusOK, Body: []byte("<html><head></head><body></body></html>")}
+	get := &fetch.Request{Method: http.MethodGet, URL: "https://lowendrack.com/order/main/index/order"}
+	if reason, ok := c.fallbackReason(context.Background(), get, Route{ID: "direct"}, empty, nil); !ok || reason != "blocked by empty page" {
+		t.Fatalf("GET: got %q %v, want fallback", reason, ok)
+	}
+	if c.Health.Cooling("lowendrack", "direct", get.URL) <= 0 {
+		t.Fatal("empty-page route should be cooling")
+	}
+	post := &fetch.Request{Method: http.MethodPost, URL: "https://example.com/cart.php?a=confproduct"}
+	if reason, ok := c.fallbackReason(context.Background(), post, Route{ID: "direct"}, empty, nil); ok {
+		t.Fatalf("POST: got fallback %q", reason)
+	}
+}
+
 func TestDirectModeAutoSolvesCFReplaysWithChromeAndSharesClearance(t *testing.T) {
 	clearances := NewClearanceCache()
 	var stdCalls, chromeCalls atomic.Int32
