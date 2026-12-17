@@ -251,7 +251,13 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 			return
 		}
 		product := domain.Product{ID: match[1], Group: group, Category: []string{groupTitle}, FetchedAt: now, URL: pageURL}
-		product.Name = htmlutil.CleanText(node.Find(".package-title, .product-title, .nhb-plan-name, [id$='-name'], header span, h3, h4").First().Text())
+		orderButton := node.Find("a.btn-order-now, [id$='-order-button'], .nhb-plan-cta a").First()
+		// 旧版 standard_cart 卡片 id 是序号（product1、product2…），真实 pid 只在 cart.php?a=add&pid=N 按钮里；
+		// 有 pid 时以它为准，否则多个商品组的序号会撞 ID，锁单也会加错商品。
+		if pid := legacyPIDPattern.FindStringSubmatch(orderButton.AttrOr("href", "")); pid != nil {
+			product.ID = pid[1]
+		}
+		product.Name = htmlutil.CleanText(node.Find(".package-title, .product-title, .nhb-plan-name, .plan-name, [id$='-name'], header span, h3, h4").First().Text())
 		product.Prices = p.parsePrices(node)
 		product.Specs = parseSpecs(node)
 		parsedLocation := product.Specs.Location
@@ -261,7 +267,7 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 		product.Region = htmlutil.NormalizeRegion(parsedLocation, product.Name, groupTitle, p.location)
 		product.Line = htmlutil.InferLine(product.Name, groupTitle, product.Specs.IPType, parsedLocation, p.location, group)
 		product.Stock = parseStock(node)
-		if href := node.Find("a.btn-order-now, .nhb-plan-cta a").First().AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
+		if href := orderButton.AttrOr("href", ""); href != "" && !strings.HasPrefix(href, "#") {
 			product.URL = htmlutil.Resolve(pageURL, href)
 		}
 		if product.Name != "" {
@@ -300,7 +306,7 @@ func parseGroupTitle(doc *goquery.Document, fallback string) string {
 }
 
 func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
-	amountText := node.Find(".price-amount, .price span.price, .product-pricing .price, .nhb-plan-price, [id$='-price']").First().Text()
+	amountText := node.Find(".price-amount, .price span.price, .product-pricing .price, .nhb-plan-price, .plan-price, [id$='-price']").First().Text()
 	if strings.TrimSpace(amountText) == "" {
 		amountText = node.Find(".product-pricing, .price").First().Text()
 	}
@@ -311,7 +317,7 @@ func (p *Provider) parsePrices(node *goquery.Selection) []domain.Price {
 	cycleNode := node.Find(".price-cycle, .billing-cycle")
 	cycleText := cycleNode.First().Text()
 	if strings.TrimSpace(cycleText) == "" {
-		cycleText = node.Find(".product-pricing, .nhb-plan-price, [id$='-price']").First().Text()
+		cycleText = node.Find(".product-pricing, .nhb-plan-price, .plan-price, [id$='-price']").First().Text()
 	}
 	cycle := htmlutil.ParseCycle(cycleText)
 	if cycle == "" {
@@ -335,7 +341,7 @@ var (
 	ipv4Pattern      = regexp.MustCompile(`(?i)^(.*ipv4.*)$`)
 	unlimitedPattern = regexp.MustCompile(`(?i)^(.*(?:unlimited.*traffic|traffic.*unlimited).*)$`)
 	// 「标签：数值」或「标签 数值」写法（中文主题常见：内存：512MB、内存 1 GB、月流量 2T、线路 美国 AT&T 家宽）。
-	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|RAM|Memory)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
+	ramLabelPattern      = regexp.MustCompile(`(?i)^(?:内存|v?RAM|Memory)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(MB|GB|G|M)\b`)
 	trafficLabelPattern  = regexp.MustCompile(`(?i)^(?:月?流量|Traffic|Transfer|Bandwidth Quota)\s*(?:[：:]\s*|\s+)(\d+(?:\.\d+)?)\s*(GB|TB|G|T)\b`)
 	locationLabelPattern = regexp.MustCompile(`(?i)^(?:位置|机房|地区|线路|Location|Datacenter)\s*(?:[：:]\s*|\s+)(.+)$`)
 	ipLabelPattern       = regexp.MustCompile(`(?i)^(?:IPv4|IP)\s*[：:]\s*(.+)$`)
@@ -403,7 +409,7 @@ var specRules = []specRule{
 
 // parseSpecs 从特性列表逐行识别规格：每行跑一遍所有未设置字段的规则（一行可含多项），都没命中的行进入 Extra。
 func parseSpecs(node *goquery.Selection) domain.Specs {
-	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs").First().Html()
+	content, _ := node.Find(".package-content, .product-desc, .package-body, .nhb-plan-specs, .plan-specs").First().Html()
 	return parseSpecsHTML(content)
 }
 

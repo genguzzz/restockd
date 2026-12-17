@@ -1,0 +1,788 @@
+<html lang="en"><head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>Shopping Cart - bocchi.sh</title>
+    <!-- Styling -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&amp;display=swap" rel="stylesheet">
+<link href="/templates/bocchi/css/all.min.css?v=7b2378" rel="stylesheet">
+<link href="/templates/bocchi/css/theme.min.css?v=7b2378" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome.min.css" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome-solid.min.css" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome-regular.min.css" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome-light.min.css" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome-brands.min.css" rel="stylesheet">
+<link href="/assets/fonts/css/fontawesome-duotone.min.css" rel="stylesheet">
+<link href="/templates/bocchi/css/custom.css" rel="stylesheet">
+</head>
+<body data-phone-cc-input="1">
+    <header id="header" class="header">
+                <div class="topnav">
+                        <div class="navbar navbar-expand-xl navbar-light topnav-inner">
+                <a class="navbar-brand" href="/index.php">
+                                                                <img src="/assets/img/logo.png" alt="bocchi.sh" class="logo-img">
+                                    </a>
+                <ul class="navbar-nav toolbar">
+                                        <li class="nav-item">
+                        <a class="btn nav-link icon-btn cart-btn" href="/cart.php?a=view">
+                            <i class="far fa-shopping-cart fa-fw"></i>
+                                                            <span id="cartItemCount" class="w-hidden">0</span>
+                                                        <span class="sr-only">Shopping Cart</span>
+                        </a>
+                    </li>
+                    <li class="nav-item d-xl-none">
+                        <button class="btn nav-link icon-btn" type="button" data-toggle="collapse" data-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="navMenu">
+                            <span class="fas fa-bars fa-fw"></span>
+                        </button>
+                    </li>
+                </ul>
+                <div class="collapse navbar-collapse topnav-menu" id="mainNavbar">
+                                                                                <ul id="nav" class="navbar-nav topnav-primary">
+                            <li menuitemname="Home" class="d-block no-collapse" id="Primary_Navbar-Home">
+        <a class="" href="/index.php">
+                        Home
+                    </a>
+            </li>
+    <li menuitemname="Store" class="d-block dropdown no-collapse" id="Primary_Navbar-Store">
+        <a class=" dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" href="#">
+                        Store
+                    </a>
+                    <ul class="dropdown-menu">
+                                                <li menuitemname="Browse Products Services" class="dropdown-item" id="Primary_Navbar-Store-Browse_Products_Services">
+                        <a href="/store" class="dropdown-item px-2 py-0">
+                                                        Browse All
+                                                    </a>
+                    </li>
+                                                                <div class="dropdown-divider"></div>
+                                                                <li menuitemname="Dallas - Pulse Performance" class="dropdown-item" id="Primary_Navbar-Store-Dallas_-_Pulse_Performance">
+                        <a href="/store/dallas-pulse-performance" class="dropdown-item px-2 py-0">
+                                                        Dallas - Pulse Performance
+                                                    </a>
+                    </li>
+                                                                <li menuitemname="Tokyo - Pulse Performance" class="dropdown-item" id="Primary_Navbar-Store-Tokyo_-_Pulse_Performance">
+                        <a href="/store/tokyo-pulse-performance" class="dropdown-item px-2 py-0">
+                                                        Tokyo - Pulse Performance
+                                                    </a>
+                    </li>
+                                        </ul>
+            </li>
+    <li menuitemname="Announcements" class="d-block" id="Primary_Navbar-Announcements">
+        <a class="" href="/announcements">
+                        Announcements
+                    </a>
+            </li>
+    <li menuitemname="Knowledgebase" class="d-block" id="Primary_Navbar-Knowledgebase">
+        <a class="" href="/knowledgebase">
+                        Knowledgebase
+                    </a>
+            </li>
+    <li menuitemname="Network Status" class="d-block" id="Primary_Navbar-Network_Status">
+        <a class="" href="/serverstatus.php">
+                        Network Status
+                    </a>
+            </li>
+    <li menuitemname="Contact Us" class="d-block" id="Primary_Navbar-Contact_Us">
+        <a class="" href="/contact.php">
+                        Contact Us
+                    </a>
+            </li>
+            <li menuitemname="About Us" class="d-block" id="Theme_Navbar-About_Us">
+            <a href="https://bocchinetwork.com" target="_blank" rel="noopener noreferrer">
+                                About Us
+            </a>
+        </li>
+        <li class="d-none dropdown collapsable-dropdown">
+        <a class="dropdown-toggle" href="#" id="navbarDropdownMenu" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+            More
+        </a>
+        <ul class="collapsable-dropdown-menu dropdown-menu" aria-labelledby="navbarDropdownMenu">
+        </ul>
+    </li>
+                    </ul>
+                    <ul class="navbar-nav topnav-secondary">
+                            <li menuitemname="Account" class="d-block no-collapse dropdown no-collapse" id="Secondary_Navbar-Account">
+        <a class=" dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" href="#">
+                        Account
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-right">
+                                                <li menuitemname="Login" class="dropdown-item" id="Secondary_Navbar-Account-Login">
+                        <a href="/clientarea.php" class="dropdown-item px-2 py-0">
+                                                        Login
+                                                    </a>
+                    </li>
+                                                                <li menuitemname="Register" class="dropdown-item" id="Secondary_Navbar-Account-Register">
+                        <a href="/register.php" class="dropdown-item px-2 py-0">
+                                                        Register
+                                                    </a>
+                    </li>
+                                                                <div class="dropdown-divider"></div>
+                                                                <li menuitemname="Forgot Password?" class="dropdown-item" id="Secondary_Navbar-Account-Forgot_Password?">
+                        <a href="/password/reset" class="dropdown-item px-2 py-0">
+                                                        Forgot Password?
+                                                    </a>
+                    </li>
+                                        </ul>
+            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+                    </header>
+    <section id="main-body" class="main-body-cart">
+        <div class="main-body-inner">
+                            <nav class="page-crumb" aria-label="breadcrumb">
+                    <ol class="breadcrumb">
+            <li class="breadcrumb-item active" aria-current="page">
+                        Shopping Cart
+                    </li>
+    </ol>
+                </nav>
+                        <div class="primary-content">
+<link rel="stylesheet" type="text/css" href="/templates/orderforms/standard_cart/css/all.min.css?v=7b2378">
+<div id="order-standard_cart">
+    <div class="row">
+        <div class="cart-sidebar sidebar">
+                <div menuitemname="Categories" class="panel card card-sidebar mb-3 panel-sidebar">
+        <div class="panel-heading card-header">
+            <h3 class="panel-title">
+                                    <i class="fas fa-shopping-cart"></i>&nbsp;
+                Categories
+                <i class="fas fa-chevron-up card-minimise panel-minimise pull-right float-right"></i>
+            </h3>
+        </div>
+                    <div class="list-group collapsable-card-body">
+                                                            <a menuitemname="Dallas - Pulse Performance" href="/store/dallas-pulse-performance" class="list-group-item list-group-item-action" id="Secondary_Sidebar-Categories-Dallas_-_Pulse_Performance">
+                                                            <i class="fas fa-cloud"></i>&nbsp;
+                            Dallas - Pulse Performance
+                                                    </a>
+                                                                                <a menuitemname="Tokyo - Pulse Performance" href="/store/tokyo-pulse-performance" class="list-group-item list-group-item-action active" id="Secondary_Sidebar-Categories-Tokyo_-_Pulse_Performance">
+                                                            <i class="fas fa-cloud"></i>&nbsp;
+                            Tokyo - Pulse Performance
+                                                    </a>
+                                                </div>
+            </div>
+        <div menuitemname="Actions" class="panel card card-sidebar mb-3 panel-sidebar">
+        <div class="panel-heading card-header">
+            <h3 class="panel-title">
+                                    <i class="fas fa-plus"></i>&nbsp;
+                Actions
+                <i class="fas fa-chevron-up card-minimise panel-minimise pull-right float-right"></i>
+            </h3>
+        </div>
+                    <div class="list-group collapsable-card-body">
+                                                            <a menuitemname="View Cart" href="/cart.php?a=view" class="list-group-item list-group-item-action" id="Secondary_Sidebar-Actions-View_Cart">
+                                                            <i class="fas fa-shopping-cart fa-fw"></i>&nbsp;
+                            View Cart
+                                                    </a>
+                                                </div>
+            </div>
+            </div>
+        <div class="cart-body"><div class="group-banner is-placed">
+                    <h1 class="group-banner-title">Tokyo - Pulse Performance</h1>
+                                            <p class="group-banner-text">Pulse For Everything.</p>
+                                                                                    <ul class="group-banner-chips">                            <li class="group-banner-chip">AMD Ryzen™ 9950X · 5.7GHz</li>
+                                                                                                <li class="group-banner-chip">DDR5 RAM</li>
+                                                                                                <li class="group-banner-chip">PCIe Gen5 NVMe</li>
+                        </ul>                                                        </div>
+            <div class="header-lined">
+                <h1 class="font-size-36">
+                                            Tokyo - Pulse Performance
+                                    </h1>
+                                    <p>Pulse For Everything.</p>
+                            </div>
+            <div class="sidebar-collapsed">
+            <div class="panel card panel-default">
+                <div class="m-0 panel-heading card-header">
+        <h3 class="panel-title">
+                            <i class="fas fa-shopping-cart"></i>&nbsp;
+            Categories
+                    </h3>
+    </div>
+    <div class="panel-body card-body">
+        <form role="form">
+            <select class="form-control custom-select" onchange="selectChangeNavigate(this)">
+                                                    <option menuitemname="Dallas - Pulse Performance" value="/store/dallas-pulse-performance" class="list-group-item">
+                        Dallas - Pulse Performance
+                                            </option>
+                                                        <option menuitemname="Tokyo - Pulse Performance" value="/store/tokyo-pulse-performance" class="list-group-item" selected="selected">
+                        Tokyo - Pulse Performance
+                                            </option>
+                                                                                                            </select>
+        </form>
+    </div>
+            </div>
+            <div class="panel card panel-default">
+                <div class="m-0 panel-heading card-header">
+        <h3 class="panel-title">
+                            <i class="fas fa-plus"></i>&nbsp;
+            Actions
+                    </h3>
+    </div>
+    <div class="panel-body card-body">
+        <form role="form">
+            <select class="form-control custom-select" onchange="selectChangeNavigate(this)">
+                                                    <option menuitemname="View Cart" value="/cart.php?a=view" class="list-group-item">
+                        View Cart
+                                            </option>
+                                                                        <option value="" class="list-group-item" selected="">- Choose Another Category -</option>
+                            </select>
+        </form>
+    </div>
+            </div>
+</div>
+            <div class="products" id="products">
+                <div class="row row-eq-height">
+                                                                <div class="col-md-6">
+                        <div class="product clearfix" id="product13">
+                            <header>
+                                <span id="product13-name">TYO-Pulse 1</span>
+                                                                    <span class="qty">
+                                            0 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product13-description">
+                                        <strong>1 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>2GB</strong> DDR5 RAM<br>
+<strong>35GB</strong> Nvme<br>
+<strong>4TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product13-price">
+                                                                                                                    <span class="price">$7.49 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-1" class="btn btn-success btn-sm btn-order-now" id="product13-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product14">
+                            <header>
+                                <span id="product14-name">TYO-Pulse 2</span>
+                                                                    <span class="qty">
+                                            0 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product14-description">
+                                        <strong>2 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>4GB</strong> DDR5 RAM<br>
+<strong>60GB</strong> Nvme<br>
+<strong>8TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product14-price">
+                                                                                                                    <span class="price">$14.49 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-2" class="btn btn-success btn-sm btn-order-now" id="product14-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product17">
+                            <header>
+                                <span id="product17-name">TYO-Pulse 2 Pro</span>
+                                                                    <span class="qty">
+                                            1 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product17-description">
+                                        <strong>2 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>8GB</strong> DDR5 RAM<br>
+<strong>90GB</strong> Nvme<br>
+<strong>12TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product17-price">
+                                                                                                                    <span class="price">$23.49 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-2-pro" class="btn btn-success btn-sm btn-order-now" id="product17-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product15">
+                            <header>
+                                <span id="product15-name">TYO-Pulse 3</span>
+                                                                    <span class="qty">
+                                            1 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product15-description">
+                                        <strong>4 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>8GB</strong> DDR5 RAM<br>
+<strong>120GB</strong> Nvme<br>
+<strong>16TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product15-price">
+                                                                                                                    <span class="price">$28.49 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-3" class="btn btn-success btn-sm btn-order-now" id="product15-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product18">
+                            <header>
+                                <span id="product18-name">TYO-Pulse 3 Pro</span>
+                                                                    <span class="qty">
+                                            2 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product18-description">
+                                        <strong>4 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>16GB</strong> DDR5 RAM<br>
+<strong>180GB</strong> Nvme<br>
+<strong>20TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product18-price">
+                                                                                                                    <span class="price">$45.99 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-3-pro" class="btn btn-success btn-sm btn-order-now" id="product18-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                                                                    <div class="col-md-6">
+                        <div class="product clearfix" id="product16">
+                            <header>
+                                <span id="product16-name">TYO-Pulse 4</span>
+                                                                    <span class="qty">
+                                            1 Available
+                                        </span>
+                                                            </header>
+                            <div class="product-desc">
+                                                                    <p id="product16-description">
+                                        <strong>8 vCPU</strong> AMD Ryzen 9950X<br>
+<strong>16GB</strong> DDR5 RAM<br>
+<strong>240GB</strong> Nvme<br>
+<strong>24TB</strong> Monthly Transfer<br>
+<strong>1Gbps Shared Port<strong><br>
+<strong>IPv4 + IPv6 Included<strong><br>
+<strong>Manual S3 Backups</strong><br>
+<strong>Tokyo, JP</strong></strong></strong></strong></strong><br>
+                                    </p>
+                                                                <ul>
+                                                                    </ul>
+                            </div>
+                            <footer>
+                                <div class="product-pricing" id="product16-price">
+                                                                                                                    <span class="price">$56.49 USD</span>
+                                        <br>
+                                                                                    Monthly
+                                                                                <br>
+                                                                                                            </div>
+                                <a href="/store/tokyo-pulse-performance/tyo-pulse-4" class="btn btn-success btn-sm btn-order-now" id="product16-order-button">
+                                    <i class="fas fa-shopping-cart"></i>
+                                    Order Now
+                                </a>
+                            </footer>
+                        </div>
+                    </div>
+                                    </div>
+                <div class="row row-eq-height">
+                                                        </div>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="recommendationsModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="float-left pull-left">
+                                            Added to Cart
+                                    </h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">×</span></button>
+                <div class="clearfix"></div>
+            </div>
+            <div class="modal-body">
+                <div class="product-recommendations-container">
+    <div class="product-recommendations">
+                    <p>Based on this product, we recommend:</p>
+                    </div>
+</div>
+            </div>
+            <div class="modal-footer">
+                <a class="btn btn-primary" href="#" id="btnContinueRecommendationsModal" data-dismiss="modal" role="button">
+                    <span class="w-hidden hidden"><i class="fas fa-spinner fa-spin"></i>&nbsp;</span>Continue
+                </a>
+            </div>
+        </div>
+    </div>
+    <div class="product-recommendation clonable w-hidden hidden">
+        <div class="header">
+            <div class="cta">
+                <div class="price">
+                    <span class="w-hidden hidden">FREE!</span>
+                    <span class="breakdown-price"></span>
+                    <span class="setup-fee"><small>&nbsp;Setup Fee</small></span>
+                </div>
+                <button type="button" class="btn btn-sm btn-add">
+                    <span class="text">Add to Cart</span>
+                    <span class="arrow"><i class="fas fa-chevron-right"></i></span>
+                </button>
+            </div>
+            <div class="expander">
+                <i class="fas fa-chevron-right rotate" data-toggle="tooltip" data-placement="right" title="Click to learn more."></i>
+            </div>
+            <div class="content">
+                <div class="headline truncate"></div>
+                <div class="tagline truncate">
+                    A description (tagline) is not available for this product.
+                </div>
+            </div>
+        </div>
+        <div class="body clearfix"><p></p></div>
+    </div>
+</div>
+            </div>
+                                </div>    </section>
+    <footer id="footer" class="footer">
+        <div class="container">
+            <ul class="list-inline text-center float-lg-right">
+                                    <li class="list-inline-item">
+                        <button type="button" class="btn btn-sm btn-outline-light" data-toggle="modal" data-target="#modalChooseLanguage">
+                            <div class="d-inline-block align-middle">
+                                <div class="iti-flag us"></div>
+                            </div>
+                            English
+                            /
+                            $
+                            USD
+                        </button>
+                    </li>
+                            </ul>
+            <ul class="nav justify-content-center justify-content-lg-start">
+                <li class="nav-item">
+                    <a class="nav-link" href="/contact.php">
+                        Contact Us
+                    </a>
+                </li>
+                                    <li class="nav-item">
+                        <a class="nav-link" href="https://bocchi.sh/knowledgebase/1/Terms-and-Policies" target="_blank">Terms of Service</a>
+                    </li>
+                                                <li class="nav-item">
+                    <a class="nav-link" href="https://bocchinetwork.com" target="_blank" rel="noopener noreferrer">About Us</a>
+                </li>
+            </ul>
+            <p class="copyright mb-0">
+                Copyright © 2026 bocchi.sh. All Rights Reserved.
+            </p>
+        </div>
+    </footer>
+    <div id="fullpage-overlay" class="w-hidden" style="display: none;">
+        <div class="outer-wrapper">
+            <div class="inner-wrapper">
+                <img src="/assets/img/overlay-spinner.svg" alt="">
+                <br>
+                <span class="msg"></span>
+            </div>
+        </div>
+    </div>
+    <div class="modal system-modal fade" id="modalAjax" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"></h5>
+                    <button type="button" class="close" data-dismiss="modal">
+                        <span aria-hidden="true">×</span>
+                        <span class="sr-only">Close</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    Loading...
+                </div>
+                <div class="modal-footer">
+                    <div class="float-left loader">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                        Loading...
+                    </div>
+                    <button type="button" class="btn btn-default" data-dismiss="modal">
+                        Close
+                    </button>
+                    <button type="button" class="btn btn-primary modal-submit">
+                        Submit
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <form method="get" action="/store/tokyo-pulse-performance?">
+        <div class="modal modal-localisation" id="modalChooseLanguage" tabindex="-1" role="dialog">
+            <div class="modal-dialog modal-lg" role="document">
+                <div class="modal-content">
+                    <div class="modal-body">
+                        <button type="button" class="close text-light" data-dismiss="modal" aria-label="Close">
+                            <span aria-hidden="true">×</span>
+                        </button>
+                                                    <h5 class="h5 pt-5 pb-3">Choose language</h5>
+                            <div class="row item-selector">
+                                <input type="hidden" name="language" data-current="english" value="english">
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="arabic">
+                                            العربية
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="azerbaijani">
+                                            Azerbaijani
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="catalan">
+                                            Català
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="chinese">
+                                            中文
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="croatian">
+                                            Hrvatski
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="czech">
+                                            Čeština
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="danish">
+                                            Dansk
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="dutch">
+                                            Nederlands
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item active" data-value="english">
+                                            English
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="estonian">
+                                            Estonian
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="farsi">
+                                            Persian
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="french">
+                                            Français
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="german">
+                                            Deutsch
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="hebrew">
+                                            עברית
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="hungarian">
+                                            Magyar
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="italian">
+                                            Italiano
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="macedonian">
+                                            Macedonian
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="norwegian">
+                                            Norwegian
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="portuguese-br">
+                                            Português
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="portuguese">
+                                            Português
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="romanian">
+                                            Română
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="russian">
+                                            Русский
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="spanish">
+                                            Español
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="swedish">
+                                            Svenska
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="turkish">
+                                            Türkçe
+                                        </a>
+                                    </div>
+                                                                    <div class="col-4">
+                                        <a href="#" class="item" data-value="ukrainian">
+                                            Українська
+                                        </a>
+                                    </div>
+                                                            </div>
+                                                                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-default">Apply</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </form>
+    <form action="#" id="frmGeneratePassword">
+    <div class="modal fade" id="modalGeneratePassword">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h4 class="modal-title">
+                        Generate Password
+                    </h4>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">×</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger w-hidden" id="generatePwLengthError">
+                        Enter a number between 12 and 64 for the password length.
+                    </div>
+                    <div class="form-group row">
+                        <label for="generatePwLength" class="col-sm-4 col-form-label">Password Length</label>
+                        <div class="col-sm-8">
+                            <input type="number" min="8" max="64" value="12" step="1" class="form-control input-inline input-inline-100" id="inputGeneratePasswordLength">
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label for="generatePwOutput" class="col-sm-4 col-form-label">Generated Password</label>
+                        <div class="col-sm-8">
+                            <input type="text" class="form-control" id="inputGeneratePasswordOutput">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm-8 offset-sm-4">
+                            <button type="submit" class="btn btn-default btn-sm">
+                                <i class="fas fa-plus fa-fw"></i>
+                                Generate new password
+                            </button>
+                            <button type="button" class="btn btn-default btn-sm copy-to-clipboard" data-clipboard-target="#inputGeneratePasswordOutput">
+                                <img src="/assets/img/clippy.svg" alt="Copy to clipboard" width="15">
+                                Copy
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">
+                        Close
+                    </button>
+                    <button type="button" class="btn btn-primary" id="btnGeneratePasswordInsert" data-clipboard-target="#inputGeneratePasswordOutput">
+                        Copy to clipboard and Insert
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+<div id="lightboxOverlay" class="lightboxOverlay" style="display: none;"></div><div id="lightbox" class="lightbox" style="display: none;"><div class="lb-outerContainer"><div class="lb-container"><img class="lb-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="><div class="lb-nav"><a class="lb-prev" href=""></a><a class="lb-next" href=""></a></div><div class="lb-loader"><a class="lb-cancel"></a></div></div></div><div class="lb-dataContainer"><div class="lb-data"><div class="lb-details"><span class="lb-caption"></span><span class="lb-number"></span></div><div class="lb-closeContainer"><a class="lb-close"></a></div></div></div></div></body></html>

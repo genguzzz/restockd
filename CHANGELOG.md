@@ -20,6 +20,14 @@
   轮流换出口导致长期「降级」；算法不支持或难度过高时仍按原来的方式换出口。
 - Cloudflare 替源站回的 502 / 504 / 52x 故障页识别为站点 5xx（可用性页归为站点故障），不再报成「页面里没有商品」。
 - FlareSolverr 的浏览器偶发崩溃（`invalid session id` / `tab crashed`）时 GET 请求自动重试一次，这类错误单次出现不再推送「轮询失败」。
+- WHMCS：旧版 standard_cart 卡片 id 是序号（product1、product2…）时，商品 ID 改取下单按钮里的 `pid`，多个商品组不再撞 ID、锁单不再加错商品
+  （此类站点已有商品的 ID 会变）；识别 `.plan-name` / `.plan-price` / `.plan-specs` 套餐卡片和「vRAM 2GB」写法。
+
+### 新站点
+- AkkoCloud（whmcs，gid 7/17/26/27/28/29，CNY，60 秒，直连）。
+- ATTVPS（whmcs，us-fixed-home-ip-vps，USD，30 秒，直连）。
+- Backwaves（whmcs Lagom2，7 个 VPS 组，HKD，60 秒，直连）。
+- Bocchi（whmcs，东京 / 达拉斯两组，USD，60 秒，Cloudflare 托管质询，fetch_mode flaresolverr）。
 
 ## v0.9.1 - 2026-12-17
 
