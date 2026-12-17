@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPayable, safeDeepLink, safeHttpUrl } from './url'
+import { isPayable, safeDeepLink, safeHttpUrl, sameQRs } from './url'
 
 describe('url protocol sanitization', () => {
   it('allows http and https urls only for safeHttpUrl', () => {
@@ -24,5 +24,13 @@ describe('url protocol sanitization', () => {
     expect(isPayable('cancelled', { pay_url })).toBe(false)
     expect(isPayable('placed', { pay_url: 'javascript:alert(1)' })).toBe(false)
     expect(isPayable('placed')).toBe(false)
+  })
+
+  it('detects that a refresh brought no new code', () => {
+    const qr = { kind: 'alipay' as const, label: '', content: 'https://qr.alipay.com/1', native: true, fetched_at: '2026-01-01T00:00:00Z' }
+    expect(sameQRs([qr], [{ ...qr }])).toBe(true)
+    expect(sameQRs([qr], [{ ...qr, fetched_at: '2026-01-01T00:01:00Z' }])).toBe(false)
+    expect(sameQRs(undefined, [qr])).toBe(false)
+    expect(sameQRs([], [])).toBe(false)
   })
 })

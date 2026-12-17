@@ -2,13 +2,13 @@ package notify
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/payqr"
@@ -80,7 +80,7 @@ func TestTelegramSendSinglePhotoAndFallback(t *testing.T) {
 	if !strings.Contains(longCaption, "https://www.dmit.io/viewinvoice.php?id=123") {
 		t.Fatalf("long caption dropped pay url: %q", longCaption)
 	}
-	if n := len(utf16.Encode([]rune(longCaption))); n > 1024 {
+	if n := telegramVisibleLen(longCaption); n > 1024 {
 		t.Fatalf("caption exceeds 1024 UTF-16 units: %d", n)
 	}
 
@@ -165,10 +165,21 @@ func TestBuildMIMEWithEmbeddedQRRandBoundaryAndHeaderSanitization(t *testing.T) 
 	}
 	raw1 := string(BuildMIME("bot@example.com\r\nBcc: evil@attacker.test", []string{"me@example.com"}, msg))
 	raw2 := string(BuildMIME("bot@example.com", []string{"me@example.com"}, msg))
-	for _, want := range []string{"multipart/alternative", "multipart/related", "Content-Type: text/html", "cid:payqr-0@restockd", "Content-Type: image/png", "Content-Transfer-Encoding: base64", "支付宝扫码"} {
+	for _, want := range []string{"multipart/alternative", "multipart/related", "Content-Type: text/html", "Content-ID: <payqr-0@restockd>", "Content-Type: image/png", "Content-Transfer-Encoding: base64"} {
 		if !strings.Contains(raw1, want) {
 			t.Fatalf("MIME missing %q", want)
 		}
+	}
+	for _, line := range strings.Split(raw1, "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("line of %d bytes exceeds the SMTP limit", len(line))
+		}
+	}
+	_, part, _ := strings.Cut(raw1, "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	part, _, _ = strings.Cut(part, "--")
+	page, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(part, "\r\n", ""))
+	if err != nil || !strings.Contains(string(page), "cid:payqr-0@restockd") || !strings.Contains(string(page), "支付宝扫码") {
+		t.Fatalf("html part: %v %s", err, page)
 	}
 	if strings.Contains(raw1, "\r\nBcc:") {
 		t.Fatalf("header CRLF injection was not stripped: %s", raw1[:300])
@@ -184,5 +195,23 @@ func TestBuildMIMEWithEmbeddedQRRandBoundaryAndHeaderSanitization(t *testing.T) 
 	plain := string(BuildMIME("bot@example.com", []string{"me@example.com"}, Message{Title: "测试", Body: "hello"}))
 	if !strings.Contains(plain, "Content-Type: text/plain") || strings.Contains(plain, "multipart/related") {
 		t.Fatalf("plain MIME regression: %s", plain)
+	}
+}
+
+func TestTelegramCaptionKeepsEssentialsWhenLong(t *testing.T) {
+	qrs := []QRCode{{Label: "支付宝扫码", Note: "扫码直付"}, {Label: "微信扫码", Note: "扫码直付"}}
+	link := "https://checkout.example/pay?token=" + strings.Repeat("a", 1500)
+	// 链接地址不算可见文字：正文应完整保留。
+	if got := formatTelegramCaption(Message{Title: "锁单成功", Body: "应付 12.34 CNY\n账单 1001", URL: link}, qrs...); !strings.Contains(got, "账单 1001") || !strings.Contains(got, "第 2 张：<b>微信扫码</b>") || !strings.Contains(got, link) {
+		t.Fatalf("long link must not drop text: %q", got)
+	}
+	for _, msg := range []Message{
+		{Title: "锁单成功", Body: strings.Repeat("<正文&", 800), URL: link},
+		{Title: strings.Repeat("标题", 900), Body: strings.Repeat("正文", 900), URL: link},
+	} {
+		got := formatTelegramCaption(msg, qrs...)
+		if n := telegramVisibleLen(got); n > 1024 || !strings.Contains(got, "第 1 张：<b>支付宝扫码</b>") || !strings.Contains(got, "第 2 张：<b>微信扫码</b>") || !strings.Contains(got, link) {
+			t.Fatalf("visible=%d caption=%q", n, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -45,15 +46,15 @@ func TestUSVPS24ResolvePayQRsAlipayAndWechat(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/invoices":
 			props, _ := json.Marshal(map[string]any{
 				"invoices": []map[string]any{
-					{"id": 1480, "status": "cancelled", "total_cents": 7000, "currency": "CNY", "created_at": time.Now().UTC().Format(time.RFC3339)},
-					{"id": 1999, "status": "unpaid", "total_cents": 7000, "currency": "CNY", "created_at": time.Now().UTC().Format(time.DateTime)},
+					{"id": 1998, "status": "cancelled", "total_cents": 999, "currency": "CNY", "created_at": time.Now().UTC().Format(time.RFC3339)},
+					{"id": 1999, "status": "unpaid", "total_cents": 1234, "currency": "CNY", "created_at": time.Now().UTC().Format(time.DateTime)},
 				},
 			})
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(inertiaHTML(pageData{Component: "Invoices/Index", URL: "/invoices", Version: "v1", Props: props})))
 		case r.Method == http.MethodGet && r.URL.Path == "/invoices/1999":
 			props, _ := json.Marshal(map[string]any{
-				"invoice":  map[string]any{"id": 1999, "status": "unpaid", "total_cents": 7000, "currency": "CNY"},
+				"invoice":  map[string]any{"id": 1999, "status": "unpaid", "total_cents": 1234, "currency": "CNY"},
 				"gateways": []string{"qianjimiao.wechat", "qianjimiao.alipay", "stripe.alipay", "stripe.card"},
 			})
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -93,7 +94,8 @@ func TestUSVPS24ResolvePayQRsAlipayAndWechat(t *testing.T) {
 
 	// 1. 默认自动模式（不带 InvoiceID，靠 /invoices 反查 1999 并回传 InvoiceID）
 	res, err := p.ResolvePayQRs(context.Background(), env, provider.PayQRRequest{
-		Result: domain.OrderResult{Total: domain.Money{Cents: 7000, Currency: "CNY"}, PayURL: "https://checkout.stripe.com/c/pay/cs_test_1"},
+		PlacedFrom: time.Now().Add(-time.Minute), PlacedTo: time.Now(),
+		Result: domain.OrderResult{Total: domain.Money{Cents: 1234, Currency: "CNY"}, PayURL: "https://checkout.stripe.com/c/pay/cs_test_1"},
 	})
 	if err != nil {
 		t.Fatalf("ResolvePayQRs auto failed: %v", err)
@@ -186,7 +188,7 @@ func TestUSVPS24ResolvePayQRsQianjimiaoSameOriginCheckoutAndDualChannels(t *test
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
 		case "/pay/toPayFormSubmit.html":
-			_, _ = w.Write([]byte(`<html><body><div id="QRCode"><img id="payQRImg" src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612170001" /></div></body></html>`))
+			_, _ = w.Write([]byte(`<html><body><div id="QRCode"><img id="payQRImg" src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612112341" /></div></body></html>`))
 		case "/pay/submit/wx1/":
 			_, _ = w.Write([]byte(`<html><body><script>window.location.replace('` + cashier.URL + `/index/pay.waph5pay/pay/id/TY001.html');</script></body></html>`))
 		case "/index/pay.waph5pay/pay/id/TY001.html":
@@ -268,7 +270,7 @@ func TestUSVPS24ResolvePayQRsQianjimiaoSameOriginCheckoutAndDualChannels(t *test
 	if len(res.QRs) != 2 {
 		t.Fatalf("expected 2 qrs (alipay + wechat), got %d: %+v", len(res.QRs), res.QRs)
 	}
-	if res.QRs[0].Kind != domain.PayQRAlipay || !res.QRs[0].Native || res.QRs[0].Content != "http://slb.qianjimiao.cn/redirect.images?t=11&shortCode=202612170001" || res.QRs[0].DeepLink == "" {
+	if res.QRs[0].Kind != domain.PayQRAlipay || !res.QRs[0].Native || res.QRs[0].Content != "http://slb.qianjimiao.cn/redirect.images?t=11&shortCode=202612112341" || res.QRs[0].DeepLink == "" {
 		t.Fatalf("unexpected alipay qr: %+v", res.QRs[0])
 	}
 	if res.QRs[1].Kind != domain.PayQRWechat || !res.QRs[1].Native || res.QRs[1].Content != cashier.URL+"/index/pay.waph5pay/pay/id/TY001.html?go=1" || res.QRs[1].ExpiresAt.IsZero() {
@@ -312,7 +314,7 @@ func TestUSVPS24ResolvePayQRsWechatDeadChannelRetryAndNativeExtract(t *testing.T
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
 		case "/pay/alipay":
-			_, _ = w.Write([]byte(`<html><body><img src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612170002" /></body></html>`))
+			_, _ = w.Write([]byte(`<html><body><img src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612112342" /></body></html>`))
 		case "/channel-a/wx.html":
 			// 微信 UA 访问时 302 跳到挂掉的上游通道
 			if strings.Contains(r.Header.Get("User-Agent"), "MicroMessenger") {
@@ -407,7 +409,7 @@ func TestUSVPS24ResolvePayQRsWechatAllChannelsDeadAndProbeUpgrade(t *testing.T) 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
 		case "/pay/alipay":
-			_, _ = w.Write([]byte(`<html><body><img src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612170003" /></body></html>`))
+			_, _ = w.Write([]byte(`<html><body><img src="/wxcode.images?wxurl=http%3A%2F%2Fslb.qianjimiao.cn%2Fredirect.images%3Ft%3D11%26shortCode%3D202612112343" /></body></html>`))
 		case "/wx/dead":
 			if strings.Contains(r.Header.Get("User-Agent"), "MicroMessenger") {
 				if allDead {
@@ -479,28 +481,168 @@ func TestUSVPS24ResolvePayQRsWechatAllChannelsDeadAndProbeUpgrade(t *testing.T) 
 	}
 }
 
-func TestLookupRecentInvoiceIDRefusesAmbiguousMatch(t *testing.T) {
-	ids := []int64{1001}
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		var items []map[string]any
-		for _, id := range ids {
-			items = append(items, map[string]any{"id": id, "status": "unpaid", "total_cents": 7000, "currency": "CNY", "created_at": time.Now().UTC().Format(time.RFC3339)})
+// invoiceSite 只有账单列表和账单页的假站点；extra 处理其余路径。
+func invoiceSite(t *testing.T, invoices *[]map[string]any, extra http.HandlerFunc) (*Provider, provider.Env, string) {
+	t.Helper()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/invoices" {
+			props, _ := json.Marshal(map[string]any{"invoices": *invoices})
+			_, _ = w.Write([]byte(inertiaHTML(pageData{Component: "Invoices/Index", URL: r.URL.Path, Version: "v1", Props: props})))
+			return
 		}
-		props, _ := json.Marshal(map[string]any{"invoices": items})
-		_, _ = w.Write([]byte(inertiaHTML(pageData{Component: "Invoices/Index", URL: "/invoices", Version: "v1", Props: props})))
+		for _, inv := range *invoices {
+			if r.Method == http.MethodGet && r.URL.Path == fmt.Sprintf("/invoices/%v", inv["id"]) {
+				props, _ := json.Marshal(map[string]any{"invoice": inv, "gateways": []string{"qianjimiao.alipay", "qianjimiao.wechat"}})
+				_, _ = w.Write([]byte(inertiaHTML(pageData{Component: "Invoices/Show", URL: r.URL.Path, Version: "v1", Props: props})))
+				return
+			}
+		}
+		if extra != nil {
+			extra(w, r)
+			return
+		}
+		http.NotFound(w, r)
 	}))
-	defer site.Close()
-	inst, _ := New(domain.Site{ID: "usvps24", Kind: Kind, BaseURL: site.URL})
+	t.Cleanup(site.Close)
+	inst, err := New(domain.Site{ID: "usvps24", Kind: Kind, BaseURL: site.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
 	client, _ := fetch.NewHTTPClient(0, "")
-	sess, _ := fetch.NewSession(site.URL, nil, "test-ua")
-	lookup := func() string {
-		return inst.(*Provider).lookupRecentInvoiceID(context.Background(), provider.Env{Client: client, Session: sess}, domain.Money{Cents: 7000, Currency: "CNY"}, time.Now())
+	sess, _ := fetch.NewSession(site.URL, []*http.Cookie{{Name: "laravel_session", Value: "x"}}, "test-ua")
+	return inst.(*Provider), provider.Env{Client: client, Session: sess}, site.URL
+}
+
+func TestLookupInvoiceIDOnlyAcceptsCertainMatch(t *testing.T) {
+	placed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	invoice := func(id, cents int, created string) map[string]any {
+		return map[string]any{"id": id, "status": "unpaid", "total_cents": cents, "currency": "CNY", "created_at": created}
 	}
-	if got := lookup(); got != "1001" {
-		t.Fatalf("single match: got %q", got)
+	inWindow := placed.Add(10 * time.Second).Format(time.RFC3339)
+	var invoices []map[string]any
+	p, env, _ := invoiceSite(t, &invoices, nil)
+	cases := []struct {
+		name     string
+		invoices []map[string]any
+		cents    int64
+		known    []string
+		noTime   bool
+		want     string
+	}{
+		{name: "single match", invoices: []map[string]any{invoice(1001, 1234, inWindow)}, cents: 1234, want: "1001"},
+		{name: "no zone, utc", invoices: []map[string]any{invoice(1001, 1234, "2026-01-02 03:04:10")}, cents: 1234, want: "1001"},
+		{name: "no zone, beijing", invoices: []map[string]any{invoice(1001, 1234, "2026-01-02 11:04:10")}, cents: 1234, want: "1001"},
+		{name: "two candidates", invoices: []map[string]any{invoice(1001, 1234, inWindow), invoice(1002, 1234, inWindow)}, cents: 1234},
+		{name: "the other one already paid", invoices: []map[string]any{{"id": 1001, "status": "paid", "total_cents": 1234, "currency": "CNY", "created_at": inWindow}, invoice(1002, 1234, inWindow)}, cents: 1234},
+		{name: "other taken by another order", invoices: []map[string]any{invoice(1001, 1234, inWindow), invoice(1002, 1234, inWindow)}, cents: 1234, known: []string{"1002"}, want: "1001"},
+		{name: "created after this order", invoices: []map[string]any{invoice(1002, 1234, placed.Add(time.Hour).Format(time.RFC3339))}, cents: 1234},
+		{name: "unknown total", invoices: []map[string]any{invoice(1001, 99900, inWindow)}},
+		{name: "unparsable time", invoices: []map[string]any{invoice(1001, 1234, "a year ago")}, cents: 1234},
+		{name: "missing time", invoices: []map[string]any{invoice(1001, 1234, "")}, cents: 1234},
+		{name: "unknown order time", invoices: []map[string]any{invoice(1001, 1234, inWindow)}, cents: 1234, noTime: true},
 	}
-	ids = append(ids, 1002)
-	if got := lookup(); got != "" {
-		t.Fatalf("two unpaid invoices with the same total must not be guessed, got %q", got)
+	for _, tc := range cases {
+		invoices = tc.invoices
+		req := provider.PayQRRequest{
+			Result:     domain.OrderResult{Total: domain.Money{Cents: tc.cents, Currency: "CNY"}},
+			PlacedFrom: placed, PlacedTo: placed.Add(20 * time.Second), KnownInvoiceIDs: tc.known,
+		}
+		if tc.noTime {
+			req.PlacedFrom, req.PlacedTo = time.Time{}, time.Time{}
+		}
+		if got := p.lookupInvoiceID(context.Background(), env, req); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// 支付通道不可用时站点会退回收银台页（Laravel back()）：每个通道最多提交一次，不能来回循环。
+func TestLaunchBouncedBackToCheckoutIsNotResubmitted(t *testing.T) {
+	launches := 0
+	invoices := []map[string]any{{"id": 1001, "status": "unpaid", "total_cents": 1234, "currency": "CNY"}}
+	p, env, _ := invoiceSite(t, &invoices, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/invoices/1001/pay":
+			w.Header().Set("X-Inertia-Location", "/payment/qianjimiao/checkout/1001")
+			w.WriteHeader(http.StatusConflict)
+		case r.URL.Path == "/payment/qianjimiao/checkout/1001":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<form method="post" action="/payment/qianjimiao/launch/1001"><input name="channel" value="支付宝"></form>
+				<form method="post" action="/payment/qianjimiao/launch/1001"><input name="channel" value="微信支付"></form>`))
+		case r.URL.Path == "/payment/qianjimiao/launch/1001":
+			launches++
+			http.Redirect(w, r, "/payment/qianjimiao/checkout/1001", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := p.ResolvePayQRs(ctx, env, provider.PayQRRequest{Result: domain.OrderResult{InvoiceID: "1001"}})
+	if err != nil || hasNativeQR(res.QRs) || launches != 2 {
+		t.Fatalf("auto: launches=%d err=%v qrs=%+v", launches, err, res.QRs)
+	}
+	launches = 0
+	_, err = p.ResolvePayQRs(ctx, env, provider.PayQRRequest{Result: domain.OrderResult{InvoiceID: "1001"}, Gateway: "qianjimiao.wechat"})
+	if !errors.Is(err, errLaunchRejected) || launches != 1 {
+		t.Fatalf("wechat: launches=%d err=%v", launches, err)
+	}
+}
+
+// 已有外部收银台链接时也要先看账单状态，不能给已付清的账单再出二维码。
+func TestPaidInvoiceGetsNoQRFromReusableCashier(t *testing.T) {
+	invoices := []map[string]any{{"id": 1001, "status": "paid", "total_cents": 1234, "currency": "CNY"}}
+	p, env, _ := invoiceSite(t, &invoices, nil)
+	req := provider.PayQRRequest{Result: domain.OrderResult{InvoiceID: "1001", PayURL: "https://qr.alipay.com/bax1"}}
+	if res, err := p.ResolvePayQRs(context.Background(), env, req); !errors.Is(err, provider.ErrInvoicePaid) || len(res.QRs) != 0 || res.InvoiceID != "1001" {
+		t.Fatalf("paid: %v %+v", err, res)
+	}
+	invoices[0]["status"] = "cancelled"
+	if _, err := p.ResolvePayQRs(context.Background(), env, req); !errors.Is(err, provider.ErrInvoiceClosed) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	invoices[0]["status"] = "processing" // 不认识的状态不拦
+	if res, err := p.ResolvePayQRs(context.Background(), env, req); err != nil || len(res.QRs) != 1 {
+		t.Fatalf("processing: %v %+v", err, res)
+	}
+}
+
+// originSpy 记录每个请求是否标记为第三方。
+type originSpy struct {
+	fetch.Client
+	site string
+	bad  []string
+	seen map[bool]int
+}
+
+func (s *originSpy) Do(ctx context.Context, sess *fetch.Session, req *fetch.Request) (*fetch.Response, error) {
+	external := !strings.HasPrefix(req.URL, s.site+"/")
+	s.seen[external]++
+	if req.ThirdParty != external {
+		s.bad = append(s.bad, req.URL)
+	}
+	return s.Client.Do(ctx, sess, req)
+}
+
+func TestCashierRequestsAreMarkedThirdPartyAndExpiredCodeIsReissued(t *testing.T) {
+	cashier := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<div data-qr="https://qr.alipay.com/bax_new"></div>`))
+	}))
+	defer cashier.Close()
+	invoices := []map[string]any{{"id": 1001, "status": "unpaid", "total_cents": 1234, "currency": "CNY"}}
+	p, env, siteURL := invoiceSite(t, &invoices, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Inertia-Location", cashier.URL+"/pay")
+		w.WriteHeader(http.StatusConflict)
+	})
+	spy := &originSpy{Client: env.Client, site: siteURL, seen: map[bool]int{}}
+	env.Client = spy
+	old := domain.PayQR{Kind: domain.PayQRAlipay, Content: "https://qr.alipay.com/bax_old", Native: true, ExpiresAt: time.Now().Add(-time.Hour)}
+	res, err := p.ResolvePayQRs(context.Background(), env, provider.PayQRRequest{Result: domain.OrderResult{InvoiceID: "1001", PayURL: old.Content, PayQRs: []domain.PayQR{old}}})
+	if err != nil || len(res.QRs) != 1 || res.QRs[0].Content != "https://qr.alipay.com/bax_new" {
+		t.Fatalf("expired code must be reissued: %v %+v", err, res)
+	}
+	if len(spy.bad) != 0 || spy.seen[true] == 0 || spy.seen[false] == 0 {
+		t.Fatalf("wrong ThirdParty flag on %v (seen %v)", spy.bad, spy.seen)
 	}
 }

@@ -79,6 +79,21 @@ func TestValidateFetchURLBlocksSSRF(t *testing.T) {
 		"http://localhost:8088/",
 		"http://[::1]:8088/",
 		"file:///etc/passwd",
+		"http://localhost.:8088/",
+		"http://metadata.google.internal./",
+		"http://router/",
+		"http://localhost../",
+		"http://pay.example.cn../x",
+		"http://pay..example.cn/",
+		"http://./",
+		"http://127.1/",
+		"http://2130706433/",
+		"http://0x7f.0.0.1/",
+		"http://0x7f000001/",
+		"http://100.100.100.200/",
+		"http://0.0.0.1/",
+		"http://[::ffff:10.0.0.1]/",
+		"http://[64:ff9b::a9fe:a9fe]/",
 	} {
 		if _, err := ValidateFetchURL(bad, "https://www.dmit.io"); err == nil {
 			t.Fatalf("expected SSRF block for %q", bad)
@@ -201,5 +216,31 @@ func TestLongPayURLKeptButNotEncoded(t *testing.T) {
 	}
 	if qrs := FallbackFromPayURL(long, "https://shop.example", ""); len(qrs) != 0 {
 		t.Fatalf("too long for a qr code: %+v", qrs)
+	}
+}
+
+func TestNormalizeDropsWrappedDuplicate(t *testing.T) {
+	const code = "https://qr.alipay.com/bax_dup"
+	raw := domain.PayQR{Kind: domain.PayQRAlipay, Label: "支付宝扫码", Content: code, Native: true, Note: "a"}
+	wrapped := raw
+	wrapped.Content, wrapped.Note = AlipayDeepLink(code), "longer note"
+	for _, in := range [][]domain.PayQR{{raw, wrapped}, {wrapped, raw}} {
+		if out := Normalize(in); len(out) != 1 || out[0].Content != code {
+			t.Fatalf("want only the raw code, got %+v", out)
+		}
+	}
+}
+
+func TestUpgradeSiteURL(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"http://www.shop.example/pay?id=1", "https://shop.example", "https://www.shop.example/pay?id=1"},
+		{"http://shop.example:80/pay", "https://shop.example", "https://shop.example/pay"},
+		{"http://cashier.example/pay", "https://shop.example", "http://cashier.example/pay"},
+		{"http://shop.example:8080/pay", "https://shop.example", "http://shop.example:8080/pay"},
+		{"http://shop.example/pay", "http://shop.example", "http://shop.example/pay"},
+	} {
+		if got := UpgradeSiteURL(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("%s on %s: got %s, want %s", tc[0], tc[1], got, tc[2])
+		}
 	}
 }

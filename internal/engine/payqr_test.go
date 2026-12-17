@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/notify"
@@ -98,6 +101,9 @@ type qrCaptureNotifier struct {
 
 func (c *qrCaptureNotifier) Name() string { return "capture" }
 func (c *qrCaptureNotifier) Send(ctx context.Context, msg notify.Message) error {
+	if msg.Event != string(domain.EventOrder) {
+		return nil // 后台轮询也可能发补货等通知，这里只看订单
+	}
 	c.mu.Lock()
 	c.msgs = append(c.msgs, msg)
 	c.mu.Unlock()
@@ -247,7 +253,12 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 
 	<-resolveEntered
 	orders, _ := st.ListOrders(ctx, 10)
-	latestID := orders[0].ID
+	latestID := ""
+	for _, order := range orders { // 同一毫秒内的订单顺序不定，按 ID 排除前两单
+		if order.ID != placed.ID && order.ID != placed2.ID {
+			latestID = order.ID
+		}
+	}
 	if _, err := eng.CancelOrder(ctx, latestID); err != nil {
 		t.Fatalf("concurrent CancelOrder failed: %v", err)
 	}
@@ -282,7 +293,7 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 	}
 	select {
 	case msg := <-capNotif.ch:
-		if len(msg.QRs) != 0 || !strings.Contains(msg.Body, "已用余额付清") {
+		if len(msg.QRs) != 0 || !strings.Contains(msg.Body, "账单已付清") {
 			t.Fatalf("unexpected paid notice: %+v", msg)
 		}
 	case <-time.After(3 * time.Second):
@@ -290,5 +301,190 @@ func TestOrderEnrichPayQRAndNotifyPNG(t *testing.T) {
 	}
 	if _, err := eng.RefreshOrderPayQRs(ctx, paid.ID, ""); err == nil {
 		t.Fatal("refreshing a paid order must fail")
+	}
+}
+
+type qrFixture struct {
+	eng     *Engine
+	st      *store.Store
+	dbPath  string
+	site    domain.Site
+	watch   domain.Watch
+	notices chan notify.Message
+}
+
+func newQRFixture(t *testing.T) qrFixture {
+	t.Helper()
+	ctx := context.Background()
+	f := qrFixture{dbPath: filepath.Join(t.TempDir(), "test.db"), notices: make(chan notify.Message, 8)}
+	var err error
+	if f.st, err = store.Open(f.dbPath); err != nil {
+		t.Fatal(err)
+	}
+	if f.eng, err = New(Options{Store: f.st}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.eng.Stop(); f.st.Close() })
+	f.eng.Hub().SetNotifiers([]notify.Notifier{&qrCaptureNotifier{ch: f.notices}}, nil)
+	if f.site, err = f.eng.SaveSite(ctx, domain.Site{ID: "fqr", Kind: "fake_qr", Name: "FakeQR", BaseURL: "https://fakeqr.test", Enabled: true, Config: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	account, err := f.eng.SaveAccount(ctx, AccountInput{SiteID: f.site.ID, Label: "main", Cookies: []*http.Cookie{{Name: "sid", Value: "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.watch, err = f.eng.SaveWatch(ctx, domain.Watch{SiteID: f.site.ID, ProductID: "p1", AccountID: account.ID, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	setFakeQR(nil, nil, nil)
+	t.Cleanup(func() { setFakeQR(nil, nil, nil) })
+	return f
+}
+
+func setFakeQR(qrs []domain.PayQR, err error, hook func()) {
+	qrFakeState.mu.Lock()
+	defer qrFakeState.mu.Unlock()
+	qrFakeState.qrs, qrFakeState.err, qrFakeState.onResolve = qrs, err, hook
+	qrFakeState.invoiceID, qrFakeState.placeInvoice, qrFakeState.paid = "", "", false
+}
+
+func (f qrFixture) place(t *testing.T) domain.Order {
+	t.Helper()
+	order, err := f.eng.OrderWatch(context.Background(), f.watch.ID, false, true)
+	if err != nil || order.Status != domain.OrderPlaced {
+		t.Fatalf("place: %v %+v", err, order)
+	}
+	return order
+}
+
+func (f qrFixture) notice(t *testing.T) notify.Message {
+	t.Helper()
+	select {
+	case msg := <-f.notices:
+		return msg
+	case <-time.After(3 * time.Second):
+		t.Fatal("no notification")
+		return notify.Message{}
+	}
+}
+
+// 锁单后第一次保存失败时库里还是 pending：不能当成用户取消而漏掉付款通知。
+func TestPayQRNotifiesWhenFirstSaveFailed(t *testing.T) {
+	f := newQRFixture(t)
+	db, err := sql.Open("sqlite", f.dbPath+"?_pragma=busy_timeout(5000)") // 引擎同时也在写库
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER block_placed BEFORE UPDATE ON orders WHEN json_extract(NEW.data,'$.status')='placed' BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	setFakeQR([]domain.PayQR{{Kind: domain.PayQRAlipay, Content: "https://qr.alipay.com/bax1", Native: true}}, nil, func() {
+		if _, err := db.Exec(`DROP TRIGGER block_placed`); err != nil {
+			t.Errorf("drop trigger: %v", err)
+		}
+	})
+	order := f.place(t)
+	if msg := f.notice(t); len(msg.QRs) != 1 || msg.URL == "" {
+		t.Fatalf("notice: %+v", msg)
+	}
+	if stored, err := f.st.GetOrder(context.Background(), order.ID); err != nil || stored.Status != domain.OrderPlaced || len(stored.Result.PayQRs) != 1 {
+		t.Fatalf("order must be saved again: %v %+v", err, stored)
+	}
+}
+
+func TestRefreshKeepsLiveNativeQR(t *testing.T) {
+	f := newQRFixture(t)
+	ctx := context.Background()
+	expires := time.Now().Add(10 * time.Minute).UTC()
+	native := domain.PayQR{Kind: domain.PayQRAlipay, Content: "https://qr.alipay.com/bax1", Native: true, FetchedAt: time.Now().UTC(), ExpiresAt: expires}
+	setFakeQR([]domain.PayQR{native}, nil, nil)
+	order := f.place(t)
+
+	// 只取到账单页链接：保留原来的码。
+	setFakeQR([]domain.PayQR{{Kind: domain.PayQRInvoice, Content: "https://fakeqr.test/i/1"}}, nil, nil)
+	for _, gateway := range []string{"", "alipay"} {
+		got, err := f.eng.RefreshOrderPayQRs(ctx, order.ID, gateway)
+		if err != nil || len(got.Result.PayQRs) != 1 || got.Result.PayQRs[0].Content != native.Content {
+			t.Fatalf("gateway %q: %v %+v", gateway, err, got.Result.PayQRs)
+		}
+	}
+	// 还是同一张码：有效期不能往后延。
+	again := native
+	again.FetchedAt, again.ExpiresAt = time.Now().Add(time.Minute), expires.Add(time.Hour)
+	setFakeQR([]domain.PayQR{again}, nil, nil)
+	got, err := f.eng.RefreshOrderPayQRs(ctx, order.ID, "")
+	if err != nil || !got.Result.PayQRs[0].ExpiresAt.Equal(expires) {
+		t.Fatalf("same code must keep its expiry: %v %+v", err, got.Result.PayQRs)
+	}
+	// 站点上已付清：标为已付清，不再有二维码。
+	setFakeQR(nil, provider.ErrInvoicePaid, nil)
+	got, err = f.eng.RefreshOrderPayQRs(ctx, order.ID, "")
+	if err != nil || !got.Result.Paid || len(got.Result.PayQRs) != 0 {
+		t.Fatalf("paid: %v %+v", err, got.Result)
+	}
+}
+
+func TestPaidInvoiceNoticeHasNoQR(t *testing.T) {
+	f := newQRFixture(t)
+	setFakeQR(nil, provider.ErrInvoicePaid, nil)
+	order := f.place(t)
+	if msg := f.notice(t); !order.Result.Paid || len(msg.QRs) != 0 || strings.Contains(msg.Body, "请尽快支付") {
+		t.Fatalf("paid=%v notice=%+v", order.Result.Paid, msg)
+	}
+}
+
+// 自动提码期间用户手动切换了支付方式：以手动结果为准；手动刷新期间也能取消订单。
+func TestManualRefreshWinsAndDoesNotBlockCancel(t *testing.T) {
+	f := newQRFixture(t)
+	ctx := context.Background()
+	entered, release := make(chan struct{}), make(chan struct{})
+	setFakeQR([]domain.PayQR{{Kind: domain.PayQRAlipay, Content: "https://qr.alipay.com/auto", Native: true}}, nil, func() {
+		close(entered)
+		<-release
+	})
+	done := make(chan domain.Order, 1)
+	go func() {
+		order, _ := f.eng.OrderWatch(ctx, f.watch.ID, false, true)
+		done <- order
+	}()
+	<-entered
+	orders, err := f.st.ListOrders(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := domain.PayQR{Kind: domain.PayQRCashier, Content: "https://cashier.example/wechat", FetchedAt: time.Now().UTC()}
+	latest := orders[0]
+	latest.Result.PayQRs = []domain.PayQR{manual}
+	if err := f.st.SaveOrder(ctx, latest); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if order := <-done; len(order.Result.PayQRs) != 1 || order.Result.PayQRs[0].Content != manual.Content {
+		t.Fatalf("manual result must win: %+v", order.Result.PayQRs)
+	}
+
+	setFakeQR(nil, nil, func() {
+		if _, err := f.eng.CancelOrder(ctx, latest.ID); err != nil {
+			t.Errorf("cancel while refreshing: %v", err)
+		}
+	})
+	if _, err := f.eng.RefreshOrderPayQRs(ctx, latest.ID, ""); err == nil {
+		t.Fatal("refresh of an order cancelled meanwhile must fail")
+	}
+	if stored, _ := f.st.GetOrder(ctx, latest.ID); stored.Status != domain.OrderCancelled {
+		t.Fatalf("refresh resurrected a cancelled order: %s", stored.Status)
+	}
+}
+
+func TestClosedInvoiceNoticeDoesNotAskForPayment(t *testing.T) {
+	f := newQRFixture(t)
+	setFakeQR(nil, provider.ErrInvoiceClosed, nil)
+	f.place(t)
+	if msg := f.notice(t); len(msg.QRs) != 0 || strings.Contains(msg.Body, "请尽快支付") || !strings.Contains(msg.Body, "请登录核对") {
+		t.Fatalf("notice=%+v", msg)
 	}
 }

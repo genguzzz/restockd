@@ -708,3 +708,22 @@ func TestClientNoFallbackStopsAtFirstRoute(t *testing.T) {
 		t.Fatalf("NoFallback probe must not cool route p1, got %v", wait)
 	}
 }
+
+// 第三方收银台的 429 照常换出口，但不能冷却出口、拖慢站点轮询。
+func TestThirdPartyFailureDoesNotCoolRoutes(t *testing.T) {
+	limited := &stubClient{result: func(_ *fetch.Request) (*fetch.Response, error) {
+		return nil, &fetch.RateLimitError{}
+	}}
+	ok := &stubClient{result: func(_ *fetch.Request) (*fetch.Response, error) {
+		return &fetch.Response{StatusCode: 200, Body: []byte("ok")}, nil
+	}}
+	health := NewHealth()
+	client := &Client{SiteID: "shop", Health: health, Routes: []Route{{ID: "p1", Client: limited}, {ID: "p2", Client: ok}}}
+	resp, err := client.Do(context.Background(), nil, &fetch.Request{Method: http.MethodGet, URL: "https://cashier.example/pay", ThirdParty: true})
+	if err != nil || resp.StatusCode != 200 || ok.calls != 1 {
+		t.Fatalf("must fall back to p2: %v %+v", err, resp)
+	}
+	if n := health.RateLimitedRoutes("shop"); n != 0 {
+		t.Fatalf("site must not be throttled, got %d limited routes", n)
+	}
+}

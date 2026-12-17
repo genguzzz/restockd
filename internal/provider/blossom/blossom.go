@@ -598,7 +598,7 @@ func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req prov
 			if sessErr != nil {
 				break
 			}
-			resp, err := env.Client.Do(ctx, extSess, &fetch.Request{Method: http.MethodGet, URL: safeURL, NoRedirect: true})
+			resp, err := env.Client.Do(ctx, extSess, &fetch.Request{Method: http.MethodGet, URL: safeURL, NoRedirect: true, ThirdParty: true})
 			if err != nil {
 				break
 			}
@@ -628,9 +628,14 @@ func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req prov
 	if len(qrs) == 0 {
 		qrs = payqr.FallbackFromPayURL(payURL, p.baseURL, gw)
 	}
-	exp := time.Now().UTC().Add(7 * time.Minute)
+	// 保留时间从下单算起，刷新二维码不会延长。
+	placedAt := req.PlacedTo
+	if placedAt.IsZero() {
+		placedAt = time.Now()
+	}
+	exp := placedAt.UTC().Add(7 * time.Minute)
 	for i := range qrs {
-		if qrs[i].ExpiresAt.IsZero() {
+		if qrs[i].ExpiresAt.IsZero() || qrs[i].ExpiresAt.After(exp) {
 			qrs[i].ExpiresAt = exp
 		}
 	}

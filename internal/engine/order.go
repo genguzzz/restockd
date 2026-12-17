@@ -486,7 +486,7 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 	e.bus.Publish("order", *order)
 
 	// 订单已落库并广播，再尽力从收银台提取支付宝 / 微信二维码；失败保留兜底码，不影响锁单结果。
-	cancelledDuringEnrich := e.enrichOrderPayQRs(e.rootCtx, site, order)
+	cancelledDuringEnrich, invoiceClosed := e.enrichOrderPayQRs(e.rootCtx, site, order)
 	e.log.Info("order finished",
 		"order", order.ID,
 		"site", site.ID,
@@ -514,6 +514,10 @@ func (e *Engine) finishOrder(site domain.Site, order *domain.Order, result domai
 	eventCtx, eventCancel := newStoreCtx()
 	defer eventCancel()
 	event, message := orderNotice(site, *order)
+	if invoiceClosed && message != nil {
+		message.Body = strings.Replace(message.Body, "请尽快支付", "站点显示账单已取消或退款，请登录核对", 1)
+		message.QRs = nil
+	}
 	e.recordEvent(eventCtx, event, message)
 }
 

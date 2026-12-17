@@ -311,15 +311,43 @@ func TestBlossomResolvePayQRsSkipsStripeCheckoutFetch(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	p := inst.(*Provider)
+	placedAt := time.Now().Add(-5 * time.Minute)
 	// Client 为 nil：若发起任何 HTTP 请求必 panic，验证 Stripe Checkout 零网络开销直接出码
 	res, err := p.ResolvePayQRs(context.Background(), provider.Env{}, provider.PayQRRequest{
-		Result:  domain.OrderResult{OrderID: "501", PayURL: "https://checkout.stripe.com/c/pay/cs_test_blossom"},
-		Gateway: "alipay",
+		Result:   domain.OrderResult{OrderID: "501", PayURL: "https://checkout.stripe.com/c/pay/cs_test_blossom"},
+		Gateway:  "alipay",
+		PlacedTo: placedAt,
 	})
 	if err != nil {
 		t.Fatalf("ResolvePayQRs: %v", err)
 	}
-	if len(res.QRs) != 1 || res.QRs[0].Kind != domain.PayQRCashier || res.QRs[0].ExpiresAt.IsZero() {
-		t.Fatalf("expected stripe cashier qr with 7m expiry, got %+v", res.QRs)
+	if len(res.QRs) != 1 || res.QRs[0].Kind != domain.PayQRCashier || !res.QRs[0].ExpiresAt.Equal(placedAt.Add(7*time.Minute)) {
+		t.Fatalf("expected stripe cashier qr expiring 7m after placing, got %+v", res.QRs)
+	}
+}
+
+type payPageClient struct{ reqs []*fetch.Request }
+
+func (c *payPageClient) Do(_ context.Context, _ *fetch.Session, req *fetch.Request) (*fetch.Response, error) {
+	c.reqs = append(c.reqs, req)
+	return &fetch.Response{StatusCode: 200, URL: req.URL, Body: []byte(`<script>var scanUrl = 'https://cashier.example/pay/id/1.html?go=1';</script>`)}, nil
+}
+
+// 解析器按收银台页面估出的有效期，不能超过站点从下单算起的 7 分钟。
+func TestBlossomQRExpiryCappedByHold(t *testing.T) {
+	inst, err := New(domain.Site{ID: "blossom", Kind: Kind, BaseURL: "https://blossomhost.us"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &payPageClient{}
+	placedAt := time.Now().Add(-20 * time.Minute)
+	res, err := inst.(*Provider).ResolvePayQRs(context.Background(), provider.Env{Client: client}, provider.PayQRRequest{
+		Result: domain.OrderResult{OrderID: "1", PayURL: "https://cashier.example/pay"}, PlacedTo: placedAt,
+	})
+	if err != nil || len(res.QRs) != 1 || !res.QRs[0].ExpiresAt.Equal(placedAt.Add(7*time.Minute)) {
+		t.Fatalf("%v %+v", err, res.QRs)
+	}
+	if len(client.reqs) != 1 || !client.reqs[0].ThirdParty {
+		t.Fatalf("cashier request must be marked ThirdParty: %+v", client.reqs)
 	}
 }

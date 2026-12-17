@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -432,24 +433,29 @@ func formatTelegramCaption(message Message, qrs ...QRCode) string {
 		}
 		return strings.Join(parts, "\n")
 	}
-	// Telegram 按 UTF-16 码元计算 caption 文本长度（上限 1024，含转义后的纯文本）。
-	// 先裁剪 Body 以优先保留标题、二维码标签与付款链接，不丢失链接。
-	if utf16VisibleLen(build(message.Body)) <= 980 {
-		return build(message.Body)
+	// Telegram 的 1024 上限按解析后的可见文字算（UTF-16 码元），标签和链接地址不计。
+	// 超长时只裁正文和标题，始终保留二维码标注与付款链接，否则分不清哪张是支付宝、哪张是微信。
+	if room := maxCaptionUnits - telegramVisibleLen(build(message.Body)); room < 0 {
+		keep := max(0, utf16Len(message.Body)+room-1)
+		if keep == 0 {
+			titleLine = "<b>" + html.EscapeString(truncateUTF16(message.Title, 200)) + "</b>"
+			return build("")
+		}
+		return build(truncateUTF16(message.Body, keep))
 	}
-	trimmedBody := truncateUTF16(message.Body, 500)
-	if utf16VisibleLen(build(trimmedBody)) <= 980 {
-		return build(trimmedBody)
-	}
-	// 极端情况仅保留截断后的纯文本标题与链接
-	shortTitle := html.EscapeString(truncateUTF16(message.Title, 300))
-	if linkLine != "" {
-		return "<b>" + shortTitle + "</b>\n" + linkLine
-	}
-	return "<b>" + shortTitle + "</b>"
+	return build(message.Body)
 }
 
-func utf16VisibleLen(s string) int {
+const maxCaptionUnits = 1000
+
+var htmlTagPattern = regexp.MustCompile(`<[^>]*>`)
+
+// telegramVisibleLen 去掉标签并还原实体后的长度；传入的文字都已转义，尖括号只会来自标签。
+func telegramVisibleLen(s string) int {
+	return utf16Len(html.UnescapeString(htmlTagPattern.ReplaceAllString(s, "")))
+}
+
+func utf16Len(s string) int {
 	return len(utf16.Encode([]rune(s)))
 }
 
@@ -646,18 +652,17 @@ func buildHTMLWithQRMIME(from string, to []string, message Message, photos []QRC
 		plain += "\n\n付款链接: " + message.URL
 	}
 	fmt.Fprintf(&buf, "--%s\r\n", altBoundary)
-	buf.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	buf.WriteString(normalizeCRLF(plain))
-	buf.WriteString("\r\n")
+	// 正文用 base64：HTML 是很长的单行，8bit 会超过 SMTP 每行 998 字节的上限。
+	buf.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeWrappedBase64(&buf, []byte(normalizeCRLF(plain)))
 
 	// 2. HTML + CID 内嵌二维码部分
 	fmt.Fprintf(&buf, "--%s\r\n", altBoundary)
 	fmt.Fprintf(&buf, "Content-Type: multipart/related; boundary=%q\r\n\r\n", relBoundary)
 
 	fmt.Fprintf(&buf, "--%s\r\n", relBoundary)
-	buf.WriteString("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	buf.WriteString(normalizeCRLF(buildEmailHTML(message, photos)))
-	buf.WriteString("\r\n")
+	buf.WriteString("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeWrappedBase64(&buf, []byte(buildEmailHTML(message, photos)))
 
 	for i, qr := range photos {
 		cid := fmt.Sprintf("payqr-%d@restockd", i)

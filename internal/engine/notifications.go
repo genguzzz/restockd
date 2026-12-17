@@ -143,7 +143,7 @@ func orderNotice(site domain.Site, order domain.Order) (domain.Event, *notify.Me
 	if order.Status != domain.OrderFailed {
 		todo := "请尽快支付"
 		if order.Result.Paid {
-			todo = "已用余额付清"
+			todo = "账单已付清，无需再付款"
 		}
 		body = fmt.Sprintf("周期 %s · 数量 %d · 优惠码 %s\n应付 %s\n订单 %s · 账单 %s，%s", order.Spec.Cycle, order.Spec.Qty, cmp.Or(order.Spec.Coupon, "无"), order.Result.Total,
 			cmp.Or(order.Result.OrderID, "-"), cmp.Or(order.Result.InvoiceID, "-"), todo)

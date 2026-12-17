@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -194,9 +195,23 @@ func isLoopbackBase(baseURL string) bool {
 	return false
 }
 
+// 除 netip 自带的私网 / 链路本地判断外，还要拦截的保留网段：「本网络」、运营商级 NAT（含部分云的元数据地址）、
+// 协议保留、性能测试、保留地址。
+var reservedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+// nat64Prefix NAT64 地址的后 4 字节是 IPv4 地址，按内嵌的地址判断。
+var nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+
 func isBlockedHost(host string, allowLoopback bool) bool {
-	if host == "" {
-		return true
+	host = strings.TrimSuffix(host, ".")
+	if slices.Contains(strings.Split(host, "."), "") {
+		return true // 空主机名或含空标签（a..b）
 	}
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return !allowLoopback
@@ -205,15 +220,37 @@ func isBlockedHost(host string, allowLoopback bool) bool {
 		return true
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
-		ip = ip.Unmap()
+		ip = ip.Unmap().WithZone("")
+		if nat64Prefix.Contains(ip) {
+			raw := ip.As16()
+			ip = netip.AddrFrom4([4]byte(raw[12:]))
+		}
 		if ip.IsLoopback() {
 			return !allowLoopback
 		}
 		if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
 			return true
 		}
+		return slices.ContainsFunc(reservedPrefixes, func(p netip.Prefix) bool { return p.Contains(ip) })
 	}
-	return false
+	// 不是标准 IP：单段主机名只会解析到内网；末段以数字开头的是 127.1、2130706433、0x7f.1 这类 IP 简写，域名后缀不会这样。
+	dot := strings.LastIndexByte(host, '.')
+	return dot < 0 || (host[dot+1] >= '0' && host[dot+1] <= '9')
+}
+
+// UpgradeSiteURL 站点是 https 而链接写成同主机的 http 时换成 https：两者端口不同，不换会被当成第三方。
+func UpgradeSiteURL(rawURL, baseURL string) string {
+	target, err1 := url.Parse(rawURL)
+	base, err2 := url.Parse(baseURL)
+	if err1 != nil || err2 != nil || !strings.EqualFold(base.Scheme, "https") || !strings.EqualFold(target.Scheme, "http") || (target.Port() != "" && target.Port() != "80") {
+		return rawURL
+	}
+	upgraded := *target
+	upgraded.Scheme, upgraded.Host = "https", target.Hostname()
+	if !SameOrigin(upgraded.String(), baseURL) {
+		return rawURL
+	}
+	return upgraded.String()
 }
 
 // AlipayDeepLink 为支付宝原生二维码构造移动端一键唤起链接。
@@ -537,13 +574,15 @@ func Normalize(qrs []domain.PayQR) []domain.PayQR {
 		if item.Kind == domain.PayQRAlipay && item.DeepLink == "" {
 			item.DeepLink = AlipayDeepLink(cleaned)
 		}
-		if existing, dup := byContent[cleaned]; dup {
-			if rankQR(item) < rankQR(existing) || (rankQR(item) == rankQR(existing) && len(item.Note) > len(existing.Note)) {
-				byContent[cleaned] = item
+		key := dedupeKey(cleaned)
+		if existing, dup := byContent[key]; dup {
+			wrapped := existing.Content != key && cleaned == key // 已有的是包装链接，换成原始收款码
+			if rankQR(item) < rankQR(existing) || (rankQR(item) == rankQR(existing) && (wrapped || (existing.Content == cleaned && len(item.Note) > len(existing.Note)))) {
+				byContent[key] = item
 			}
 			continue
 		}
-		byContent[cleaned] = item
+		byContent[key] = item
 	}
 	if len(byContent) == 0 {
 		return nil
@@ -560,6 +599,18 @@ func Normalize(qrs []domain.PayQR) []domain.PayQR {
 		return out[i].Label < out[j].Label
 	})
 	return out
+}
+
+// dedupeKey alipays://…?qrcode=<收款码> 只是收款码的唤起链接，按里面的收款码去重。
+func dedupeKey(content string) string {
+	if strings.HasPrefix(strings.ToLower(content), "alipays://") {
+		if parsed, err := url.Parse(content); err == nil {
+			if inner, ok := SanitizeContent(parsed.Query().Get("qrcode")); ok {
+				return inner
+			}
+		}
+	}
+	return content
 }
 
 func rankQR(qr domain.PayQR) int {

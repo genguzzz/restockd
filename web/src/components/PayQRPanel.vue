@@ -7,7 +7,7 @@ import { ordersApi } from '@/api'
 import type { Order, OrderStatus, PayQR, PayQRKind } from '@/api/types'
 import { useAction } from '@/composables/useAsync'
 import { hasTime } from '@/utils/format'
-import { safeDeepLink, safeHttpUrl } from '@/utils/url'
+import { safeDeepLink, safeHttpUrl, sameQRs } from '@/utils/url'
 import TimeAgo from './TimeAgo.vue'
 
 const props = withDefaults(
@@ -94,12 +94,15 @@ const refresh = async (gateway?: string) => {
   if (!props.orderId || busyKey.value) return
   const key = gateway || '__default__'
   busyKey.value = key
+  const before = props.payQrs
   try {
     const updated = await act(() => ordersApi.refreshPayQR(props.orderId!, gateway))
     if (updated) {
       nowMs.value = Date.now()
       emit('updated', updated)
-      message.success(gateway ? '已切换并刷新支付二维码' : '支付二维码已刷新')
+      if (updated.result.paid) message.success('账单已付清，无需再付款')
+      else if (sameQRs(before, updated.result.pay_qrs)) message.warning('没有取到新的二维码，保留原来的')
+      else message.success(gateway ? '已切换并刷新支付二维码' : '支付二维码已刷新')
     }
   } finally {
     busyKey.value = null

@@ -223,9 +223,20 @@ type PayQRRequest struct {
 	Gateway string
 	// OrderGateway 下单时指定的支付方式；Gateway 为空时沿用它，两者都为空才由 Provider 自动选择扫码支付方式。
 	OrderGateway string
+	// PlacedFrom / PlacedTo 下单开始与结束的时间，反查账单号时只认这段时间里创建的账单。
+	PlacedFrom, PlacedTo time.Time
+	// KnownInvoiceIDs 同站点其他订单已占用的账单号，反查时排除。
+	KnownInvoiceIDs []string
 }
 
-// PayQRResolution 提取支付二维码的结果（除二维码外可回填反查到的账单号）。
+var (
+	// ErrInvoicePaid 账单已付清，不需要再付款。
+	ErrInvoicePaid = errors.New("invoice is already paid")
+	// ErrInvoiceClosed 账单已取消、退款或过期，不能再付款。
+	ErrInvoiceClosed = errors.New("invoice is no longer payable")
+)
+
+// PayQRResolution 提取支付二维码的结果（除二维码外可回填反查到的账单号；出错时账单号仍可能有值）。
 type PayQRResolution struct {
 	QRs       []domain.PayQR
 	InvoiceID string
@@ -236,6 +247,7 @@ type PayQRResolution struct {
 // 实现约定：
 //   - 全程经 env.Client / env.Session（复用账号会话与代理出口；请求第三方收银台域名时不得携带商家认证 Cookie）；
 //   - 仅操作已有账单，严禁创建新订单；
+//   - 账单已付清时返回 ErrInvoicePaid，已取消 / 退款时返回 ErrInvoiceClosed；
 //   - 提取不到原生码时不视为致命错误，可返回已识别的外部收银台链接或空切片（由引擎用 PayURL 兜底）。
 type PayQRResolver interface {
 	ResolvePayQRs(ctx context.Context, env Env, req PayQRRequest) (PayQRResolution, error)

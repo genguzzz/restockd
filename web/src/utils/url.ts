@@ -30,3 +30,9 @@ export function safeDeepLink(raw?: string | null): string {
 export function isPayable(status: OrderStatus, pay?: { paid?: boolean; pay_url?: string; pay_qrs?: PayQR[] }): boolean {
   return status === 'placed' && !pay?.paid && Boolean(safeHttpUrl(pay?.pay_url) || pay?.pay_qrs?.length)
 }
+
+/** 两次的二维码是否完全相同（内容与获取时间都没变，说明没有取到新码）。 */
+export function sameQRs(before?: PayQR[], after?: PayQR[]): boolean {
+  const key = (qrs?: PayQR[]) => JSON.stringify((qrs ?? []).map((qr) => [qr.content, qr.fetched_at]))
+  return Boolean(after?.length) && key(before) === key(after)
+}

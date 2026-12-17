@@ -33,6 +33,7 @@ const siteId = computed(() => order.value?.site_id ?? props.target?.siteId ?? ''
 const siteKind = computed(() => sites.value.find((s) => s.id === siteId.value)?.kind)
 const status = computed<OrderStatus>(() => order.value?.status ?? props.target?.status ?? 'placed')
 const isPlaced = computed(() => status.value === 'placed')
+const paid = computed(() => order.value?.result?.paid ?? false)
 const total = computed(() => order.value?.result?.total ?? props.target?.total)
 const payUrl = computed(() => safeHttpUrl(order.value?.result?.pay_url ?? props.target?.payUrl))
 const payQrs = computed(() => order.value?.result?.pay_qrs ?? props.target?.payQrs)
@@ -63,6 +64,8 @@ const title = computed(() => {
       该订单当前状态为「{{ metaOf(orderStatusMeta, status).label }}」，无需扫码支付。
     </n-alert>
 
+    <n-alert v-else-if="target && paid" type="success" :bordered="false" style="margin-top: 12px">账单已付清，无需再付款。</n-alert>
+
     <PayQRPanel
       v-else-if="target"
       :order-id="orderId"
@@ -75,8 +78,8 @@ const title = computed(() => {
 
     <template v-if="isPlaced" #footer>
       <n-space justify="end">
-        <CancelOrderButton v-if="order" :order="order" size="medium" @cancelled="(value) => emit('updated', value)" />
-        <n-button v-if="payUrl" tag="a" type="primary" :href="payUrl" target="_blank" rel="noopener noreferrer">
+        <CancelOrderButton v-if="order && !paid" :order="order" size="medium" @cancelled="(value) => emit('updated', value)" />
+        <n-button v-if="payUrl && !paid" tag="a" type="primary" :href="payUrl" target="_blank" rel="noopener noreferrer">
           打开付款页
         </n-button>
       </n-space>
