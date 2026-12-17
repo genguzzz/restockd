@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,7 +35,9 @@ const (
 	// defaultTurnstileSiteKey DMIT 结算页使用的 Cloudflare Turnstile sitekey，提前并行求解减少锁单延迟。
 	defaultTurnstileSiteKey = "0x4AAAAAAGRTGgI3bhlA34sH"
 	maxServicesScanned      = 10
-	cancelReason            = "Order no longer needed, please cancel."
+	// kernelProductsPath DMIT 主题（dmit_theme_2020 simple-ui）服务列表的数据接口：
+	// 服务列表页由前端渲染，HTML 里没有 productdetails 链接，只能从这里拿服务 id 与状态。
+	kernelProductsPath = "/modules/addons/dmit_kernel/get_products.php"
 )
 
 type page struct {
@@ -585,7 +588,9 @@ func parseCompletion(done *page, baseURL string, quote domain.Quote) (domain.Ord
 	return result, nil
 }
 
-// CancelOrder 实现 provider.Canceler：查找账单对应的待开通服务并提交 WHMCS 立即取消。
+// CancelOrder 实现 provider.Canceler：只查出账单对应的服务并说明为什么不能在这里取消，从不提交取消请求。
+// 未付款订单的服务是待开通（pending），DMIT 不给它开自助取消（取消页直接跳回详情页）；能自助取消的是已开通服务，
+// 也就是已经付过款的。订单记录里没有付款状态，付款后仍是「已锁单」，这时提交「立即取消」会终止用户在用的机器。
 func (p *Provider) CancelOrder(ctx context.Context, env provider.Env, result domain.OrderResult) error {
 	invoiceID := result.InvoiceID
 	if match := viewInvoiceIDPattern.FindStringSubmatch(result.PayURL); invoiceID == "" && match != nil {
@@ -594,43 +599,34 @@ func (p *Provider) CancelOrder(ctx context.Context, env provider.Env, result dom
 	if invoiceID == "" {
 		return errors.New("order has no invoice id")
 	}
-	serviceID, err := p.serviceForInvoice(ctx, env, invoiceID)
+	service, err := p.serviceForInvoice(ctx, env, invoiceID)
 	if err != nil {
 		return err
 	}
-	cancelPage, err := p.getAuth(ctx, env, "/clientarea.php?action=cancel&id="+serviceID)
-	if err != nil {
-		return err
+	if service.Status == "pending" {
+		return fmt.Errorf("%w: DMIT 不支持客户自助取消待开通（pending）服务 %s；账单 %s 若未付款，到期后由商家按规则作废，急需取消请提交工单", provider.ErrNotSupported, service.ID, invoiceID)
 	}
-	form := cancelPage.doc.Find(`select[name="type"], textarea[name="cancellationreason"], textarea[name="reason"]`).First().Closest("form")
-	if form.Length() == 0 {
-		return fmt.Errorf("%w: 站点不允许客户自助取消服务 %s（未付款订单通常由商家按规则自动作废，或请提交工单）", provider.ErrNotSupported, serviceID)
-	}
-	values := htmlutil.FormValues(form)
-	values.Set("type", "Immediate")
-	for _, name := range []string{"cancellationreason", "reason"} {
-		if form.Find(`[name="`+name+`"]`).Length() > 0 {
-			values.Set(name, cancelReason)
-		}
-	}
-	if values.Get("token") == "" {
-		values.Set("token", htmlutil.CSRFToken(cancelPage.doc, cancelPage.resp.Body))
-	}
-	action := htmlutil.Resolve(cancelPage.resp.URL, form.AttrOr("action", cancelPage.resp.URL))
-	done, err := p.doAuth(ctx, env, &fetch.Request{Method: http.MethodPost, URL: action, Form: values})
-	if err != nil {
-		return err
-	}
-	if message := errorMessage(done.doc); message != "" {
-		return fmt.Errorf("%w: cancel service %s: %s", provider.ErrOrderRejected, serviceID, message)
-	}
-	return nil
+	return fmt.Errorf("%w: 服务 %s 状态为 %s，账单 %s 可能已付款，为避免误终止服务，不提交取消；确需取消请到 DMIT 客户区操作", provider.ErrNotSupported, service.ID, cmp.Or(service.Status, "未知"), invoiceID)
 }
 
-func (p *Provider) serviceForInvoice(ctx context.Context, env provider.Env, invoiceID string) (string, error) {
+// clientService 客户区里的一项服务；Status 为空表示来源（旧版 HTML 列表）不带状态。
+type clientService struct {
+	ID     string
+	Status string
+}
+
+// listServices 先用 DMIT 服务数据接口，失败或为空时回落到 WHMCS 标准服务列表 HTML，按 id 从新到旧排列。
+func (p *Provider) listServices(ctx context.Context, env provider.Env) ([]clientService, error) {
+	services, kernelErr := p.kernelServices(ctx, env)
+	if kernelErr == nil && len(services) > 0 {
+		return services, nil
+	}
+	if errors.Is(kernelErr, provider.ErrSessionExpired) {
+		return nil, kernelErr
+	}
 	list, err := p.getAuth(ctx, env, "/clientarea.php?action=services")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	seen := map[int]bool{}
 	var ids []int
@@ -641,17 +637,76 @@ func (p *Provider) serviceForInvoice(ctx context.Context, env provider.Env, invo
 		}
 	}
 	sort.Sort(sort.Reverse(sort.IntSlice(ids)))
-	for i, id := range ids {
+	if len(ids) == 0 && kernelErr != nil {
+		return nil, fmt.Errorf("list services: %w", kernelErr)
+	}
+	services = services[:0]
+	for _, id := range ids {
+		services = append(services, clientService{ID: strconv.Itoa(id)})
+	}
+	return services, nil
+}
+
+// kernelServices 读取 get_products.php：{"result":"success","data":{"items":[{"id":1002,"status":"pending",...}]}}。
+// 经 FlareSolverr 取回时 JSON 会被浏览器包进 <pre>，两种形态都要认。
+func (p *Provider) kernelServices(ctx context.Context, env provider.Env) ([]clientService, error) {
+	loaded, err := p.getAuth(ctx, env, kernelProductsPath)
+	if err != nil {
+		return nil, err
+	}
+	raw := strings.TrimSpace(string(loaded.resp.Body))
+	if !strings.HasPrefix(raw, "{") {
+		raw = strings.TrimSpace(loaded.doc.Find("pre").First().Text())
+		if raw == "" {
+			raw = strings.TrimSpace(loaded.doc.Find("body").Text())
+		}
+	}
+	var payload struct {
+		Result string `json:"result"`
+		Data   struct {
+			Items []struct {
+				ID     json.Number `json:"id"`
+				Status string      `json:"status"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", kernelProductsPath, err)
+	}
+	if payload.Result != "" && payload.Result != "success" {
+		return nil, fmt.Errorf("%s returned result=%s", kernelProductsPath, payload.Result)
+	}
+	services := make([]clientService, 0, len(payload.Data.Items))
+	for _, item := range payload.Data.Items {
+		if _, err := strconv.Atoi(item.ID.String()); err != nil {
+			continue
+		}
+		services = append(services, clientService{ID: item.ID.String(), Status: strings.ToLower(strings.TrimSpace(item.Status))})
+	}
+	sort.SliceStable(services, func(i, j int) bool {
+		a, _ := strconv.Atoi(services[i].ID)
+		b, _ := strconv.Atoi(services[j].ID)
+		return a > b
+	})
+	return services, nil
+}
+
+func (p *Provider) serviceForInvoice(ctx context.Context, env provider.Env, invoiceID string) (clientService, error) {
+	services, err := p.listServices(ctx, env)
+	if err != nil {
+		return clientService{}, err
+	}
+	for i, service := range services {
 		if i == maxServicesScanned {
 			break
 		}
-		detail, err := p.getAuth(ctx, env, "/clientarea.php?action=productdetails&id="+strconv.Itoa(id))
+		detail, err := p.getAuth(ctx, env, "/clientarea.php?action=productdetails&id="+service.ID)
 		if err != nil {
-			return "", err
+			return clientService{}, err
 		}
 		if strings.Contains(string(detail.resp.Body), "viewinvoice.php?id="+invoiceID+`"`) || strings.Contains(string(detail.resp.Body), "viewinvoice.php?id="+invoiceID+"&") {
-			return strconv.Itoa(id), nil
+			return service, nil
 		}
 	}
-	return "", fmt.Errorf("no service found for invoice %s among the latest %d services", invoiceID, min(len(ids), maxServicesScanned))
+	return clientService{}, fmt.Errorf("no service found for invoice %s among the latest %d services", invoiceID, min(len(services), maxServicesScanned))
 }

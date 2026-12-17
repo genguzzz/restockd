@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -447,4 +448,104 @@ func TestRefreshProduct(t *testing.T) {
 	if _, err := p.RefreshProduct(context.Background(), env, domain.Product{}); !errors.Is(err, provider.ErrNotSupported) {
 		t.Fatalf("want ErrNotSupported, got %v", err)
 	}
+}
+
+// cancelServer 模拟 DMIT 客户区：服务列表页由前端渲染（HTML 无 productdetails 链接），数据来自 get_products.php。
+func cancelServer(t *testing.T, kernel func(w http.ResponseWriter), servicesHTML string, cancelPosts *int) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch {
+		case r.URL.Path == kernelProductsPath:
+			kernel(w)
+		case r.URL.Path == "/clientarea.php" && q.Get("action") == "services":
+			_, _ = w.Write([]byte(servicesHTML))
+		case r.URL.Path == "/clientarea.php" && q.Get("action") == "productdetails":
+			invoice := map[string]string{"1002": "900002", "1000": "900001", "1001": "555"}[q.Get("id")]
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><a href="viewinvoice.php?id=` + invoice + `">Invoice</a></body></html>`))
+		case r.URL.Path == "/clientarea.php" && q.Get("action") == "cancel" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><form method="post" action="/clientarea.php?action=cancel&id=` + q.Get("id") + `"><input type="hidden" name="token" value="tk"><textarea name="cancellationreason"></textarea><select name="type"><option value="Immediate">Immediate</option></select></form></body></html>`))
+		case r.URL.Path == "/clientarea.php" && q.Get("action") == "cancel" && r.Method == http.MethodPost:
+			_ = r.ParseForm()
+			if r.FormValue("type") != "Immediate" || r.FormValue("token") != "tk" {
+				t.Errorf("unexpected cancel form: %v", r.Form)
+			}
+			mu.Lock()
+			*cancelPosts++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`<html><body><a href="/logout.php">Logout</a><div class="alert alert-success">Cancellation Request Received</div></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func TestCancelOrderViaKernelProducts(t *testing.T) {
+	const jsRendered = `<html><body><a href="/logout.php">Logout</a><div id="app">Loading...</div></body></html>`
+	kernelJSON := `{"result":"success","data":{"items":[{"id":1000,"status":"active"},{"id":1002,"productname":"HKG.AS3.T1.TINY","status":"pending"}],"total":2}}`
+
+	t.Run("pending service is reported as not supported without visiting cancel page", func(t *testing.T) {
+		posts := 0
+		srv := cancelServer(t, func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(kernelJSON))
+		}, jsRendered, &posts)
+		defer srv.Close()
+		raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+		err := raw.(*Provider).CancelOrder(context.Background(), newTestEnv(t, srv.URL, nil), domain.OrderResult{PayURL: srv.URL + "/viewinvoice.php?id=900002"})
+		if !errors.Is(err, provider.ErrNotSupported) || !strings.Contains(err.Error(), "1002") || !strings.Contains(err.Error(), "pending") {
+			t.Fatalf("expected ErrNotSupported for pending service 1002, got %v", err)
+		}
+		if posts != 0 {
+			t.Fatalf("pending service must not be cancelled, got %d posts", posts)
+		}
+	})
+
+	// 订单付款后仍是「已锁单」：非待开通的服务一律不提交取消，哪怕取消页给了表单。
+	for _, status := range []string{"active", "Suspended", "cancelled", ""} {
+		t.Run("service with status "+strconv.Quote(status)+" is never cancelled", func(t *testing.T) {
+			posts := 0
+			body := `{"result":"success","data":{"items":[{"id":1000,"status":"` + status + `"}]}}`
+			srv := cancelServer(t, func(w http.ResponseWriter) {
+				// 经 FlareSolverr 取回时 JSON 包在 <pre> 里。
+				_, _ = w.Write([]byte(`<html><head></head><body><pre style="word-wrap: break-word;">` + strings.ReplaceAll(body, `"`, "&quot;") + `</pre></body></html>`))
+			}, jsRendered, &posts)
+			defer srv.Close()
+			raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+			err := raw.(*Provider).CancelOrder(context.Background(), newTestEnv(t, srv.URL, nil), domain.OrderResult{InvoiceID: "900001"})
+			if !errors.Is(err, provider.ErrNotSupported) || !strings.Contains(err.Error(), "1000") {
+				t.Fatalf("expected ErrNotSupported for service 1000, got %v", err)
+			}
+			if posts != 0 {
+				t.Fatalf("service must not be cancelled, got %d posts", posts)
+			}
+		})
+	}
+
+	t.Run("HTML fallback has no status and is never cancelled", func(t *testing.T) {
+		posts := 0
+		srv := cancelServer(t, func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) },
+			`<html><body><a href="/logout.php">Logout</a><a href="clientarea.php?action=productdetails&amp;id=1001">svc</a></body></html>`, &posts)
+		defer srv.Close()
+		raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+		err := raw.(*Provider).CancelOrder(context.Background(), newTestEnv(t, srv.URL, nil), domain.OrderResult{InvoiceID: "555"})
+		if !errors.Is(err, provider.ErrNotSupported) || !strings.Contains(err.Error(), "1001") {
+			t.Fatalf("expected ErrNotSupported for service 1001, got %v", err)
+		}
+		if posts != 0 {
+			t.Fatalf("service must not be cancelled, got %d posts", posts)
+		}
+	})
+
+	t.Run("kernel error is surfaced when nothing is found", func(t *testing.T) {
+		posts := 0
+		srv := cancelServer(t, func(w http.ResponseWriter) { _, _ = w.Write([]byte(`not json`)) }, jsRendered, &posts)
+		defer srv.Close()
+		raw, _ := New(domain.Site{Kind: Kind, BaseURL: srv.URL})
+		err := raw.(*Provider).CancelOrder(context.Background(), newTestEnv(t, srv.URL, nil), domain.OrderResult{InvoiceID: "900002"})
+		if err == nil || !strings.Contains(err.Error(), kernelProductsPath) {
+			t.Fatalf("expected kernel parse error, got %v", err)
+		}
+	})
 }
