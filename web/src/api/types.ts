@@ -53,6 +53,8 @@ export interface ProviderMeta {
     session_check: boolean
     /** 支持取消未付款订单（具体订单仍可能被站点拒绝） */
     cancel: boolean
+    /** 支持从账单页 / 收银台提取支付二维码 */
+    pay_qr?: boolean
     /** 支持单商品（或单商品组）快速刷新 */
     product_refresh: boolean
     login: boolean
@@ -215,10 +217,31 @@ export interface StockHistory {
   restocks_30d: number
 }
 
+export type PayQRKind = 'alipay' | 'wechat' | 'cashier' | 'invoice'
+
+export interface PayQR {
+  kind: PayQRKind
+  label: string
+  gateway?: string
+  content: string
+  deep_link?: string
+  native: boolean
+  note?: string
+  fetched_at?: string
+  expires_at?: string
+}
+
 export interface LastOrder {
+  order_id?: string
+  site_id?: string
+  product_name?: string
   status: OrderStatus
   created_at: string
+  total?: Money
   pay_url?: string
+  pay_qrs?: PayQR[]
+  /** 下单时已用账户余额付清，不需要再付款 */
+  paid?: boolean
   invoice_id?: string
   error?: string
 }
@@ -360,6 +383,9 @@ export interface OrderResult {
   order_id?: string
   invoice_id?: string
   pay_url?: string
+  pay_qrs?: PayQR[]
+  /** 下单时已用账户余额付清，不需要再付款 */
+  paid?: boolean
   total: Money
   message?: string
 }

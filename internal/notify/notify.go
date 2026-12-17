@@ -4,26 +4,43 @@ package notify
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"maps"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/genguzzz/restockd/internal/domain"
 )
+
+// QRCode 随通知附带的支付二维码图片与说明。
+type QRCode struct {
+	Kind     domain.PayQRKind
+	Label    string
+	Content  string
+	DeepLink string
+	Note     string
+	Native   bool
+	PNG      []byte
+}
 
 // Message 一条通知。
 type Message struct {
@@ -32,6 +49,8 @@ type Message struct {
 	URL   string
 	// Event 事件类型，用于按设置过滤（restock / order / challenge ...）。
 	Event string
+	// QRs 可选支付二维码图片列表（Telegram 发图/相册、Email 内嵌图片）。
+	QRs []QRCode
 }
 
 // Notifier 统一通知接口。
@@ -215,19 +234,44 @@ type Telegram struct {
 // Name 实现 Notifier。
 func (t *Telegram) Name() string { return "telegram" }
 
-// Send 实现 Notifier。
+// Send 实现 Notifier：有支付二维码图片时发送单图（sendPhoto）或相册（sendMediaGroup），失败自动回退纯文本。
 func (t *Telegram) Send(ctx context.Context, message Message) error {
 	base := strings.TrimRight(t.Config.APIBase, "/")
 	if base == "" {
 		base = "https://api.telegram.org"
 	}
-	text := "<b>" + html.EscapeString(message.Title) + "</b>"
-	if message.Body != "" {
-		text += "\n" + html.EscapeString(message.Body)
+	photos := usableQRs(message.QRs)
+	if len(photos) == 1 {
+		if err := t.sendPhoto(ctx, base, message, photos[0]); err == nil {
+			return nil
+		} else {
+			slog.Warn("telegram sendPhoto failed, falling back to text", "err", err)
+		}
+		return t.sendTextFallback(ctx, base, message)
 	}
-	if message.URL != "" {
-		text += "\n" + html.EscapeString(message.URL)
+	if len(photos) > 1 {
+		if err := t.sendMediaGroup(ctx, base, message, photos); err == nil {
+			return nil
+		} else {
+			slog.Warn("telegram sendMediaGroup failed, falling back to text", "err", err)
+		}
+		return t.sendTextFallback(ctx, base, message)
 	}
+	return t.sendText(ctx, base, message)
+}
+
+func (t *Telegram) sendTextFallback(ctx context.Context, base string, message Message) error {
+	// 发图耗时可能已接近原 ctx 截止时间；若剩余不足 5s 则分配独立 10s 兜底上下文确保文本通知送达。
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 5*time.Second {
+		fbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return t.sendText(fbCtx, base, message)
+	}
+	return t.sendText(ctx, base, message)
+}
+
+func (t *Telegram) sendText(ctx context.Context, base string, message Message) error {
+	text := formatTelegramText(message)
 	payload, err := json.Marshal(map[string]any{"chat_id": t.Config.ChatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true})
 	if err != nil {
 		return err
@@ -240,6 +284,228 @@ func (t *Telegram) Send(ctx context.Context, message Message) error {
 		return fmt.Errorf("telegram: http %d: %s", status, strings.TrimSpace(string(body)))
 	}
 	return nil
+}
+
+func (t *Telegram) sendPhoto(ctx context.Context, base string, message Message, qr QRCode) error {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("chat_id", t.Config.ChatID)
+	_ = writer.WriteField("parse_mode", "HTML")
+	caption := formatTelegramCaption(message, qr)
+	_ = writer.WriteField("caption", caption)
+	if markup := telegramPayButtons(message.URL); markup != "" {
+		_ = writer.WriteField("reply_markup", markup)
+	}
+	part, err := writer.CreateFormFile("photo", "qrcode.png")
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(qr.PNG); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	status, respBody, err := postMultipart(ctx, t.Client, base+"/bot"+t.Config.BotToken+"/sendPhoto", writer.FormDataContentType(), body.Bytes(), t.Config.BotToken)
+	if err != nil {
+		return fmt.Errorf("telegram sendPhoto: %w", err)
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("telegram sendPhoto: http %d: %s", status, strings.TrimSpace(string(respBody)))
+	}
+	return nil
+}
+
+func (t *Telegram) sendMediaGroup(ctx context.Context, base string, message Message, photos []QRCode) error {
+	if len(photos) > 10 {
+		photos = photos[:10]
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("chat_id", t.Config.ChatID)
+	media := make([]map[string]any, 0, len(photos))
+	for i, qr := range photos {
+		field := fmt.Sprintf("qr%d", i)
+		part, err := writer.CreateFormFile(field, fmt.Sprintf("qrcode-%d.png", i))
+		if err != nil {
+			return err
+		}
+		if _, err := part.Write(qr.PNG); err != nil {
+			return err
+		}
+		item := map[string]any{
+			"type":       "photo",
+			"media":      "attach://" + field,
+			"parse_mode": "HTML",
+		}
+		// 只给第一张写说明：相册里有两张以上带 caption 时，Telegram 聊天界面一条都不显示，
+		// 用户就分不清哪张是支付宝、哪张是微信。
+		if i == 0 {
+			item["caption"] = formatTelegramCaption(message, photos...)
+		}
+		media = append(media, item)
+	}
+	mediaJSON, err := json.Marshal(media)
+	if err != nil {
+		return err
+	}
+	_ = writer.WriteField("media", string(mediaJSON))
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	status, respBody, err := postMultipart(ctx, t.Client, base+"/bot"+t.Config.BotToken+"/sendMediaGroup", writer.FormDataContentType(), body.Bytes(), t.Config.BotToken)
+	if err != nil {
+		return fmt.Errorf("telegram sendMediaGroup: %w", err)
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("telegram sendMediaGroup: http %d: %s", status, strings.TrimSpace(string(respBody)))
+	}
+	return nil
+}
+
+func postMultipart(ctx context.Context, client *http.Client, target, contentType string, payload []byte, secret string) (int, []byte, error) {
+	redact := func(err error) error {
+		if secret == "" {
+			return err
+		}
+		return errors.New(strings.ReplaceAll(err.Error(), secret, "***"))
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, redact(err)
+	}
+	req.Header.Set("Content-Type", contentType)
+	if client == nil {
+		client = defaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, redact(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode, body, nil
+}
+
+func formatTelegramText(message Message) string {
+	text := "<b>" + html.EscapeString(message.Title) + "</b>"
+	if message.Body != "" {
+		text += "\n" + html.EscapeString(message.Body)
+	}
+	if message.URL != "" {
+		text += "\n" + html.EscapeString(message.URL)
+	}
+	return text
+}
+
+func formatTelegramQRLine(qr QRCode) string {
+	line := "<b>" + html.EscapeString(qr.Label) + "</b>"
+	if qr.Note != "" {
+		line += " · " + html.EscapeString(qr.Note)
+	}
+	return line
+}
+
+// formatTelegramCaption 图片说明；多张图时按相册顺序逐张标注「第 N 张」。
+func formatTelegramCaption(message Message, qrs ...QRCode) string {
+	titleLine := "<b>" + html.EscapeString(message.Title) + "</b>"
+	qrLines := make([]string, 0, len(qrs))
+	for i, qr := range qrs {
+		line := formatTelegramQRLine(qr)
+		if len(qrs) > 1 {
+			line = fmt.Sprintf("第 %d 张：%s", i+1, line)
+		}
+		qrLines = append(qrLines, line)
+	}
+	qrLine := strings.Join(qrLines, "\n")
+	linkLine := ""
+	if isHTTPURL(message.URL) {
+		linkLine = `<a href="` + html.EscapeString(message.URL) + `">打开付款链接</a>`
+	}
+	build := func(body string) string {
+		parts := []string{titleLine}
+		if body != "" {
+			parts = append(parts, html.EscapeString(body))
+		}
+		parts = append(parts, qrLine)
+		if linkLine != "" {
+			parts = append(parts, linkLine)
+		}
+		return strings.Join(parts, "\n")
+	}
+	// Telegram 的 1024 上限按解析后的可见文字算（UTF-16 码元），标签和链接地址不计。
+	// 超长时只裁正文和标题，始终保留二维码标注与付款链接，否则分不清哪张是支付宝、哪张是微信。
+	if room := maxCaptionUnits - telegramVisibleLen(build(message.Body)); room < 0 {
+		keep := max(0, utf16Len(message.Body)+room-1)
+		if keep == 0 {
+			titleLine = "<b>" + html.EscapeString(truncateUTF16(message.Title, 200)) + "</b>"
+			return build("")
+		}
+		return build(truncateUTF16(message.Body, keep))
+	}
+	return build(message.Body)
+}
+
+const maxCaptionUnits = 1000
+
+var htmlTagPattern = regexp.MustCompile(`<[^>]*>`)
+
+// telegramVisibleLen 去掉标签并还原实体后的长度；传入的文字都已转义，尖括号只会来自标签。
+func telegramVisibleLen(s string) int {
+	return utf16Len(html.UnescapeString(htmlTagPattern.ReplaceAllString(s, "")))
+}
+
+func utf16Len(s string) int {
+	return len(utf16.Encode([]rune(s)))
+}
+
+func truncateUTF16(s string, maxUnits int) string {
+	units := 0
+	var b strings.Builder
+	for _, r := range s {
+		n := 1
+		if r > 0xFFFF {
+			n = 2
+		}
+		if units+n > maxUnits {
+			b.WriteRune('…')
+			break
+		}
+		b.WriteRune(r)
+		units += n
+	}
+	return b.String()
+}
+
+// telegramPayButtons Telegram InlineKeyboardButton.url 仅支持 http(s)/tg 协议，绝不放入 alipays:// 以免 API 报 400。
+func telegramPayButtons(rawURL string) string {
+	if !isHTTPURL(rawURL) {
+		return ""
+	}
+	raw, err := json.Marshal(map[string]any{
+		"inline_keyboard": [][]map[string]string{
+			{{"text": "打开付款链接", "url": rawURL}},
+		},
+	})
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func usableQRs(qrs []QRCode) []QRCode {
+	var out []QRCode
+	for _, qr := range qrs {
+		if len(qr.PNG) > 0 {
+			out = append(out, qr)
+		}
+	}
+	return out
 }
 
 // Email SMTP 通知。
@@ -319,21 +585,144 @@ func (e *Email) Send(ctx context.Context, message Message) error {
 	return client.Quit()
 }
 
-// BuildMIME 生成 UTF-8 纯文本邮件，标题按 RFC 2047 编码。
+// BuildMIME 生成邮件正文：无二维码时为纯文本；含二维码 PNG 时生成 multipart/alternative + multipart/related 内嵌图片。
 func BuildMIME(from string, to []string, message Message) []byte {
+	photos := usableQRs(message.QRs)
+	if len(photos) == 0 {
+		return buildPlainMIME(from, to, message)
+	}
+	return buildHTMLWithQRMIME(from, to, message, photos)
+}
+
+func sanitizeHeaderValue(v string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(strings.TrimSpace(v))
+}
+
+func normalizeCRLF(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.ReplaceAll(s, "\n", "\r\n")
+}
+
+func randomBoundary(prefix string) string {
+	buf := make([]byte, 12)
+	_, _ = rand.Read(buf)
+	return prefix + "-" + hex.EncodeToString(buf)
+}
+
+func buildPlainMIME(from string, to []string, message Message) []byte {
 	var buf bytes.Buffer
 	body := message.Body
 	if message.URL != "" {
 		body += "\n\n" + message.URL
 	}
-	fmt.Fprintf(&buf, "From: %s\r\n", from)
-	fmt.Fprintf(&buf, "To: %s\r\n", strings.Join(to, ", "))
+	cleanTo := make([]string, 0, len(to))
+	for _, r := range to {
+		cleanTo = append(cleanTo, sanitizeHeaderValue(r))
+	}
+	fmt.Fprintf(&buf, "From: %s\r\n", sanitizeHeaderValue(from))
+	fmt.Fprintf(&buf, "To: %s\r\n", strings.Join(cleanTo, ", "))
 	fmt.Fprintf(&buf, "Subject: =?UTF-8?B?%s?=\r\n", base64.StdEncoding.EncodeToString([]byte(message.Title)))
 	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
 	buf.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	buf.WriteString(strings.ReplaceAll(body, "\n", "\r\n"))
+	buf.WriteString(normalizeCRLF(body))
 	buf.WriteString("\r\n")
 	return buf.Bytes()
+}
+
+func buildHTMLWithQRMIME(from string, to []string, message Message, photos []QRCode) []byte {
+	altBoundary := randomBoundary("restockd-alt")
+	relBoundary := randomBoundary("restockd-rel")
+
+	cleanTo := make([]string, 0, len(to))
+	for _, r := range to {
+		cleanTo = append(cleanTo, sanitizeHeaderValue(r))
+	}
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "From: %s\r\n", sanitizeHeaderValue(from))
+	fmt.Fprintf(&buf, "To: %s\r\n", strings.Join(cleanTo, ", "))
+	fmt.Fprintf(&buf, "Subject: =?UTF-8?B?%s?=\r\n", base64.StdEncoding.EncodeToString([]byte(message.Title)))
+	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
+	buf.WriteString("MIME-Version: 1.0\r\n")
+	fmt.Fprintf(&buf, "Content-Type: multipart/alternative; boundary=%q\r\n\r\n", altBoundary)
+
+	// 1. 纯文本回退部分
+	plain := message.Body
+	if message.URL != "" {
+		plain += "\n\n付款链接: " + message.URL
+	}
+	fmt.Fprintf(&buf, "--%s\r\n", altBoundary)
+	// 正文用 base64：HTML 是很长的单行，8bit 会超过 SMTP 每行 998 字节的上限。
+	buf.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeWrappedBase64(&buf, []byte(normalizeCRLF(plain)))
+
+	// 2. HTML + CID 内嵌二维码部分
+	fmt.Fprintf(&buf, "--%s\r\n", altBoundary)
+	fmt.Fprintf(&buf, "Content-Type: multipart/related; boundary=%q\r\n\r\n", relBoundary)
+
+	fmt.Fprintf(&buf, "--%s\r\n", relBoundary)
+	buf.WriteString("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	writeWrappedBase64(&buf, []byte(buildEmailHTML(message, photos)))
+
+	for i, qr := range photos {
+		cid := fmt.Sprintf("payqr-%d@restockd", i)
+		fmt.Fprintf(&buf, "--%s\r\n", relBoundary)
+		fmt.Fprintf(&buf, "Content-Type: image/png; name=\"payqr-%d.png\"\r\n", i)
+		buf.WriteString("Content-Transfer-Encoding: base64\r\n")
+		fmt.Fprintf(&buf, "Content-ID: <%s>\r\n", cid)
+		fmt.Fprintf(&buf, "Content-Disposition: inline; filename=\"payqr-%d.png\"\r\n\r\n", i)
+		writeWrappedBase64(&buf, qr.PNG)
+	}
+
+	fmt.Fprintf(&buf, "--%s--\r\n", relBoundary)
+	fmt.Fprintf(&buf, "--%s--\r\n", altBoundary)
+	return buf.Bytes()
+}
+
+func buildEmailHTML(message Message, photos []QRCode) string {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2937;line-height:1.6;margin:0;padding:16px;background:#f8fafc">`)
+	b.WriteString(`<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:20px">`)
+	b.WriteString(`<h2 style="margin:0 0 12px;font-size:18px;color:#111827">` + html.EscapeString(message.Title) + `</h2>`)
+	if message.Body != "" {
+		b.WriteString(`<div style="white-space:pre-line;font-size:14px;color:#374151;margin-bottom:16px">` + html.EscapeString(message.Body) + `</div>`)
+	}
+	for i, qr := range photos {
+		cid := fmt.Sprintf("payqr-%d@restockd", i)
+		badge := "网页链接码"
+		badgeBg := "#eff6ff"
+		badgeColor := "#1d4ed8"
+		if qr.Native {
+			badge = "原生扫码直付"
+			badgeBg = "#ecfdf5"
+			badgeColor = "#047857"
+		}
+		b.WriteString(`<div style="border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin-bottom:12px;text-align:center;background:#fafafa">`)
+		b.WriteString(`<div style="margin-bottom:8px;font-size:15px;font-weight:600">` + html.EscapeString(qr.Label) + ` <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:500;background:` + badgeBg + `;color:` + badgeColor + `">` + badge + `</span></div>`)
+		b.WriteString(`<img src="cid:` + cid + `" alt="` + html.EscapeString(qr.Label) + `" width="240" height="240" style="display:block;margin:8px auto;border:1px solid #e5e7eb;border-radius:8px;background:#ffffff" />`)
+		if qr.Note != "" {
+			b.WriteString(`<div style="font-size:12px;color:#6b7280;margin-top:6px">` + html.EscapeString(qr.Note) + `</div>`)
+		}
+		b.WriteString(`</div>`)
+	}
+	if isHTTPURL(message.URL) {
+		b.WriteString(`<div style="text-align:center;margin-top:16px"><a href="` + html.EscapeString(message.URL) + `" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#18a058;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">打开付款链接</a></div>`)
+	}
+	b.WriteString(`</div></body></html>`)
+	return b.String()
+}
+
+func writeWrappedBase64(buf *bytes.Buffer, raw []byte) {
+	enc := base64.StdEncoding.EncodeToString(raw)
+	for len(enc) > 76 {
+		buf.WriteString(enc[:76])
+		buf.WriteString("\r\n")
+		enc = enc[76:]
+	}
+	if len(enc) > 0 {
+		buf.WriteString(enc)
+		buf.WriteString("\r\n")
+	}
 }
 
 // Settings Hub 的整体配置。

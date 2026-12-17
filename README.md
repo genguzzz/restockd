@@ -5,6 +5,7 @@
 - 多站点监控：商品列表、规格、各周期价格、配置项、库存（数量）；无关注的站点自动降频（默认 1 小时，有人打开界面时立即刷新并改为 5 分钟）
 - 关注规则：指定周期 / 配置 / 系统 / 优惠码 / 支付方式 / 价格上限 / 锁单次数
 - 自动锁单：有货即用托管账号下单，生成**未支付**账单（不会自动付款），Telegram / 邮件 / Bark（iOS 推送）通知付款链接
+- 支付二维码：锁单后从账单页 / 收银台提取支付宝、微信扫码串（usvps24、WHMCS 系、Blossom），随 Telegram / 邮件发图，界面可扫码、刷新或切换支付方式；取不到时用付款链接生成；二维码都在本机生成
 - 账号托管：账号密码自动登录（会话失效自动重登，验证码走 Solver 链），或粘贴 Cookie（请求头 / Cookie-Editor JSON / cookies.txt）；会话滚动刷新自动回写，失效提醒
 - 号池与巡检：关注可用「号池」，按顺序取第一个可用账号，账号出错自动换下一个并告警；定期（默认每小时）校验所有账号的登录状态
 - 验证码：Turnstile / reCAPTCHA / hCaptcha / 图片验证码走 Solver 链（外部 HTTP 求解服务 → 人工收件箱，界面粘贴 token / Cookie）；Cloudflare 质询由出口层经同一出口的 FlareSolverr 处理，见[验证码求解](#验证码求解)
@@ -29,6 +30,7 @@ internal/fetch          HTTP 客户端（直连或经代理）、FlareSolverr �
 internal/egress         出口层：直连与代理统一为「出口」，按优先级使用，连接失败 / 限流时回退并冷却（Pool 接口，可接代理池）
 internal/solver         验证码 Solver 接口：Chain、External、FlareSolverr、ManualBroker
 internal/engine         每站点调度协程（无关注站点按需降频）、快照 diff、关注匹配、锁单执行、账号会话与自动登录、通知、事件总线
+internal/payqr          支付二维码：从收银台响应提取扫码串、链接校验、PNG 渲染
 internal/notify         Telegram / SMTP / Bark，Hub 按事件类型过滤分发
 internal/store          SQLite（WAL），JSON 文档存储
 internal/api            REST + SSE + 内嵌静态资源（契约见 docs/api.md）
@@ -42,7 +44,8 @@ web/                    Vue 3 + naive-ui 前端
    - `Catalog(ctx, env)`：返回 `domain.Catalog`（商品、价格、库存、配置项）
 2. 可选实现 `provider.Orderer`（`Quote` 算价 / 校验优惠码、`PlaceOrder` 锁单，`spec.DryRun` 时停在提交前）、
    `provider.SessionChecker`（校验 Cookie 是否有效）与 `provider.Authenticator`（用托管账号密码登录，Cookie 留在
-   `env.Session`；会话失效时引擎自动调用并重试，实现方只需在失效时返回 `provider.ErrSessionExpired`）。
+   `env.Session`；会话失效时引擎自动调用并重试，实现方只需在失效时返回 `provider.ErrSessionExpired`）、
+   `provider.PayQRResolver`（锁单后提取支付二维码，不实现时引擎用 `PayURL` 生成）。
 3. 在 `init()` 中 `provider.Register(meta, factory)`，并在 `cmd/restockd/main.go` 里空导入。
 4. 所有网络请求经 `env.Client.Do(ctx, env.Session, req)`；遇到验证码构造 `solver.Challenge` 交给 `env.Solver`。
    使用 WHMCS 的商家无需写代码，在「站点」页选 `whmcs` 填商品组即可。

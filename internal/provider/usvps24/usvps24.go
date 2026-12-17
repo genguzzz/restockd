@@ -46,7 +46,7 @@ func meta() provider.Meta {
 		Kind:        Kind,
 		Name:        "usvps24",
 		Description: "usvps24.com（Inertia 计费系统）：公开库存接口 /api/v1/stock 监控，登录会话 + Turnstile 锁单",
-		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true},
+		Caps:        provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true},
 		// 接口每 60 秒更新且要求间隔 ≥60 秒；调度有 ±10% 抖动，取 70 秒保证下限。
 		MinInterval:     70 * time.Second,
 		DefaultInterval: 70 * time.Second,
@@ -1020,6 +1020,7 @@ var errUnrecognizedResult = errors.New("unrecognized checkout result")
 
 // balanceOutcome 余额支付后站点可能直接落到已支付的订单 / 服务页而不是账单页：只要没报错、也没被打回
 // 购物车 / 结算 / 登录页，就算下单成功（钱已扣，不能当失败重试，否则会重复下单）。
+// 不在这里置 Paid：余额是结算前的快照，扣款可能没成功；是否付清由提码时读账单状态决定（ErrInvoicePaid）。
 func balanceOutcome(resp *fetch.Response, baseURL string, result domain.OrderResult, err error) (domain.OrderResult, error) {
 	if err == nil {
 		result.Message = "order placed, paid from balance"

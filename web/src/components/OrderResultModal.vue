@@ -1,12 +1,15 @@
 <script setup lang="ts">
-// 下单 / 试下单结果（兼容单账号与多账号并发批次）：状态、账号、分配出口、金额、订单与账单号、说明、错误；已锁单时可去付款或取消订单
+// 下单 / 试下单结果（兼容单账号与多账号并发批次）：状态、账号、分配出口、金额、订单与账单号、说明、错误；已锁单时可扫码、去付款或取消订单
 import { computed } from 'vue'
 import { NButton, NCard, NDescriptions, NDescriptionsItem, NModal, NSpace, NTag, NText } from 'naive-ui'
 import type { EgressProxy, Order } from '@/api/types'
 import { egressLabel } from '@/utils/egress'
+import { useSites } from '@/composables/useSites'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
+import { isPayable, safeHttpUrl } from '@/utils/url'
 import MoneyText from './MoneyText.vue'
 import CancelOrderButton from './CancelOrderButton.vue'
+import PayQRPanel from './PayQRPanel.vue'
 
 const props = defineProps<{
   order?: Order | null
@@ -15,7 +18,10 @@ const props = defineProps<{
   proxies?: EgressProxy[]
 }>()
 
-const emit = defineEmits<{ (e: 'close'): void; (e: 'cancelled', order: Order): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'cancelled', order: Order): void; (e: 'updated', order: Order): void }>()
+
+const { sites } = useSites()
+const siteKind = (order: Order) => sites.value.find((site) => site.id === order.site_id)?.kind
 
 const items = computed<Order[]>(() => {
   if (props.orders && props.orders.length > 0) return props.orders
@@ -41,7 +47,7 @@ const egressText = (order: Order): string => (order.egress_id ? egressLabel(orde
     :show="items.length > 0"
     preset="card"
     :title="modalTitle"
-    :style="{ width: items.length > 1 ? 'min(600px, 95vw)' : 'min(480px, 94vw)' }"
+    :style="{ width: items.length > 1 ? 'min(600px, 95vw)' : 'min(540px, 94vw)' }"
     @update:show="(value: boolean) => !value && emit('close')"
   >
     <!-- 单笔订单 -->
@@ -62,9 +68,18 @@ const egressText = (order: Order): string => (order.egress_id ? egressLabel(orde
       </n-descriptions-item>
       <n-descriptions-item label="耗时">{{ single.duration_ms }} ms</n-descriptions-item>
     </n-descriptions>
+    <PayQRPanel
+      v-if="single && isPayable(single.status, single.result)"
+      :order-id="single.id"
+      :site-kind="siteKind(single)"
+      :status="single.status"
+      :pay-url="single.result.pay_url"
+      :pay-qrs="single.result.pay_qrs"
+      @updated="(value: Order) => emit('updated', value)"
+    />
 
     <!-- 多账号并发批次 -->
-    <div v-else-if="items.length > 1" class="batch-list">
+    <div v-if="items.length > 1" class="batch-list">
       <n-card v-for="item in items" :key="item.id || item.account_id" size="small" embedded>
         <template #header>
           <n-space :size="6" align="center" wrap>
@@ -90,14 +105,23 @@ const egressText = (order: Order): string => (order.egress_id ? egressLabel(orde
           </n-space>
           <n-text v-if="item.result?.message" depth="2" style="font-size: 12px">{{ item.result.message }}</n-text>
           <n-text v-if="item.error" type="error" style="font-size: 12px; word-break: break-all">{{ item.error }}</n-text>
+          <PayQRPanel
+            v-if="isPayable(item.status, item.result)"
+            :order-id="item.id"
+            :site-kind="siteKind(item)"
+            :status="item.status"
+            :pay-url="item.result.pay_url"
+            :pay-qrs="item.result.pay_qrs"
+            @updated="(value: Order) => emit('updated', value)"
+          />
           <n-space v-if="item.status === 'placed'" justify="end" :size="8" style="margin-top: 4px">
             <CancelOrderButton :order="item" size="small" @cancelled="(value: Order) => emit('cancelled', value)" />
             <n-button
-              v-if="item.result?.pay_url"
+              v-if="!item.result?.paid && safeHttpUrl(item.result?.pay_url)"
               tag="a"
               size="small"
               type="primary"
-              :href="item.result.pay_url"
+              :href="safeHttpUrl(item.result.pay_url)"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -111,7 +135,7 @@ const egressText = (order: Order): string => (order.egress_id ? egressLabel(orde
     <template v-if="single?.status === 'placed'" #footer>
       <n-space justify="end">
         <CancelOrderButton :order="single" size="medium" @cancelled="(value: Order) => emit('cancelled', value)" />
-        <n-button v-if="single.result.pay_url" tag="a" type="primary" :href="single.result.pay_url" target="_blank" rel="noopener noreferrer">
+        <n-button v-if="!single.result.paid && safeHttpUrl(single.result.pay_url)" tag="a" type="primary" :href="safeHttpUrl(single.result.pay_url)" target="_blank" rel="noopener noreferrer">
           去付款
         </n-button>
       </n-space>

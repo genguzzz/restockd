@@ -249,6 +249,10 @@ const submit = async (dryRun: boolean) => {
 const onModalCancelled = (updated: Order) => {
   resultOrders.value = upsertById(resultOrders.value, updated)
 }
+const onModalUpdated = (updated: Order) => {
+  resultOrders.value = upsertById(resultOrders.value, updated)
+  emit('ordered', updated)
+}
 
 const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch'))
 </script>
@@ -271,7 +275,7 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
         <n-alert v-if="product.last_order" :type="product.last_order.status === 'placed' ? 'warning' : 'default'" :show-icon="false">
           <n-space :size="6" align="center">
             <n-text>最近一次下单：</n-text>
-            <LastOrderTag :order="product.last_order" />
+            <LastOrderTag :order="product.last_order" @updated="(value) => emit('ordered', value)" />
           </n-space>
           <n-text v-if="product.last_order.error" type="error" class="error">{{ product.last_order.error }}</n-text>
         </n-alert>
@@ -397,6 +401,7 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
     :proxies="proxies"
     @close="resultOrders = []"
     @cancelled="onModalCancelled"
+    @updated="onModalUpdated"
   />
 </template>
 

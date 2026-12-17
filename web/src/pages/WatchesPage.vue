@@ -469,6 +469,7 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       :proxies="proxies"
       @close="orderResults = []"
       @cancelled="(value) => (orderResults = upsertById(orderResults, value))"
+      @updated="(value) => (orderResults = upsertById(orderResults, value))"
     />
   </div>
 </template>

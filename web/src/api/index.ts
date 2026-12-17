@@ -113,6 +113,9 @@ export const watchesApi = {
 export const ordersApi = {
   list: (limit = 100) => http.get<Order[]>('/api/orders', { limit }),
   cancel: (id: string) => http.post<Order>(`/api/orders/${encodeURIComponent(id)}/cancel`),
+  refreshPayQR: (id: string, gateway?: string) =>
+    http.post<Order>(`/api/orders/${encodeURIComponent(id)}/pay-qr`, gateway ? { gateway } : {}),
+  payQRPngUrl: (id: string, index = 0) => `/api/orders/${encodeURIComponent(id)}/pay-qr.png?index=${index}`,
 }
 
 export const eventsApi = {

@@ -10,6 +10,7 @@ import (
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/notify"
+	"github.com/genguzzz/restockd/internal/payqr"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/solver"
 )
@@ -138,11 +139,45 @@ func orderNotice(site domain.Site, order domain.Order) (domain.Event, *notify.Me
 		return event, nil
 	}
 	body := order.Error
+	var qrs []notify.QRCode
 	if order.Status != domain.OrderFailed {
-		body = fmt.Sprintf("周期 %s · 数量 %d · 优惠码 %s\n应付 %s\n订单 %s · 账单 %s，请尽快支付", order.Spec.Cycle, order.Spec.Qty, cmp.Or(order.Spec.Coupon, "无"), order.Result.Total,
-			cmp.Or(order.Result.OrderID, "-"), cmp.Or(order.Result.InvoiceID, "-"))
+		todo := "请尽快支付"
+		if order.Result.Paid {
+			todo = "账单已付清，无需再付款"
+		}
+		body = fmt.Sprintf("周期 %s · 数量 %d · 优惠码 %s\n应付 %s\n订单 %s · 账单 %s，%s", order.Spec.Cycle, order.Spec.Qty, cmp.Or(order.Spec.Coupon, "无"), order.Result.Total,
+			cmp.Or(order.Result.OrderID, "-"), cmp.Or(order.Result.InvoiceID, "-"), todo)
+		qrs = renderNotifyQRs(site, order)
 	}
-	return event, &notify.Message{Title: event.Title, Body: body, URL: order.Result.PayURL}
+	return event, &notify.Message{Title: event.Title, Body: body, URL: order.Result.PayURL, QRs: qrs}
+}
+
+// renderNotifyQRs 把订单的支付二维码渲染成随通知发送的 PNG；已付清的订单不附。
+func renderNotifyQRs(site domain.Site, order domain.Order) []notify.QRCode {
+	if order.Result.Paid {
+		return nil
+	}
+	items := order.Result.PayQRs
+	if len(items) == 0 && order.Result.PayURL != "" {
+		items = payqr.FallbackFromPayURL(order.Result.PayURL, site.BaseURL, order.Spec.Gateway)
+	}
+	out := make([]notify.QRCode, 0, len(items))
+	for _, qr := range items {
+		png, err := payqr.EncodePNG(qr.Content, payqr.DefaultPNGSize)
+		if err != nil {
+			continue
+		}
+		out = append(out, notify.QRCode{
+			Kind:     qr.Kind,
+			Label:    qr.Label,
+			Content:  qr.Content,
+			DeepLink: qr.DeepLink,
+			Note:     qr.Note,
+			Native:   qr.Native,
+			PNG:      png,
+		})
+	}
+	return out
 }
 
 // sessionExpiredNotice 会话失效且无法自动恢复。

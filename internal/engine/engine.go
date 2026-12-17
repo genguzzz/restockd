@@ -81,6 +81,8 @@ type Engine struct {
 	rootCtx context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
+	// payQRWG 锁单后在后台提取二维码、发通知的 goroutine（也计入 wg）；测试用它等通知发完。
+	payQRWG sync.WaitGroup
 }
 
 // New 构造引擎；调用 Start 后开始调度。

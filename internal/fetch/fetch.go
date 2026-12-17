@@ -35,6 +35,11 @@ type Request struct {
 	JSON []byte
 	// NoRedirect 不跟随重定向，直接返回 3xx（结果页用不上时省一次往返）。
 	NoRedirect bool
+	// NoFallback 只试首个可用出口，失败直接返回：不换出口、不重试、不冷却出口（用于探测第三方收银台是否可达）。
+	NoFallback bool
+	// ThirdParty 请求的不是站点自己的域名（如第三方收银台）：照常换出口，但失败不冷却出口，
+	// 免得收银台的 429 / 拦截拖慢站点本身的轮询。
+	ThirdParty bool
 }
 
 // Response 抓取响应，Body 已完整读取。

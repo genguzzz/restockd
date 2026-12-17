@@ -404,7 +404,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	if anyCheckout {
 		out.Message = "checkout created, pay on " + out.PayURL + "; " + plan.summary
 	} else {
-		out.Message = "service created from balance; " + plan.summary
+		out.Message, out.Paid = "service created from balance; "+plan.summary, true
 	}
 	return out, nil
 }

@@ -386,6 +386,13 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		// 首选出口还在冷却（被限流 / 拦截 / 连不上）：本轮能成功也只是靠备用出口，算降级。
 		fetch.NoteDegraded(ctx, "出口 "+id+" 冷却中")
 	}
+	cooler := c
+	if req.ThirdParty {
+		// 冷却写进一次性的表，不影响站点。
+		scratch := *c
+		scratch.Health = NewHealth()
+		cooler = &scratch
+	}
 	var resp *fetch.Response
 	var err error
 	for i, route := range candidates {
@@ -394,7 +401,10 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 			fetch.NoteRoute(ctx, route.ID)
 			return resp, nil
 		}
-		reason, ok := c.fallbackReason(ctx, req, route, resp, err)
+		if req.NoFallback {
+			return resp, err
+		}
+		reason, ok := cooler.fallbackReason(ctx, req, route, resp, err)
 		if !ok {
 			return resp, err
 		}

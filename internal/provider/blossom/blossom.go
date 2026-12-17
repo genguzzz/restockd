@@ -29,6 +29,7 @@ import (
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
+	"github.com/genguzzz/restockd/internal/payqr"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
 	"github.com/genguzzz/restockd/internal/solver"
@@ -54,7 +55,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "Blossom Host",
 		Description:     "blossomhost.us（自研商店）：公开 /api/catalog 监控库存，邮箱密码登录后报价 / 结账锁单（支付页保留 7 分钟）",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, IsolatedSessions: true, StatelessOrders: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, Cancel: true, PayQR: true, IsolatedSessions: true, StatelessOrders: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
 		MinInterval:     30 * time.Second,
 		DefaultInterval: 60 * time.Second,
@@ -79,6 +80,7 @@ var (
 	_ provider.SessionChecker = (*Provider)(nil)
 	_ provider.Authenticator  = (*Provider)(nil)
 	_ provider.Canceler       = (*Provider)(nil)
+	_ provider.PayQRResolver  = (*Provider)(nil)
 )
 
 // New 构造实例。
@@ -532,7 +534,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{Total: quote.Total}, fmt.Errorf("%w: checkout returned no order (provider %s)", provider.ErrOrderRejected, resp.Provider)
 	}
 	return domain.OrderResult{
-		OrderID: resp.OrderID.String(), PayURL: resp.CheckoutURL, Total: quote.Total,
+		OrderID: resp.OrderID.String(), PayURL: checkoutURL(p.baseURL, resp.CheckoutURL), Total: quote.Total,
 		Message: timings.Append(fmt.Sprintf("payment page via %s; the site holds the server for 7 minutes", cmp.Or(resp.Provider, payload.Provider))),
 	}, nil
 }
@@ -569,6 +571,89 @@ func (p *Provider) CancelOrder(ctx context.Context, env provider.Env, result dom
 		return fmt.Errorf("cancel order %s: %w", result.OrderID, rejected(err))
 	}
 	return nil
+}
+
+// ResolvePayQRs 实现 provider.PayQRResolver：跟进 Blossom 托管支付页提取支付宝二维码或免登收银台直链（保留 7 分钟）。
+func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req provider.PayQRRequest) (provider.PayQRResolution, error) {
+	payURL := payqr.SanitizeHTTPURL(req.Result.PayURL)
+	if payURL == "" {
+		return provider.PayQRResolution{}, nil
+	}
+	ua := ""
+	if env.Session != nil {
+		ua = env.Session.UserAgent()
+	}
+	var qrs []domain.PayQR
+	current := payURL
+	gw := cmp.Or(req.Gateway, defaultGateway)
+	if isStripeCheckoutURL(payURL) {
+		qrs = payqr.FallbackFromPayURL(payURL, p.baseURL, gw)
+	} else {
+		for hop := 0; hop < 3; hop++ {
+			safeURL, valErr := payqr.ValidateFetchURL(current, p.baseURL)
+			if valErr != nil {
+				break
+			}
+			extSess, sessErr := fetch.NewSession(safeURL, nil, ua)
+			if sessErr != nil {
+				break
+			}
+			resp, err := env.Client.Do(ctx, extSess, &fetch.Request{Method: http.MethodGet, URL: safeURL, NoRedirect: true, ThirdParty: true})
+			if err != nil {
+				break
+			}
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				loc := strings.TrimSpace(resp.Header.Get("Location"))
+				if loc == "" {
+					break
+				}
+				next := htmlutil.Resolve(safeURL, loc)
+				if direct := payqr.FallbackFromPayURL(next, p.baseURL, gw); len(direct) > 0 && direct[0].Native {
+					qrs = direct
+					break
+				}
+				if isStripeCheckoutURL(next) {
+					qrs = payqr.FallbackFromPayURL(next, p.baseURL, gw)
+					break
+				}
+				current = next
+				continue
+			}
+			if resp.StatusCode < http.StatusBadRequest {
+				qrs = payqr.ExtractFromResponse(cmp.Or(resp.URL, safeURL), resp.Body, p.baseURL, gw)
+			}
+			break
+		}
+	}
+	if len(qrs) == 0 {
+		qrs = payqr.FallbackFromPayURL(payURL, p.baseURL, gw)
+	}
+	// 保留时间从下单算起，刷新二维码不会延长。
+	placedAt := req.PlacedTo
+	if placedAt.IsZero() {
+		placedAt = time.Now()
+	}
+	exp := placedAt.UTC().Add(7 * time.Minute)
+	for i := range qrs {
+		if qrs[i].ExpiresAt.IsZero() || qrs[i].ExpiresAt.After(exp) {
+			qrs[i].ExpiresAt = exp
+		}
+	}
+	return provider.PayQRResolution{QRs: qrs}, nil
+}
+
+// checkoutURL 站点给的支付页地址可能是相对路径：先补全再过滤，免得 7 分钟保留期内唯一的付款链接被丢掉。
+func checkoutURL(baseURL, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	return payqr.SanitizeHTTPURL(htmlutil.Resolve(baseURL, raw))
+}
+
+func isStripeCheckoutURL(rawURL string) bool {
+	lower := strings.ToLower(rawURL)
+	return strings.HasPrefix(lower, "https://checkout.stripe.com/") || strings.HasPrefix(lower, "http://checkout.stripe.com/")
 }
 
 // ---- transport ----

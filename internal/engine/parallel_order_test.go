@@ -139,7 +139,12 @@ func TestSameAccountOrdersRunInParallelOnIsolatedSessions(t *testing.T) {
 	if got := sessionCartState.maxConcurrent.Load(); got < 2 {
 		t.Fatalf("same-account orders did not overlap: maxConcurrent=%d", got)
 	}
-	orders, _ := st.ListOrders(ctx, 10)
+	// PlaceOrder 返回后引擎才写库，要等状态落定再检查。
+	var orders []domain.Order
+	waitFor(t, "three orders saved", func() bool {
+		orders, _ = st.ListOrders(ctx, 10)
+		return len(orders) == 3 && !slices.ContainsFunc(orders, func(ord domain.Order) bool { return ord.Status == domain.OrderPending })
+	})
 	for _, ord := range orders {
 		if ord.Status != domain.OrderPlaced {
 			t.Fatalf("order %s status %s err %q", ord.ProductID, ord.Status, ord.Error)

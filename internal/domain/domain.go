@@ -392,13 +392,43 @@ const (
 	OrderCancelled OrderStatus = "cancelled"
 )
 
+// PayQRKind 支付二维码内容类别。
+type PayQRKind string
+
+const (
+	// PayQRAlipay 支付宝原生扫码串（如 https://qr.alipay.com/... 或 alipays://...）。
+	PayQRAlipay PayQRKind = "alipay"
+	// PayQRWechat 微信支付原生扫码串（如 weixin://wxpay/bizpayurl?...）。
+	PayQRWechat PayQRKind = "wechat"
+	// PayQRCashier 外部免登录收银台页面链接（如 Stripe Checkout / Antom / 钱迹猫托管页）。
+	PayQRCashier PayQRKind = "cashier"
+	// PayQRInvoice 商家站内账单页链接（最终兜底）。
+	PayQRInvoice PayQRKind = "invoice"
+)
+
+// PayQR 一张可供扫码付款的支付二维码。
+type PayQR struct {
+	Kind      PayQRKind `json:"kind"`
+	Label     string    `json:"label"`
+	Gateway   string    `json:"gateway,omitempty"`
+	Content   string    `json:"content"`
+	DeepLink  string    `json:"deep_link,omitempty"`
+	Native    bool      `json:"native"`
+	Note      string    `json:"note,omitempty"`
+	FetchedAt time.Time `json:"fetched_at,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitempty"`
+}
+
 // OrderResult Provider 下单返回。
 type OrderResult struct {
-	OrderID   string `json:"order_id,omitempty"`
-	InvoiceID string `json:"invoice_id,omitempty"`
-	PayURL    string `json:"pay_url,omitempty"`
-	Total     Money  `json:"total"`
-	Message   string `json:"message,omitempty"`
+	OrderID   string  `json:"order_id,omitempty"`
+	InvoiceID string  `json:"invoice_id,omitempty"`
+	PayURL    string  `json:"pay_url,omitempty"`
+	PayQRs    []PayQR `json:"pay_qrs,omitempty"`
+	Total     Money   `json:"total"`
+	Message   string  `json:"message,omitempty"`
+	// Paid 账单已付清（下单时用余额付清，或提取二维码时发现已付款），不需要再付款，也不出二维码。
+	Paid bool `json:"paid,omitempty"`
 }
 
 // Order 本地订单记录。
