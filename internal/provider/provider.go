@@ -145,9 +145,9 @@ func (env Env) Logger() *slog.Logger {
 	return slog.Default()
 }
 
-// proxyHinter 能报告当前出口代理的 Client（egress.Client）：验证码要在提交表单的同一出口上求解。
+// proxyHinter 能报告当前出口代理的 Client（egress.Client）：验证码要在提交表单的同一出口上求解；没有可用出口时报错。
 type proxyHinter interface {
-	ProxyFor(rawURL string) string
+	ProxyFor(rawURL string) (string, error)
 }
 
 // Solve 交给 env.Solver 求解验证码：补上站点、账号与当前出口代理，求解结果附带的 Cookie / UA 写回会话。
@@ -158,7 +158,11 @@ func (env Env) Solve(ctx context.Context, challenge solver.Challenge) (solver.So
 	challenge.SiteID = env.Site.ID
 	challenge.AccountID = env.AccountID()
 	if hint, ok := env.Client.(proxyHinter); ok && challenge.Proxy == "" {
-		challenge.Proxy = hint.ProxyFor(challenge.PageURL)
+		proxy, err := hint.ProxyFor(challenge.PageURL)
+		if err != nil {
+			return solver.Solution{}, fmt.Errorf("solve %s: %w", challenge.Kind, err)
+		}
+		challenge.Proxy = proxy
 	}
 	if challenge.Click != "" && env.Session != nil {
 		// 点击模式在真实页面上生成 token：带上本会话（购物车、登录态）与 UA，提交表单的也是这个会话。

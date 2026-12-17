@@ -476,7 +476,7 @@ func (p *parallelTestProvider) PlaceOrder(ctx context.Context, env provider.Env,
 		p.maxInFlight = p.inFlight
 	}
 	if ec, ok := env.Client.(*egress.Client); ok {
-		if proxyURL := ec.ProxyFor(env.Site.BaseURL); proxyURL != "" {
+		if proxyURL, err := ec.ProxyFor(env.Site.BaseURL); err == nil && proxyURL != "" {
 			p.proxies = append(p.proxies, proxyURL)
 		}
 	}

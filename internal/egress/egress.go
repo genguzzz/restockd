@@ -380,7 +380,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	}
 	if len(candidates) == 0 {
 		// 全部冷却：不发请求。被限流的页面再访问只会让站点重新计时。
-		return nil, fmt.Errorf("all egress routes cooling down: %w", &fetch.RateLimitError{RetryAfter: soonest})
+		return nil, errAllCooling(soonest)
 	}
 	for _, id := range skipped {
 		// 首选出口还在冷却（被限流 / 拦截 / 连不上）：本轮能成功也只是靠备用出口，算降级。
@@ -425,13 +425,26 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 
 // ProxyFor 对 rawURL 的请求接下来会用的出口代理（第一个未冷却的出口；直连为空串）。
 // 验证码求解服务据此走同一出口：有的站点只认生成 token 与提交表单来自同一 IP。
-func (c *Client) ProxyFor(rawURL string) string {
+// 没有可用出口时返回与 Do 相同的错误：空串会被求解服务当成直连，而提交表单的请求此时也发不出去。
+func (c *Client) ProxyFor(rawURL string) (string, error) {
+	if len(c.Routes) == 0 {
+		return "", ErrNoEgress
+	}
+	var soonest time.Duration
 	for _, route := range c.Routes {
-		if c.Health.Cooling(c.SiteID, route.ID, rawURL) <= 0 {
-			return route.Proxy
+		wait := c.Health.Cooling(c.SiteID, route.ID, rawURL)
+		if wait <= 0 {
+			return route.Proxy, nil
+		}
+		if soonest == 0 || wait < soonest {
+			soonest = wait
 		}
 	}
-	return ""
+	return "", errAllCooling(soonest)
+}
+
+func errAllCooling(soonest time.Duration) error {
+	return fmt.Errorf("all egress routes cooling down: %w", &fetch.RateLimitError{RetryAfter: soonest})
 }
 
 // cfClearance Cloudflare 过质询后下发的放行 Cookie（绑定出口 IP 与 UA）。
