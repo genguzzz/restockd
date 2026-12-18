@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -250,6 +251,9 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			"invoice_id", result.InvoiceID,
 			"err", submitErr,
 		)
+		if submitErr != nil {
+			logRejection(env, spec, attempt, form, done)
+		}
 		if !phoneVerified && errors.Is(submitErr, provider.ErrAccountAction) {
 			// 站点要求先短信验证手机号：能自动验证（账号有手机号 + 配了 smshub）就验证后重新提交，不占验证码重试次数。
 			csrf, ok := phoneVerificationToken(done.resp.Body)
@@ -660,6 +664,47 @@ func promoApplied(doc *goquery.Document, code string) bool {
 }
 
 // errorMessage 取第一条可见的错误提示；跳过主题常驻的隐藏模板（.hidden / .d-none / display:none）。
+// logRejection records what was sent and what came back when checkout is refused: response status/URL,
+// submitted field names (values hidden; token fields show only their length), the raw error box HTML,
+// and saves the whole response page via provider.SaveDebugPage.
+func logRejection(env provider.Env, spec domain.OrderSpec, attempt int, form url.Values, done *page) {
+	fields := make([]string, 0, len(form))
+	for key, values := range form {
+		value := strings.Join(values, ",")
+		switch {
+		case key == "paymentmethod" || key == "accepttos" || key == "custtype" || key == "account_id":
+			fields = append(fields, key+"="+value)
+		default:
+			fields = append(fields, fmt.Sprintf("%s(%d)", key, len(value)))
+		}
+	}
+	sort.Strings(fields)
+	errorHTML := ""
+	done.doc.Find(".alert-danger, .checkout-error-feedback, .errorbox, #errorBox").Each(func(_ int, node *goquery.Selection) {
+		if !isHidden(node) {
+			if html, err := goquery.OuterHtml(node); err == nil {
+				errorHTML += html
+			}
+		}
+	})
+	if len(errorHTML) > 800 {
+		errorHTML = errorHTML[:800]
+	}
+	path, dumpErr := provider.SaveDebugPage(fmt.Sprintf("%s-checkout-p%s-a%d", env.Site.ID, spec.ProductID, attempt), done.resp.Body)
+	env.Logger().Warn("whmcs checkout rejected detail",
+		"product", spec.ProductID,
+		"attempt", attempt,
+		"account", env.AccountID(),
+		"status", done.resp.StatusCode,
+		"url", done.resp.URL,
+		"title", htmlutil.CleanText(done.doc.Find("title").First().Text()),
+		"fields", fields,
+		"error_html", errorHTML,
+		"page", path,
+		"dump_err", dumpErr,
+	)
+}
+
 func errorMessage(doc *goquery.Document) string {
 	message := ""
 	doc.Find(".alert-danger, .checkout-error-feedback, .errorbox, #errorBox").EachWithBreak(func(_ int, node *goquery.Selection) bool {

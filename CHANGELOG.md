@@ -30,6 +30,7 @@
 - **Bocchi**（whmcs，东京 / 达拉斯两组，USD，60 秒，Cloudflare 托管质询，fetch_mode flaresolverr）。
 
 ### 改进
+- WHMCS 结算被站点拒绝时多记一条 `whmcs checkout rejected detail` 日志（响应状态与地址、提交的字段名、错误框原始 HTML），并把整页存到数据目录 `debug/`（保留最近 100 个），便于排查「下单失败，请稍后重试」这类不带原因的拒绝。
 - WHMCS 适配器支持 `productg<gid>-p<pid>-b0` 卡片（整站目录主题）：逐周期解析价格、按所在分区标题分类，多个商品组页列出同一批商品时按 pid 去重；
   规格识别 `vCore` 写法，CPU 型号里的 `v3` 不再被读成 3 核。
 - WHMCS 规格识别支持「CPU | 2 vCore」「RAM | 1.5 GB」这类竖线分隔写法和 vCore；页面与商品名都不带地区时按商品组 slug

@@ -21,6 +21,7 @@ import (
 	"github.com/genguzzz/restockd/internal/api"
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/engine"
+	"github.com/genguzzz/restockd/internal/provider"
 	_ "github.com/genguzzz/restockd/internal/provider/akile"
 	_ "github.com/genguzzz/restockd/internal/provider/blesta"
 	_ "github.com/genguzzz/restockd/internal/provider/blossom"
@@ -96,6 +97,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	provider.SetDebugDir(filepath.Join(dataDir, "debug"))
 	st, err := store.Open(filepath.Join(dataDir, "restockd.db"))
 	if err != nil {
 		return err
