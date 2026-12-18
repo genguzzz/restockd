@@ -70,6 +70,7 @@ export function toSiteInput(site: Site): SiteInput {
     fetch_mode: site.fetch_mode,
     egress: [...(site.egress ?? [])],
     monitor_account_id: site.monitor_account_id ?? '',
+    parallel_orders: site.parallel_orders ?? false,
     tags: [...(site.tags ?? [])],
     enabled: site.enabled,
   }

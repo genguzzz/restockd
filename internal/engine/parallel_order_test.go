@@ -102,10 +102,10 @@ func (s *sessionCartProvider) PlaceOrder(_ context.Context, env provider.Env, sp
 	return domain.OrderResult{OrderID: spec.ProductID, InvoiceID: "inv-" + spec.ProductID}, nil
 }
 
-func newSessionCartSite(t *testing.T, engine *Engine, products ...string) (domain.Site, domain.Account) {
+func newSessionCartSite(t *testing.T, engine *Engine, parallel bool, products ...string) (domain.Site, domain.Account) {
 	t.Helper()
 	ctx := context.Background()
-	site, err := engine.SaveSite(ctx, domain.Site{ID: "scart", Kind: "sessioncart", Name: "SessionCart", BaseURL: "https://scart.test", Enabled: true, Config: map[string]string{}})
+	site, err := engine.SaveSite(ctx, domain.Site{ID: "scart", Kind: "sessioncart", Name: "SessionCart", BaseURL: "https://scart.test", Enabled: true, ParallelOrders: parallel, Config: map[string]string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestSameAccountOrdersRunInParallelOnIsolatedSessions(t *testing.T) {
 	dispatchStagger = 5 * time.Millisecond
 	t.Cleanup(func() { dispatchStagger = old })
 	engine, st, _ := newOrderEngine(t)
-	site, account := newSessionCartSite(t, engine, "7", "8", "9")
+	site, account := newSessionCartSite(t, engine, true, "7", "8", "9")
 
 	if _, err := engine.PollNow(ctx, site.ID); err != nil {
 		t.Fatal(err)
@@ -176,11 +176,30 @@ func TestSameAccountOrdersRunInParallelOnIsolatedSessions(t *testing.T) {
 	}
 }
 
+// 默认（站点未开 ParallelOrders）同账号顺序下单：不另开会话、不重新登录。
+func TestSameAccountOrdersQueueByDefault(t *testing.T) {
+	ctx := context.Background()
+	sessionCartState.reset(false)
+	engine, _, _ := newOrderEngine(t)
+	site, _ := newSessionCartSite(t, engine, false, "7", "8")
+
+	if _, err := engine.PollNow(ctx, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both orders placed", func() bool { return sessionCartState.placed.Load() == 2 })
+	sessionCartState.mu.Lock()
+	logins, sids := sessionCartState.logins, append([]string(nil), sessionCartState.sids...)
+	sessionCartState.mu.Unlock()
+	if got := sessionCartState.maxConcurrent.Load(); got != 1 || logins != 0 {
+		t.Fatalf("want sequential orders on the main session: maxConcurrent=%d logins=%d sids=%v", got, logins, sids)
+	}
+}
+
 func TestIsolatedLoginFailureFallsBackToQueue(t *testing.T) {
 	ctx := context.Background()
 	sessionCartState.reset(true)
 	engine, st, _ := newOrderEngine(t)
-	site, account := newSessionCartSite(t, engine, "7", "8")
+	site, account := newSessionCartSite(t, engine, true, "7", "8")
 
 	if _, err := engine.PollNow(ctx, site.ID); err != nil {
 		t.Fatal(err)
@@ -199,7 +218,7 @@ func TestDuplicateWatchesOrderOnce(t *testing.T) {
 	ctx := context.Background()
 	sessionCartState.reset(false)
 	engine, st, _ := newOrderEngine(t)
-	site, _ := newSessionCartSite(t, engine, "8", "8")
+	site, _ := newSessionCartSite(t, engine, true, "8", "8")
 
 	if _, err := engine.PollNow(ctx, site.ID); err != nil {
 		t.Fatal(err)

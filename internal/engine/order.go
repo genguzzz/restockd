@@ -380,8 +380,8 @@ func (e *Engine) placeWithAccount(ctx context.Context, site domain.Site, order *
 	}
 }
 
-// orderCall 取下单用的调用环境。同一账号的购物车可能在服务端共享，所以同账号下单默认串行（账号锁）；
-// 账号锁被占用且站点声明购物车只在会话里（IsolatedSessions）时，不排队而是另开独立会话重新登录并行下单，
+// orderCall 取下单用的调用环境。同一账号下单默认串行（账号锁，同一会话、同一出口顺序下单）；
+// 站点开了 ParallelOrders 且适配器声明购物车只在会话里（IsolatedSessions）时，账号锁被占用就另开独立会话重新登录并行下单，
 // 独立会话登录失败才退回排队用主会话。返回的 unlock 必须调用。
 func (e *Engine) orderCall(ctx context.Context, site domain.Site, order *domain.Order, egressPool []string, routeIndex int) (*call, string, func(), error) {
 	noop := func() {}
@@ -402,9 +402,12 @@ func (e *Engine) orderCall(ctx context.Context, site domain.Site, order *domain.
 	}
 	acctLock := e.accountOrderLocks.Get(order.AccountID)
 	if !acctLock.TryLock() {
-		if c, primaryEgress, ok := e.isolatedOrderCall(ctx, site, order, egressPool, routeIndex); ok {
-			return c, primaryEgress, noop, nil
+		if site.ParallelOrders {
+			if c, primaryEgress, ok := e.isolatedOrderCall(ctx, site, order, egressPool, routeIndex); ok {
+				return c, primaryEgress, noop, nil
+			}
 		}
+		e.log.Info("order queued behind the same account", "order", order.ID, "site", site.ID, "account", order.AccountID, "product", order.ProductID)
 		acctLock.Lock()
 	}
 	if err := ctx.Err(); err != nil {

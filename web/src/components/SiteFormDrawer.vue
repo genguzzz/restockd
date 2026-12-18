@@ -71,7 +71,7 @@ const loadHiddenNames = async (siteId: string) => {
 }
 
 function emptyInput(): SiteInput {
-  return { kind: '', name: '', base_url: '', config: {}, interval_sec: DEFAULT_INTERVAL_SEC, fetch_mode: 'direct', egress: [], monitor_account_id: '', tags: [], enabled: true }
+  return { kind: '', name: '', base_url: '', config: {}, interval_sec: DEFAULT_INTERVAL_SEC, fetch_mode: 'direct', egress: [], monitor_account_id: '', parallel_orders: false, tags: [], enabled: true }
 }
 
 // 商家标签：内置标签分组列出（带各标签已用于几个站点），其它站点用过的自定义标签也列出；可直接输入新标签
@@ -242,6 +242,12 @@ const submit = async () => {
             placeholder="不使用账号"
             @update:value="(value: string | null) => (form.monitor_account_id = value ?? '')"
           />
+        </n-form-item>
+        <n-form-item
+          label="同账号并行下单"
+          feedback="关闭（默认）：同一账号的多单按顺序下、共用一个会话和出口；开启：另开会话重新登录同时下单。不同账号始终并行"
+        >
+          <n-switch v-model:value="form.parallel_orders" />
         </n-form-item>
         <n-form-item label="启用">
           <n-switch v-model:value="form.enabled" />

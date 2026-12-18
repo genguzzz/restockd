@@ -79,6 +79,8 @@ export interface Site {
   /** 出口优先级（出口 ID，'direct' 为直连），空表示用全局默认；出错按顺序回退 */
   egress?: string[]
   monitor_account_id?: string
+  /** 同账号多单并行（另开会话重新登录）；默认关闭 = 同账号顺序下单、同一出口 */
+  parallel_orders?: boolean
   /** 商家标签：内置键（见 utils/siteTags）或自定义文字 */
   tags?: string[]
   enabled: boolean
@@ -97,7 +99,7 @@ export interface Site {
 
 export type SiteInput = Pick<
   Site,
-  'kind' | 'name' | 'base_url' | 'config' | 'interval_sec' | 'fetch_mode' | 'egress' | 'monitor_account_id' | 'tags' | 'enabled'
+  'kind' | 'name' | 'base_url' | 'config' | 'interval_sec' | 'fetch_mode' | 'egress' | 'monitor_account_id' | 'parallel_orders' | 'tags' | 'enabled'
 >
 
 export interface Choice {
