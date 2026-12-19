@@ -42,6 +42,26 @@ type Settings struct {
 	Mail         MailSettings          `json:"mail"`
 	AutoWatch    AutoWatchSettings     `json:"auto_watch"`
 	NotifyEvents []string              `json:"notify_events"`
+	PublicBot    PublicBotSettings     `json:"public_bot"`
+}
+
+// PublicBotSettings 公开 bot：普通用户用 Telegram 一键登录、关注商品收补货推送（一个 bot 服务全部用户）。
+// 与上面管理员自己的 Telegram 通知（telegram）是两个 bot。
+type PublicBotSettings struct {
+	Enabled bool   `json:"enabled"`
+	Token   string `json:"token"`
+	// SubLimit 每个普通用户最多关注的商品数，0 = 默认 50。
+	SubLimit int `json:"sub_limit"`
+	// SignupClosed 关闭后只有已有用户能登录，新用户不能注册。
+	SignupClosed bool `json:"signup_closed"`
+}
+
+// Limit 生效的关注上限。
+func (p PublicBotSettings) Limit() int {
+	if p.SubLimit > 0 {
+		return p.SubLimit
+	}
+	return defaultSubLimit
 }
 
 // SolverSettings 验证码求解设置。
@@ -197,6 +217,7 @@ func (s Settings) Redacted() Settings {
 	s.Solver.ExternalToken = mask(s.Solver.ExternalToken)
 	s.SMS.Token = mask(s.SMS.Token)
 	s.Mail.Token = mask(s.Mail.Token)
+	s.PublicBot.Token = mask(s.PublicBot.Token)
 	proxies := make([]egress.Proxy, len(s.Egress.Proxies))
 	for i, proxy := range s.Egress.Proxies {
 		proxy.URL = redactProxyURL(proxy.URL)
@@ -216,6 +237,7 @@ func (s Settings) withSecretsFrom(current Settings) Settings {
 	s.Solver.ExternalToken = keep(s.Solver.ExternalToken, current.Solver.ExternalToken)
 	s.SMS.Token = keep(s.SMS.Token, current.SMS.Token)
 	s.Mail.Token = keep(s.Mail.Token, current.Mail.Token)
+	s.PublicBot.Token = keep(s.PublicBot.Token, current.PublicBot.Token)
 	stored := map[string]string{}
 	for _, proxy := range current.Egress.Proxies {
 		stored[proxy.ID] = proxy.URL

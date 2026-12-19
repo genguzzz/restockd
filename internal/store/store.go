@@ -57,6 +57,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(site_id, product_id, cre
 	migrateStockWindows,
 	// v3 → v4：轮询记录表（站点可用性 SLA）。
 	migratePollSamples,
+	// v4 → v5：普通用户（Telegram 登录）与商品关注。
+	migrateUsers,
 }
 
 // addColumn 列不存在时补列。

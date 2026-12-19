@@ -9,10 +9,12 @@ describe('normalizeSettings', () => {
   it('fills Go null slices', () => {
     const raw = { egress: null, notify_events: null } as unknown as Settings
     const settings = normalizeSettings(raw)
-    expect(settings.egress).toEqual({ proxies: [], default: [] })
+    expect(settings.egress).toEqual({ proxies: [], default: [], poll_exclude: [] })
     expect(settings.notify_events).toEqual([])
     const partial = normalizeSettings({ egress: { proxies: null, default: ['direct'] }, notify_events: ['restock'] } as unknown as Settings)
-    expect(partial.egress).toEqual({ proxies: [], default: ['direct'] })
+    expect(partial.egress).toEqual({ proxies: [], default: ['direct'], poll_exclude: [] })
+    const kept = normalizeSettings({ egress: { proxies: [], default: [], poll_exclude: ['dmit'] } } as unknown as Settings)
+    expect(kept.egress.poll_exclude).toEqual(['dmit'])
     expect(partial.notify_events).toEqual(['restock'])
   })
 })

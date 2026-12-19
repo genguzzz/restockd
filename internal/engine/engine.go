@@ -43,6 +43,8 @@ type Options struct {
 	// ProxyPortBase 代理订阅节点本机端口起点（0 = proxypool.DefaultPortBase）；ProxyRunner 测试时替换内置 sing-box。
 	ProxyPortBase int
 	ProxyRunner   proxypool.Runner
+	// TelegramAPI 公开 bot 的 Bot API 地址（测试用假服务器；空 = api.telegram.org）。
+	TelegramAPI string
 }
 
 // Engine 见包说明。
@@ -53,6 +55,9 @@ type Engine struct {
 	hub       *notify.Hub
 	broker    *solver.ManualBroker
 	publicURL string
+	// users 公开 bot 与普通用户登录 / 推送状态（users.go）。
+	users       userHub
+	telegramAPI string
 
 	// egress 出口登记表（直连 + 设置里的代理）、共享冷却状态与 Cloudflare 放行凭证缓存。
 	egress           *egress.Registry
@@ -114,6 +119,7 @@ func New(options Options) (*Engine, error) {
 		hub:              notify.NewHub(),
 		broker:           solver.NewManualBroker(defaultManualTimeout),
 		publicURL:        strings.TrimRight(options.PublicURL, "/"),
+		telegramAPI:      options.TelegramAPI,
 		egress:           registry,
 		egressHealth:     health,
 		egressClearances: clearances,
@@ -224,6 +230,7 @@ func (e *Engine) ApplySettings(settings Settings) {
 	e.flare = flare
 	e.solver = chain
 	e.mu.Unlock()
+	e.applyPublicBot(settings.PublicBot)
 }
 
 // interactiveTimeout 界面触发的登录 / 校验 / 报价的超时：留足人工验证的等待时间。

@@ -482,6 +482,8 @@ export interface Settings {
   /** 按补货后多久售罄自动增减关注；0 为默认值 */
   auto_watch: { disabled: boolean; hot_sold_out_min: number; hot_count: number; cold_unsold_min: number }
   notify_events: EventType[]
+  /** 公开 bot：普通用户 Telegram 登录与补货推送（与管理员自己的 telegram 通知不同） */
+  public_bot: { enabled: boolean; token: string; sub_limit: number; signup_closed: boolean }
 }
 
 export interface EgressProxy {
@@ -755,4 +757,72 @@ export interface SlaReport {
   step_sec: number
   generated_at: string
   sites: SiteSla[]
+}
+
+// ---- 普通用户（Telegram 登录）与公开商品 ----
+
+export interface PublicUser {
+  id: string
+  telegram_id: number
+  telegram_username?: string
+  name: string
+  notify: boolean
+  disabled: boolean
+  telegram_blocked: boolean
+  created_at: string
+  last_login_at: string
+}
+
+export interface PublicProduct {
+  site_id: string
+  site_name?: string
+  id: string
+  name: string
+  group?: string
+  category?: string[]
+  region?: string
+  line?: string
+  url?: string
+  specs: Specs
+  prices: Price[]
+  stock: Stock
+  fetched_at: string
+  stock_history?: StockHistory
+}
+
+export interface PublicProductsResult {
+  products: PublicProduct[]
+  sites: { id: string; name: string }[]
+}
+
+export interface UserSub {
+  id: number
+  user_id: string
+  site_id: string
+  product_id: string
+  created_at: string
+  site_name: string
+  product?: PublicProduct
+}
+
+export interface UserMe {
+  user: PublicUser
+  sub_limit: number
+  bot_username?: string
+}
+
+export interface LoginStart {
+  token: string
+  url: string
+  expires_at: string
+}
+
+export interface AdminUser extends PublicUser {
+  subs: number
+}
+
+export interface PublicBotStatus {
+  ready: boolean
+  username?: string
+  queue?: number
 }

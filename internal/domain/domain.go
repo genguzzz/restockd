@@ -562,3 +562,35 @@ type PollSample struct {
 	// Challenges 本轮实际过 Cloudflare 质询次数。
 	Challenges int `json:"challenges,omitempty"`
 }
+
+// User 普通用户（Telegram 登录）：只能关注商品收推送，不能锁单；管理员仍用管理密码登录，不在此表。
+type User struct {
+	ID               string `json:"id"`
+	TelegramID       int64  `json:"telegram_id"`
+	TelegramUsername string `json:"telegram_username,omitempty"`
+	Name             string `json:"name"`
+	// Notify 是否接收补货推送（用户自己开关）。
+	Notify bool `json:"notify"`
+	// Disabled 管理员封禁：不能登录、不收推送。
+	Disabled bool `json:"disabled"`
+	// TelegramBlocked 用户在 Telegram 里停用了 bot（发送 403）；用户再次 /start 时清除。
+	TelegramBlocked bool      `json:"telegram_blocked"`
+	CreatedAt       time.Time `json:"created_at"`
+	LastLoginAt     time.Time `json:"last_login_at"`
+}
+
+// UserSub 用户关注的商品（补货时推送）。
+type UserSub struct {
+	ID        int64     `json:"id"`
+	UserID    string    `json:"user_id"`
+	SiteID    string    `json:"site_id"`
+	ProductID string    `json:"product_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// SubRecipient 一条推送的收件人。
+type SubRecipient struct {
+	UserID     string
+	TelegramID int64
+	SubID      int64
+}

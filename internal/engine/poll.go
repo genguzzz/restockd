@@ -196,6 +196,7 @@ func (e *Engine) PollProduct(ctx context.Context, siteID, productID string) (Pro
 		e.logProductChange(site.ID, change, byID[change.ProductID])
 		event, message := stockNotice(site, change, watched, byID)
 		e.recordEvent(ctx, event, message)
+		e.notifySubscribers(site, event, byID[change.ProductID])
 	}
 	watches = e.adjustWatches(ctx, site, byID, history, watches)
 	if !site.Hidden(refreshed.ID) {
@@ -365,6 +366,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner, prevFailures 
 		e.logProductChange(site.ID, change, byID[change.ProductID])
 		event, message := stockNotice(site, change, watched, byID)
 		e.recordEvent(ctx, event, message)
+		e.notifySubscribers(site, event, byID[change.ProductID])
 	}
 	watches = e.adjustWatches(ctx, site, byID, history, watches)
 	e.triggerWatches(site, e.orderableProducts(runner, site, byID, watches), watches)

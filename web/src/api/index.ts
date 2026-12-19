@@ -32,6 +32,13 @@ import type {
   ProxyPoolState,
   ProxySubscription,
   ProxySubscriptionInput,
+  AdminUser,
+  LoginStart,
+  PublicBotStatus,
+  PublicProductsResult,
+  PublicUser,
+  UserMe,
+  UserSub,
 } from './types'
 
 type Ok = { ok: boolean }
@@ -85,10 +92,31 @@ export const stockApi = {
   windows: (query: StockWindowQuery = {}) => http.get<StockWindowsResult>('/api/stock-windows', { ...query }),
 }
 
+/** 普通用户（Telegram 登录）：关注商品收推送，不能锁单 */
+export const userApi = {
+  loginStart: () => http.post<LoginStart>('/api/user/login'),
+  loginPoll: (token: string) => http.get<{ state: 'pending' | 'done' | 'expired' | 'denied'; reason?: string }>(`/api/user/login/${encodeURIComponent(token)}`),
+  logout: () => http.post<Ok>('/api/user/logout'),
+  me: () => http.get<UserMe>('/api/user/me'),
+  update: (body: { notify?: boolean }) => http.put<PublicUser>('/api/user/me', body),
+  subs: () => http.get<UserSub[]>('/api/user/subs'),
+  follow: (siteId: string, productId: string) => http.post<UserSub>('/api/user/subs', { site_id: siteId, product_id: productId }),
+  unfollow: (siteId: string, productId: string) => http.del<Ok>(`/api/user/subs/${encodeURIComponent(siteId)}/${encodeURIComponent(productId)}`),
+  test: () => http.post<Ok>('/api/user/test'),
+}
+
+/** 管理员：普通用户管理 */
+export const usersAdminApi = {
+  list: () => http.get<{ users: AdminUser[]; bot: PublicBotStatus }>('/api/users'),
+  setDisabled: (id: string, disabled: boolean) => http.put<PublicUser>(`/api/users/${encodeURIComponent(id)}`, { disabled }),
+  remove: (id: string) => http.del<Ok>(`/api/users/${encodeURIComponent(id)}`),
+}
+
 /** No login: sanitized views (no exit names / internal addresses; enabled sites and visible products only) */
 export const publicApi = {
   windows: (range: string) => http.get<StockWindowsResult & { sites: { id: string; name: string }[] }>('/api/public/stock-windows', { range }),
   sla: (query: { hours: number; buckets: number; site_id?: string }) => http.get<SlaReport>('/api/public/sla', { ...query }),
+  products: () => http.get<PublicProductsResult>('/api/public/products'),
 }
 
 export const slaApi = {
@@ -184,12 +212,13 @@ export function normalizeSettings(raw: Settings): Settings {
   const egress = raw.egress ?? { proxies: [], default: [] }
   return {
     ...raw,
-    egress: { proxies: egress.proxies ?? [], default: egress.default ?? [] },
+    egress: { proxies: egress.proxies ?? [], default: egress.default ?? [], poll_exclude: egress.poll_exclude ?? [] },
     accounts: raw.accounts ?? { check_interval_min: 60 },
     sms: raw.sms ?? { url: '', token: '', timeout_sec: 0 },
     mail: raw.mail ?? { url: '', token: '', timeout_sec: 0 },
     auto_watch: raw.auto_watch ?? { disabled: false, hot_sold_out_min: 3, hot_count: 2, cold_unsold_min: 30 },
     notify_events: raw.notify_events ?? [],
+    public_bot: raw.public_bot ?? { enabled: false, token: '', sub_limit: 0, signup_closed: false },
   }
 }
 

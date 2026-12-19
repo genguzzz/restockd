@@ -42,8 +42,10 @@ type Server struct {
 	static   fs.FS
 	limiter  *loginLimiter
 	public   *publicGate
-	updates  *updater.Manager
-	mux      *http.ServeMux
+	// users rate-limits ordinary-user endpoints (login polling, follow / unfollow).
+	users   *publicGate
+	updates *updater.Manager
+	mux     *http.ServeMux
 	// streamsDone 关闭后所有 SSE 连接收尾，见 CloseStreams。
 	streamsDone chan struct{}
 	closeOnce   sync.Once
@@ -70,7 +72,7 @@ func New(ctx context.Context, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
+	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), users: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
 	server.routes()
 	return server, nil
 }
@@ -187,6 +189,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/update", s.auth(s.handleUpdate))
 	s.mux.HandleFunc("POST /api/update/check", s.auth(s.handleUpdateCheck))
 	s.mux.HandleFunc("POST /api/update/apply", s.auth(s.handleUpdateApply))
+	s.userRoutes()
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeError(w, http.StatusNotFound, "not found") })
 	s.mux.HandleFunc("/", s.handleStatic)

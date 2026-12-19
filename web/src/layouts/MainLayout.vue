@@ -16,6 +16,8 @@ import {
   LogOutOutline,
   MenuOutline,
   PeopleOutline,
+  PersonCircleOutline,
+  BookmarkOutline,
   ReceiptOutline,
   ServerOutline,
   SettingsOutline,
@@ -27,7 +29,7 @@ import { liveConnected, pendingChallengeIds, startLive, stopLive } from '@/compo
 import { useTheme } from '@/composables/useTheme'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useUpdate } from '@/composables/useUpdate'
-import { authed, setAuthed } from '@/composables/useAuth'
+import { authed, role, setAuthed, userInfo } from '@/composables/useAuth'
 import UpdateDialog from '@/components/UpdateDialog.vue'
 
 const route = useRoute()
@@ -46,10 +48,12 @@ const openUpdate = () => update?.open()
 const icon = (component: Component) => () => h(NIcon, null, { default: () => h(component) })
 const link = (name: string, label: string) => () => h(RouterLink, { to: { name } }, { default: () => label })
 const publicMenu: MenuOption[] = [
+  { key: 'products', label: link('products', '商品'), icon: icon(CartOutline) },
   { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
   { key: 'sla', label: link('sla', '可用性'), icon: icon(PulseOutline) },
 ]
-const menuOptions = computed<MenuOption[]>(() => authed.value !== true ? publicMenu : [
+const userMenu: MenuOption[] = [...publicMenu, { key: 'me', label: link('me', '我的关注'), icon: icon(BookmarkOutline) }]
+const menuOptions = computed<MenuOption[]>(() => (role.value === 'user' ? userMenu : authed.value !== true ? publicMenu : [
   { key: 'dashboard', label: link('dashboard', '概览'), icon: icon(GridOutline) },
   { key: 'products', label: link('products', '商品'), icon: icon(CartOutline) },
   { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
@@ -70,7 +74,8 @@ const menuOptions = computed<MenuOption[]>(() => authed.value !== true ? publicM
   },
   { key: 'sites', label: link('sites', '站点'), icon: icon(ServerOutline) },
   { key: 'settings', label: link('settings', '设置'), icon: icon(SettingsOutline) },
-])
+  { key: 'users', label: link('users', '用户'), icon: icon(PersonCircleOutline) },
+]))
 const activeKey = computed(() => String(route.name ?? 'dashboard'))
 const themeText = computed(() => ({ auto: '跟随系统', light: '浅色', dark: '深色' })[mode.value])
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
@@ -159,6 +164,12 @@ const login = () => void router.push({ name: 'login', query: { redirect: route.f
           <n-button v-if="authed" quaternary circle title="退出" @click="logout">
             <template #icon><n-icon :component="LogOutOutline" /></template>
           </n-button>
+          <router-link v-else-if="role === 'user'" :to="{ name: 'me' }" class="me-link">
+            <n-button size="small" quaternary>
+              <template #icon><n-icon :component="PersonCircleOutline" /></template>
+              {{ isMobile ? '' : userInfo?.user.name || userInfo?.user.telegram_username || '我的' }}
+            </n-button>
+          </router-link>
           <n-button v-else size="small" secondary type="primary" @click="login">
             <template #icon><n-icon :component="LogInOutline" /></template>
             登录
