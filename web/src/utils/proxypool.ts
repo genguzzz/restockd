@@ -1,6 +1,7 @@
 // 代理订阅 / 节点的展示与筛选工具
 import type { ProxyNode, ProxyNodeTest, ProxyTraffic } from '@/api/types'
 import type { TagType } from './labels'
+import { ymd } from './tz'
 
 export const MANUAL_SOURCE = 'manual'
 
@@ -35,8 +36,7 @@ export function trafficPercent(traffic: ProxyTraffic): number | null {
 export function expiryText(expire: number, now: number = Date.now()): { text: string; type: TagType } | null {
   if (!expire) return null
   const ms = expire * 1000
-  const date = new Date(ms)
-  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const day = ymd(ms)
   const days = Math.floor((ms - now) / 86_400_000)
   if (ms <= now) return { text: `${day} 已过期`, type: 'error' }
   if (days < 1) return { text: `${day} 到期（不足 1 天）`, type: 'error' }

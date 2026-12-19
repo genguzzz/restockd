@@ -45,6 +45,7 @@ import {
 } from '@/utils/sla'
 import SlaBars from '@/components/charts/SlaBars.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import { hm, md, parts } from '@/utils/tz'
 
 const RANGES = [
   { key: '24h', label: '24 小时', hours: 24 },
@@ -170,7 +171,7 @@ function axisTicks(r: SlaReport | null): string[] {
   const span = until - since
   return Array.from({ length: 5 }, (_, i) => {
     const d = new Date(since + (span * i) / 4)
-    return span <= 2 * 86400_000 ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}时`
+    return span <= 2 * 86400_000 ? hm(d) : `${md(d)} ${pad(parts(d).hour)}时`
   })
 }
 const ticks = computed(() => axisTicks(report.value))

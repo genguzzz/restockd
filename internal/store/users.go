@@ -100,7 +100,7 @@ func (s *Store) RecordPushes(ctx context.Context, userIDs []string, at time.Time
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO push_daily(day, pushes) VALUES(?, ?) ON CONFLICT(day) DO UPDATE SET pushes=pushes+excluded.pushes`, at.UTC().Format("2006-01-02"), len(userIDs)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO push_daily(day, pushes) VALUES(?, ?) ON CONFLICT(day) DO UPDATE SET pushes=pushes+excluded.pushes`, at.In(domain.DisplayZone).Format("2006-01-02"), len(userIDs)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -117,7 +117,7 @@ type UserStats struct {
 	Subs      int `json:"subs"`
 	Pushes24h int `json:"pushes_24h"`
 	Pushes7d  int `json:"pushes_7d"`
-	// Daily 最近 14 天每天推送数（UTC 日期，旧的在前，没有推送的日子为 0）。
+	// Daily 最近 14 天每天推送数（北京时间日期，旧的在前，没有推送的日子为 0）。
 	Daily []DayCount `json:"daily"`
 	// TopProducts 关注人数最多的商品。
 	TopProducts []ProductFollowers `json:"top_products"`
@@ -156,7 +156,7 @@ FROM users`, week, week, day).Scan(&st.Total, &st.New7d, &st.Active7d, &st.Pusha
 		return st, err
 	}
 	counts := map[string]int{}
-	rows, err := s.db.QueryContext(ctx, `SELECT day, pushes FROM push_daily WHERE day >= ?`, now.UTC().AddDate(0, 0, -13).Format("2006-01-02"))
+	rows, err := s.db.QueryContext(ctx, `SELECT day, pushes FROM push_daily WHERE day >= ?`, now.In(domain.DisplayZone).AddDate(0, 0, -13).Format("2006-01-02"))
 	if err != nil {
 		return st, err
 	}
@@ -170,10 +170,10 @@ FROM users`, week, week, day).Scan(&st.Total, &st.New7d, &st.Active7d, &st.Pusha
 		counts[d] = n
 	}
 	rows.Close()
-	today := now.UTC().Format("2006-01-02")
-	yesterday := now.UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	today := now.In(domain.DisplayZone).Format("2006-01-02")
+	yesterday := now.In(domain.DisplayZone).AddDate(0, 0, -1).Format("2006-01-02")
 	for i := 13; i >= 0; i-- {
-		d := now.UTC().AddDate(0, 0, -i).Format("2006-01-02")
+		d := now.In(domain.DisplayZone).AddDate(0, 0, -i).Format("2006-01-02")
 		st.Daily = append(st.Daily, DayCount{Day: d, Count: counts[d]})
 		if i < 7 {
 			st.Pushes7d += counts[d]

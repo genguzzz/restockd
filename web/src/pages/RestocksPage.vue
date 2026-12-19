@@ -55,6 +55,7 @@ import HeatmapGrid from '@/components/charts/HeatmapGrid.vue'
 import TimelineChart, { type TimelineRow } from '@/components/charts/TimelineChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ProductTitle from '@/components/ProductTitle.vue'
+import { parts, weekdayOf } from '@/utils/tz'
 
 const RANGES = [
   { key: '24h', label: '24 小时', ms: DAY },
@@ -294,7 +295,7 @@ const kpis = computed<Kpi[]>(() => {
       label: '高峰时段',
       value: hourRange(value.peakHour),
       sub: value.peakWeekday >= 0 ? `最多在${WEEKDAYS[value.peakWeekday]}` : '',
-      hint: '补货开始时间最集中的小时（本地时区）',
+      hint: '补货开始时间最集中的小时（北京时间 UTC+8）',
     },
   ]
 })
@@ -310,7 +311,7 @@ const trendTick = (index: number) => {
   const every = Math.max(1, Math.ceil(buckets.length / (isMobile.value ? 4 : 8)))
   if (index % every !== 0) return ''
   const date = new Date(buckets[index].start)
-  return stats.value.trend.step === 'hour' ? `${pad(date.getHours())}:00` : `${date.getMonth() + 1}/${date.getDate()}`
+  return stats.value.trend.step === 'hour' ? `${pad(parts(date).hour)}:00` : `${parts(date).month}/${parts(date).day}`
 }
 const trendTitle = computed(() => ({ hour: '按小时', day: '按天', week: '按周' })[stats.value.trend.step])
 const durationTotal = computed(() => stats.value.durations.reduce((sum, value) => sum + value, 0))
@@ -611,7 +612,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
                 >
                   <span class="rec-time">
                     <b>{{ short(window.started_at) }}</b>
-                    <n-text depth="3">{{ WEEKDAYS[(new Date(window.started_at).getDay() + 6) % 7] }}</n-text>
+                    <n-text depth="3">{{ WEEKDAYS[weekdayOf(window.started_at)] }}</n-text>
                   </span>
                   <span class="rec-name">
                     <span class="ellipsis">{{ productName(windowKey(window)) }}</span>
@@ -690,7 +691,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
             <div v-for="window in selectedRecords" :key="window.id" class="record static" :style="{ borderColor: vars.dividerColor }">
               <span class="rec-time">
                 <b>{{ short(window.started_at) }}</b>
-                <n-text depth="3">{{ WEEKDAYS[(new Date(window.started_at).getDay() + 6) % 7] }}</n-text>
+                <n-text depth="3">{{ WEEKDAYS[weekdayOf(window.started_at)] }}</n-text>
               </span>
               <span class="rec-name">
                 <span>{{ window.ended_at ? `售罄 ${short(window.ended_at)}` : '至今在售' }}</span>

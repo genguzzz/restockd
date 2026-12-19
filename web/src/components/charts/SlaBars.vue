@@ -5,6 +5,7 @@ import type { SlaBucket } from '@/api/types'
 import { bucketParts, reasonLabel, SLA_STATES } from '@/utils/sla'
 import ChartTip from './ChartTip.vue'
 import { useChartTip } from './useChartTip'
+import { hm, md } from '@/utils/tz'
 
 // selectable：点击不弹提示而是交给外层（列表里点条带打开站点详情；桌面悬停仍有提示）
 const props = withDefaults(defineProps<{ buckets: SlaBucket[]; stepSec: number; height?: number; selectable?: boolean }>(), { height: 28 })
@@ -19,12 +20,11 @@ function onClick(event: MouseEvent, index: number): void {
 const gap = computed(() => (props.buckets.length > 120 ? 0 : props.buckets.length > 60 ? 1 : 2))
 const active = computed(() => (tip.value ? props.buckets[tip.value.index] : null))
 
-const pad = (n: number) => String(n).padStart(2, '0')
 function rangeText(bucket: SlaBucket): string {
   const start = new Date(bucket.start)
   const end = new Date(start.getTime() + props.stepSec * 1000)
-  const day = (d: Date) => `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const day = (d: Date) => md(d) // UTC+8
+  const clock = (d: Date) => hm(d)
   return `${day(start)} ${clock(start)} – ${day(end) === day(start) ? '' : day(end) + ' '}${clock(end)}`
 }
 </script>

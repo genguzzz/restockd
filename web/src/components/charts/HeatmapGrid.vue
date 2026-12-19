@@ -52,7 +52,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
       <span class="cell" :style="cellStyle(0)" />
       <span v-for="(alpha, index) in LEVELS" :key="index" class="cell" :style="{ background: vars.primaryColor, opacity: alpha }" />
       <span>多</span>
-      <span class="legend-note">按浏览器本地时区</span>
+      <span class="legend-note">北京时间（UTC+8）</span>
     </div>
     <chart-tip :tip="tip">
       <template v-if="tip">

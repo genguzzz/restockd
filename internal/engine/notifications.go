@@ -204,6 +204,6 @@ func challengeNotice(pending solver.Pending, publicURL string) (domain.Event, *n
 		link = publicURL + "/challenges"
 	}
 	challenge := pending.Challenge
-	return domain.Event{Type: domain.EventChallenge, SiteID: challenge.SiteID, Title: "需要人工验证: " + challenge.Purpose, Detail: fmt.Sprintf("%s，%s 前处理", challenge.Kind, pending.ExpiresAt.Local().Format("15:04:05"))},
+	return domain.Event{Type: domain.EventChallenge, SiteID: challenge.SiteID, Title: "需要人工验证: " + challenge.Purpose, Detail: fmt.Sprintf("%s，%s 前处理", challenge.Kind, pending.ExpiresAt.In(domain.DisplayZone).Format("15:04:05"))},
 		&notify.Message{Title: "需要人工验证 " + string(challenge.Kind), Body: challenge.Purpose + "\n请在过期前打开收件箱粘贴 token / Cookie", URL: link}
 }

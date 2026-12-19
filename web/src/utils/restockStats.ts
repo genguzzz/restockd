@@ -1,6 +1,7 @@
 // 补货统计（纯函数）：按时间范围把在售期聚合成 KPI、时段分布、趋势、时长分布与商品排行。
-// 时段 / 星期 / 日期都按浏览器本地时区计算。
+// 时段 / 星期 / 日期都按 UTC+8（北京时间）计算，与浏览器时区无关。
 import type { StockProductInfo, StockWindow } from '@/api/types'
+import { fromWall, hourOf, wall, weekdayOf } from './tz'
 
 export const HOUR = 3600_000
 export const DAY = 24 * HOUR
@@ -8,9 +9,9 @@ export const DAY = 24 * HOUR
 /** 星期标签，周一在前（与 weekdayIndex 对应） */
 export const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
-/** 本地星期序号：周一 0 … 周日 6 */
+/** 星期序号（UTC+8）：周一 0 … 周日 6 */
 export function weekdayIndex(date: Date): number {
-  return (date.getDay() + 6) % 7
+  return weekdayOf(date)
 }
 
 export function productKey(siteId: string, productId: string): string {
@@ -73,26 +74,29 @@ export interface TrendBucket {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** 趋势分桶：≤ 2 天按小时、≤ 120 天按天、更长按周（周一起），桶边界对齐本地时间 */
+/** 趋势分桶：≤ 2 天按小时、≤ 120 天按天、更长按周（周一起），桶边界对齐 UTC+8 */
 export function trendBuckets(since: number, until: number): { step: 'hour' | 'day' | 'week'; buckets: TrendBucket[] } {
   const span = until - since
   const step = span <= 2 * DAY ? 'hour' : span <= 120 * DAY ? 'day' : 'week'
-  const first = new Date(since)
-  if (step === 'hour') first.setMinutes(0, 0, 0)
+  // 在北京时间「钟面」上对齐与步进（setUTC*），再换回真实时间戳
+  const first = wall(since)
+  if (step === 'hour') first.setUTCMinutes(0, 0, 0)
   else {
-    first.setHours(0, 0, 0, 0)
-    if (step === 'week') first.setDate(first.getDate() - weekdayIndex(first))
+    first.setUTCHours(0, 0, 0, 0)
+    if (step === 'week') first.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7))
   }
   const buckets: TrendBucket[] = []
   const cursor = new Date(first)
-  while (cursor.getTime() < until && buckets.length < 2000) {
-    const start = cursor.getTime()
-    if (step === 'hour') cursor.setHours(cursor.getHours() + 1)
-    else cursor.setDate(cursor.getDate() + (step === 'week' ? 7 : 1))
-    const date = new Date(start)
+  while (fromWall(cursor) < until && buckets.length < 2000) {
+    const start = fromWall(cursor)
+    const face = new Date(cursor)
+    if (step === 'hour') cursor.setUTCHours(cursor.getUTCHours() + 1)
+    else cursor.setUTCDate(cursor.getUTCDate() + (step === 'week' ? 7 : 1))
     const label =
-      step === 'hour' ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:00` : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-    buckets.push({ start, end: cursor.getTime(), count: 0, label: step === 'week' ? `${label} 起一周` : label })
+      step === 'hour'
+        ? `${pad(face.getUTCMonth() + 1)}-${pad(face.getUTCDate())} ${pad(face.getUTCHours())}:00`
+        : `${pad(face.getUTCMonth() + 1)}-${pad(face.getUTCDate())}`
+    buckets.push({ start, end: fromWall(cursor), count: 0, label: step === 'week' ? `${label} 起一周` : label })
   }
   return { step, buckets }
 }
@@ -174,8 +178,8 @@ export function computeRestockStats(windows: StockWindow[], options: StatsOption
   const byProduct = new Map<string, StockWindow[]>()
   for (const window of restocks) {
     const start = new Date(startMs(window))
-    hours[start.getHours()]++
-    heatmap[weekdayIndex(start)][start.getHours()]++
+    hours[hourOf(start)]++
+    heatmap[weekdayIndex(start)][hourOf(start)]++
     const ms = endMs(window, now) - start.getTime()
     durationValues.push(ms)
     // 初始在售的段真实时长未知，不计入时长分布
@@ -196,7 +200,7 @@ export function computeRestockStats(windows: StockWindow[], options: StatsOption
     const intervals = starts.slice(1).map((start, index) => start - starts[index])
     allIntervals.push(...intervals)
     const productHours = Array<number>(24).fill(0)
-    for (const start of starts) productHours[new Date(start).getHours()]++
+    for (const start of starts) productHours[hourOf(start)]++
     const lengths = list.map((window) => endMs(window, now) - startMs(window))
     const info = infos.get(key)
     products.push({

@@ -4,7 +4,8 @@ import { computeRestockStats, DAY, durationBucket, heatIndex, HOUR, matchesKeywo
 
 let nextId = 1
 // 本地时间构造，避免测试依赖时区
-const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).getTime()
+// 北京时间（UTC+8）2026-11-<day> <hour>:<minute>：统计按 UTC+8 计，测试在任何时区运行结果一致
+const at = (day: number, hour: number, minute = 0) => Date.UTC(2026, 10, day, hour, minute) - 8 * 3600_000
 const win = (product: string, start: number, end?: number, baseline = false, site = 's'): StockWindow => ({
   id: nextId++,
   site_id: site,
@@ -23,10 +24,10 @@ describe('helpers', () => {
     expect(durationBucket(30_000)).toBe(0)
     expect(durationBucket(10 * 60_000)).toBe(2)
     expect(durationBucket(3 * DAY)).toBe(5)
-    expect(weekdayIndex(new Date(2026, 10, 30))).toBe(0) // 2026-11-30 周一
+    expect(weekdayIndex(new Date(at(30, 0)))).toBe(0) // 2026-11-30 周一（北京时间）
   })
 
-  it('picks trend step by span and aligns to local boundaries', () => {
+  it('picks trend step by span and aligns to UTC+8 boundaries', () => {
     const hourly = trendBuckets(at(1, 10, 30), at(2, 10, 30))
     expect(hourly.step).toBe('hour')
     expect(hourly.buckets[0].start).toBe(at(1, 10))
@@ -37,7 +38,7 @@ describe('helpers', () => {
     expect(daily.buckets).toHaveLength(8)
     const weekly = trendBuckets(at(1, 0) - 200 * DAY, at(1, 0))
     expect(weekly.step).toBe('week')
-    expect(new Date(weekly.buckets[0].start).getDay()).toBe(1)
+    expect(weekdayIndex(new Date(weekly.buckets[0].start))).toBe(0) // weeks start on Monday (UTC+8)
   })
 })
 

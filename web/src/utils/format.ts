@@ -1,5 +1,6 @@
 // 纯函数格式化工具：金额、周期、规格、间隔、时间
 import type { BillingCycle, Money, Specs } from '@/api/types'
+import { ymdhms } from './tz'
 
 const currencySymbols: Record<string, string> = { CNY: '¥', USD: '$', CAD: 'C$', EUR: '€', GBP: '£', HKD: 'HK$', AUD: 'A$', JPY: '¥' }
 
@@ -86,8 +87,7 @@ export function formatDateTime(value: string | null | undefined): string {
   if (!value || isZeroTime(value)) return '-'
   const date = new Date(value)
   if (Number.isNaN(date.getTime()) || date.getTime() <= 0) return '-'
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  return ymdhms(date) // 统一 UTC+8
 }
 
 // Go 的 time.Time 总会序列化，零值 "0001-01-01T00:00:00Z" 表示「没有」

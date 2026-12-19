@@ -598,3 +598,6 @@ type SubRecipient struct {
 	TelegramID int64
 	SubID      int64
 }
+
+// DisplayZone 面向用户的时间（通知里的时刻、按天统计）一律用北京时间 UTC+8，与服务器所在时区无关。
+var DisplayZone = time.FixedZone("UTC+8", 8*3600)

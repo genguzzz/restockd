@@ -7,6 +7,7 @@ import { formatDateTime } from '@/utils/format'
 import { durationText } from '@/utils/stockHistory'
 import ChartTip from './ChartTip.vue'
 import { useChartTip } from './useChartTip'
+import { hm, md } from '@/utils/tz'
 
 export interface TimelineRow {
   key: string
@@ -47,11 +48,10 @@ const indexOf = (segment: Segment) => flat.value.indexOf(segment)
 
 // 横轴刻度：5 个等分点，跨度 ≤ 2 天显示时分，否则显示月-日
 const ticks = computed(() => {
-  const pad = (n: number) => String(n).padStart(2, '0')
   const short = span.value <= 2 * 86400_000
   return Array.from({ length: 5 }, (_, index) => {
     const date = new Date(props.since + (span.value * index) / 4)
-    return { left: index * 25, text: short ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}` }
+    return { left: index * 25, text: short ? hm(date) : md(date) } // UTC+8
   })
 })
 const active = computed(() => (tip.value ? flat.value[tip.value.index] : null))

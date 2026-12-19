@@ -176,7 +176,7 @@ const columns: DataTableColumns<AdminUser> = [
       </div>
       <div class="split">
         <div>
-          <h4>每天推送（近 14 天，UTC）</h4>
+          <h4>每天推送（近 14 天，北京时间）</h4>
           <bar-chart :values="dailyValues" :labels="dailyLabels" :tick="dailyTick" :height="120" unit="条" />
         </div>
         <div>
