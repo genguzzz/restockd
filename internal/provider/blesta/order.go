@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -120,13 +121,14 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		return domain.OrderResult{}, err
 	}
 	quote := cartQuote(cart.doc, p.currency, spec.Coupon)
+	checkout, err := p.checkoutForm(ctx, env, cart)
+	if err != nil {
+		p.emptyCart(ctx, env, cart)
+		return domain.OrderResult{}, err
+	}
 	if spec.DryRun {
 		p.emptyCart(ctx, env, cart)
 		return domain.OrderResult{Total: quote.Total, Message: "dry run: stopped before checkout; " + cartSummary(cart.doc)}, nil
-	}
-	checkout := cart.doc.Find(`form[action*="/checkout/"]`).First()
-	if checkout.Length() == 0 {
-		return domain.OrderResult{}, fmt.Errorf("checkout form not found on cart page (%s)", cart.url())
 	}
 	values := htmlutil.FormValues(checkout)
 	values.Set("agree_tos", cmp.Or(checkout.Find(`input[name="agree_tos"]`).AttrOr("value", ""), "true"))
@@ -166,6 +168,41 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	out.Message = "order placed: " + htmlutil.CleanText(result.doc.Find("title").First().Text())
 	return out, nil
+}
+
+// checkoutForm 购物车页的结算表单。Blesta 自带模板（如 VPS.Taxi 的 vpstaxi_v2）的购物车页不直接输出它：
+// cart.js 再 AJAX 拉 /order/signup/index/<表单>（JSON 字符串包着 HTML，已登录时是退出 + 结算表单）填进 #create-account。
+func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, cart *page) (*goquery.Selection, error) {
+	if form := cart.doc.Find(`form[action*="/checkout/"]`).First(); form.Length() > 0 {
+		return form, nil
+	}
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{
+		Method: http.MethodGet,
+		URL:    p.baseURL + "/order/signup/index/" + url.PathEscape(p.form),
+		Header: http.Header{"X-Requested-With": {"XMLHttpRequest"}, "Accept": {"application/json"}, "Referer": {cart.url()}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load checkout form: %w", err)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, fmt.Errorf("load checkout form: %w", &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL})
+	}
+	body := resp.Body
+	var fragment string
+	if json.Unmarshal(body, &fragment) == nil {
+		body = []byte(fragment)
+	}
+	doc, err := htmlutil.Parse(body)
+	if err != nil {
+		return nil, fmt.Errorf("load checkout form: %w", err)
+	}
+	if form := doc.Find(`form[action*="/checkout/"]`).First(); form.Length() > 0 {
+		return form, nil
+	}
+	if !loggedIn(doc) {
+		return nil, provider.ErrSessionExpired
+	}
+	return nil, fmt.Errorf("checkout form not found on cart page (%s): %s", cart.url(), cmp.Or(errorText(cart.doc), cartSummary(cart.doc)))
 }
 
 var (

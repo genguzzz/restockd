@@ -2,6 +2,7 @@ package blesta
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,6 +29,8 @@ type fakeShop struct {
 	hostnames []string
 	checkouts int
 	removes   int
+	// ajaxCheckout 购物车页不带结算表单，由 cart.js 从 /order/signup/index/order 拉（VPS.Taxi 实测 2026-12-19）。
+	ajaxCheckout bool
 }
 
 const logoutForm = `<form method="post" action="/client/logout"><input type="hidden" name="_csrf_token" value="c"></form>`
@@ -49,6 +52,10 @@ func (s *fakeShop) cartPage() string {
 	}
 	fmt.Fprintf(&b, `</table><p>Subtotal: $%d.%02d</p><p>Total Due Today: $%d.%02d</p>`, total/100, total%100, total/100, total%100)
 	b.WriteString(`<form method="post" action="/order/cart/applycoupon/order"><input type="hidden" name="_csrf_token" value="c"><input name="coupon"></form>`)
+	if s.ajaxCheckout {
+		b.WriteString(`<div id="create-account"></div></body></html>`)
+		return b.String()
+	}
 	b.WriteString(`<form method="post" action="/order/checkout/index/order"><input type="hidden" name="_csrf_token" value="c"><input type="hidden" name="set_vars" value="true"><input type="checkbox" name="agree_tos" value="true"></form>`)
 	b.WriteString(`</body></html>`)
 	return b.String()
@@ -70,6 +77,13 @@ func (s *fakeShop) handler(t *testing.T) http.Handler {
 		case r.URL.Path == "/order/cart/index/order":
 			fmt.Fprint(w, s.cartPage())
 			s.removed = false
+		case r.URL.Path == "/order/signup/index/order":
+			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+				t.Errorf("signup fragment without XHR header")
+			}
+			fragment := `<div>` + logoutForm + `<form method="post" action="/order/checkout/index/order"><input type="hidden" name="_csrf_token" value="c"><input type="hidden" name="set_vars" value="true"><input type="checkbox" name="agree_tos" value="true"></form></div>`
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(fragment)
 		case strings.HasPrefix(r.URL.Path, "/order/cart/remove/order/"):
 			s.removes++
 			if len(s.cart) > 0 {
@@ -170,6 +184,22 @@ func TestPlaceOrderChecksOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	if shop.checkouts != 1 || result.InvoiceID != "4321" || !strings.HasSuffix(result.PayURL, "/client/pay/method/4321/") || result.Total.Cents != 399 {
+		t.Fatalf("result %+v checkouts=%d", result, shop.checkouts)
+	}
+}
+
+func TestPlaceOrderAjaxCheckoutForm(t *testing.T) {
+	shop := &fakeShop{loggedIn: true, inStock: true, ajaxCheckout: true}
+	p, env, done := newOrderEnv(t, shop)
+	defer done()
+	if _, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "12", Cycle: domain.CycleMonthly, Hostname: "vps1.example.org", Qty: 1, DryRun: true}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "12", Cycle: domain.CycleMonthly, Hostname: "vps1.example.org", Qty: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shop.checkouts != 1 || result.InvoiceID != "4321" {
 		t.Fatalf("result %+v checkouts=%d", result, shop.checkouts)
 	}
 }
