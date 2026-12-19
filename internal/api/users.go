@@ -28,6 +28,7 @@ const (
 func (s *Server) userRoutes() {
 	s.mux.HandleFunc("POST /api/user/login", s.handleUserLoginStart)
 	s.mux.HandleFunc("GET /api/user/login/{token}", s.handleUserLoginPoll)
+	s.mux.HandleFunc("POST /api/user/login/resume", s.handleUserLoginResume)
 	s.mux.HandleFunc("POST /api/user/logout", s.handleUserLogout)
 	s.mux.HandleFunc("GET /api/user/me", s.userAuth(s.handleUserMe))
 	s.mux.HandleFunc("PUT /api/user/me", s.userAuth(s.handleUserUpdate))
@@ -99,7 +100,13 @@ func (s *Server) handleUserLoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many requests, try later")
 		return
 	}
-	token, link, expires, err := s.engine.StartLogin()
+	var body struct {
+		Redirect string `json:"redirect"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &body) {
+		return
+	}
+	token, link, expires, err := s.engine.StartLogin(s.engine.LoginOrigin(r.Host), body.Redirect)
 	if err != nil {
 		if errors.Is(err, engine.ErrBotUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "Telegram 登录暂不可用")
@@ -122,6 +129,32 @@ func (s *Server) handleUserLoginPoll(w http.ResponseWriter, r *http.Request) {
 		setUserCookie(w, r, s.signUser(userID, expires.Unix()), expires)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"state": string(state), "reason": reason})
+}
+
+// handleUserLoginResume opens the one-time "back to the site" link from the bot: logs this browser in.
+func (s *Server) handleUserLoginResume(w http.ResponseWriter, r *http.Request) {
+	if !s.users.allow(clientIP(r), time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "too many requests, try later")
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	userID, redirect, ok := s.engine.ResumeLogin(body.Code)
+	if !ok {
+		writeError(w, http.StatusGone, "链接已失效，请重新登录")
+		return
+	}
+	if _, err := s.engine.ActiveUser(r.Context(), userID); err != nil {
+		writeError(w, http.StatusForbidden, "账号不可用")
+		return
+	}
+	expires := time.Now().Add(userSessionTTL)
+	setUserCookie(w, r, s.signUser(userID, expires.Unix()), expires)
+	writeJSON(w, http.StatusOK, map[string]string{"redirect": redirect})
 }
 
 func (s *Server) handleUserLogout(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,7 @@
 // 用户（管理员）：公开 bot 设置（token、开关、每人关注上限、是否开放注册）与普通用户列表（停用 / 删除）。
 // 普通用户用 Telegram 一键登录，只能关注商品收补货推送，不能锁单。
 import { computed, h, onMounted, ref } from 'vue'
-import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NInputNumber, NPopconfirm, NSpace, NSwitch, NTag, NText, useMessage, type DataTableColumns } from 'naive-ui'
+import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NInput, NInputNumber, NPopconfirm, NSpace, NSwitch, NTag, NText, useMessage, type DataTableColumns } from 'naive-ui'
 import { settingsApi, usersAdminApi } from '@/api'
 import type { AdminUser, PublicBotStatus, Settings } from '@/api/types'
 import { useAction } from '@/composables/useAsync'
@@ -50,6 +50,13 @@ async function setDisabled(user: AdminUser, disabled: boolean): Promise<void> {
 async function remove(user: AdminUser): Promise<void> {
   if (await act(() => usersAdminApi.remove(user.id))) users.value = users.value.filter((item) => item.id !== user.id)
 }
+
+const siteUrl = computed<string>({
+  get: () => settings.value?.public_bot.site_url ?? '',
+  set: (value) => {
+    if (settings.value) settings.value.public_bot.site_url = value ?? ''
+  },
+})
 
 const stats = computed(() => ({
   total: users.value.length,
@@ -119,12 +126,16 @@ const columns: DataTableColumns<AdminUser> = [
         <n-form-item label="Bot Token">
           <secret-input v-model:value="settings.public_bot.token" placeholder="BotFather 给的 token" />
         </n-form-item>
+        <n-form-item label="站点地址">
+          <n-input v-model:value="siteUrl" placeholder="https://restock.akina.top" clearable />
+          <n-text depth="3" style="margin-left: 8px; font-size: 12px; white-space: nowrap">bot 消息里的网页链接</n-text>
+        </n-form-item>
         <n-form-item label="每人关注上限">
-          <n-input-number v-model:value="settings.public_bot.sub_limit" :min="0" :max="1000" placeholder="50" clearable style="width: 160px" />
+          <n-input-number v-model:value="settings!.public_bot.sub_limit" :min="0" :max="1000" placeholder="50" clearable style="width: 160px" />
           <n-text depth="3" style="margin-left: 8px; font-size: 12px">0 = 默认 50</n-text>
         </n-form-item>
         <n-form-item label="开放注册">
-          <n-switch :value="!settings.public_bot.signup_closed" @update:value="(v: boolean) => (settings!.public_bot.signup_closed = !v)" />
+          <n-switch :value="!settings!.public_bot.signup_closed" @update:value="(v: boolean) => (settings!.public_bot.signup_closed = !v)" />
           <n-text depth="3" style="margin-left: 8px; font-size: 12px">关闭后只有已有用户能登录</n-text>
         </n-form-item>
       </n-form>

@@ -263,3 +263,52 @@ func TestLoginDeniedAndForgedCookie(t *testing.T) {
 		t.Fatalf("forged cookie accepted: %d", resp.StatusCode)
 	}
 }
+
+func TestLoginResumeLinkReturnsToOrigin(t *testing.T) {
+	server, tg, eng := newUserTestServer(t)
+	ctx := context.Background()
+	settings := eng.Settings()
+	settings.PublicBot.SiteURL = server.http.URL // the domain the browser is on
+	if err := eng.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := server.do(http.MethodPost, "/api/user/login", `{"redirect":"/products?q=tokyo"}`)
+	token := body["token"].(string)
+	tg.push(`{"callback_query":{"id":"q","from":{"id":77,"first_name":"C"},"data":"login:` + token + `","message":{"message_id":5,"chat":{"id":77}}}}`)
+	var resumeURL string
+	waitFor(t, "resume button", func() bool {
+		if len(tg.sentTexts()) == 0 {
+			return false
+		}
+		markup := tg.lastButtons()
+		i := strings.Index(markup, server.http.URL+"/login?resume=")
+		if i < 0 {
+			return false
+		}
+		resumeURL = markup[i:]
+		resumeURL = resumeURL[:strings.IndexByte(resumeURL, '"')]
+		return true
+	})
+	code := resumeURL[strings.Index(resumeURL, "resume=")+len("resume="):]
+	resp, body, _ := server.do(http.MethodPost, "/api/user/login/resume", `{"code":"`+code+`"}`)
+	if resp.StatusCode != http.StatusOK || body["redirect"] != "/products?q=tokyo" {
+		t.Fatalf("resume: %d %v", resp.StatusCode, body)
+	}
+	var cookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == userCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("resume must set the user cookie")
+	}
+	if resp, _, _ := server.do(http.MethodPost, "/api/user/login/resume", `{"code":"`+code+`"}`); resp.StatusCode != http.StatusGone {
+		t.Fatalf("resume code is single use: %d", resp.StatusCode)
+	}
+	// open redirects are dropped; unknown hosts do not become the link origin
+	_, body, _ = server.do(http.MethodPost, "/api/user/login", `{"redirect":"//evil.test/x"}`)
+	if eng.LoginOrigin("evil.test") != "" {
+		t.Fatal("foreign host accepted as origin")
+	}
+}

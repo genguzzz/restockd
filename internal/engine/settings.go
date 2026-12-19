@@ -54,6 +54,8 @@ type PublicBotSettings struct {
 	SubLimit int `json:"sub_limit"`
 	// SignupClosed 关闭后只有已有用户能登录，新用户不能注册。
 	SignupClosed bool `json:"signup_closed"`
+	// SiteURL bot 消息里「打开网页」等链接用的站点地址（如套了 CDN 的公开域名）；空则用服务的 PublicURL。
+	SiteURL string `json:"site_url"`
 }
 
 // Limit 生效的关注上限。
@@ -251,8 +253,14 @@ func (s Settings) withSecretsFrom(current Settings) Settings {
 	return s
 }
 
-// Validate 代理 ID 必填、唯一且不能是内置的 direct。
+// Validate 代理 ID 必填、唯一且不能是内置的 direct；公开 bot 的站点地址须是 http(s) 绝对地址。
 func (s Settings) Validate() error {
+	if raw := strings.TrimSpace(s.PublicBot.SiteURL); raw != "" {
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return invalidf("public_bot.site_url must be an http(s) URL like https://restock.example.com")
+		}
+	}
 	seen := map[string]bool{}
 	for _, proxy := range s.Egress.Proxies {
 		id := strings.TrimSpace(proxy.ID)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 登录页：普通用户用 Telegram 一键登录（打开 bot → 点 Start → 在 bot 里确认），管理员用管理密码。
 // Telegram 登录：拿一次性令牌与 bot 深链，每 2 秒轮询，bot 里确认后服务端写用户 Cookie。
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NDivider, NForm, NFormItem, NIcon, NInput, NText } from 'naive-ui'
 import { PaperPlaneOutline } from '@vicons/ionicons5'
@@ -52,7 +52,7 @@ async function startTelegram(): Promise<void> {
   // 先同步开一个窗口（异步之后再 window.open 会被手机浏览器拦截），拿到链接后再跳转
   const popup = window.open('', '_blank')
   try {
-    const start = await userApi.loginStart()
+    const start = await userApi.loginStart(redirectTarget(''))
     tgLink.value = start.url
     tgState.value = 'waiting'
     if (popup) popup.location.href = start.url
@@ -63,6 +63,23 @@ async function startTelegram(): Promise<void> {
     tgError.value = err instanceof ApiError ? err.message : '请求失败，请稍后再试'
   }
 }
+
+// 从 bot 的「返回网页」链接进来：用一次性码登录本浏览器，然后回到发起登录时的页面
+onMounted(async () => {
+  const code = typeof route.query.resume === 'string' ? route.query.resume : ''
+  if (!code) return
+  tgState.value = 'starting'
+  try {
+    const result = await userApi.loginResume(code)
+    await resetAuth()
+    const target = result.redirect && result.redirect.startsWith('/') && !result.redirect.startsWith('//') ? result.redirect : '/me'
+    await router.replace(target)
+  } catch (err) {
+    tgState.value = 'error'
+    tgError.value = err instanceof ApiError ? err.message : '登录失败，请重新点「用 Telegram 登录」'
+    void router.replace({ name: 'login' })
+  }
+})
 
 function poll(token: string, expiresAt: number): void {
   pollTimer = setTimeout(async () => {

@@ -94,7 +94,9 @@ export const stockApi = {
 
 /** 普通用户（Telegram 登录）：关注商品收推送，不能锁单 */
 export const userApi = {
-  loginStart: () => http.post<LoginStart>('/api/user/login'),
+  loginStart: (redirect?: string) => http.post<LoginStart>('/api/user/login', { redirect: redirect ?? '' }),
+  /** bot 里「返回网页」的一次性链接：让打开它的浏览器登录 */
+  loginResume: (code: string) => http.post<{ redirect: string }>('/api/user/login/resume', { code }),
   loginPoll: (token: string) => http.get<{ state: 'pending' | 'done' | 'expired' | 'denied'; reason?: string }>(`/api/user/login/${encodeURIComponent(token)}`),
   logout: () => http.post<Ok>('/api/user/logout'),
   me: () => http.get<UserMe>('/api/user/me'),

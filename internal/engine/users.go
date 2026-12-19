@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +54,17 @@ type pendingLogin struct {
 	expires time.Time
 	userID  string
 	denied  string
+	// origin 发起登录的站点（https://<host>，仅限本服务的域名），redirect 登录后回到的页面路径。
+	origin   string
+	redirect string
+}
+
+// resumeLogin bot 里确认后给的「返回网页」一次性链接：打开它的浏览器直接登录（Telegram 里打开的
+// 往往是另一个浏览器 / 内置浏览器，和发起登录的标签页不共享 Cookie）。
+type resumeLogin struct {
+	expires  time.Time
+	userID   string
+	redirect string
 }
 
 // userHub 公开 bot 与普通用户状态（挂在 Engine 上）。
@@ -62,6 +74,7 @@ type userHub struct {
 	token    string
 	cancel   context.CancelFunc
 	logins   map[string]*pendingLogin
+	resumes  map[string]*resumeLogin
 	notified map[string]time.Time
 	ready    bool
 }
@@ -86,7 +99,7 @@ func (e *Engine) applyPublicBot(settings PublicBotSettings) {
 	}
 	hub.bot, hub.cancel, hub.token, hub.ready = nil, nil, token, false
 	if hub.logins == nil {
-		hub.logins, hub.notified = map[string]*pendingLogin{}, map[string]time.Time{}
+		hub.logins, hub.notified, hub.resumes = map[string]*pendingLogin{}, map[string]time.Time{}, map[string]*resumeLogin{}
 	}
 	if token == "" {
 		hub.mu.Unlock()
@@ -143,8 +156,28 @@ func (e *Engine) PublicBotStatus() map[string]any {
 	return map[string]any{"ready": true, "username": bot.Username(), "queue": bot.QueueLen()}
 }
 
-// StartLogin 生成一次性登录令牌，返回令牌、bot 深链与过期时间。
-func (e *Engine) StartLogin() (string, string, time.Time, error) {
+// LoginOrigin 发起登录请求的站点地址：host 是本服务登记的域名（PublicURL 或 public_bot.site_url）时返回
+// https://<host>，否则空（「返回网页」链接退回 site_url / PublicURL）。不信任任意 Host，防止伪造跳转。
+func (e *Engine) LoginOrigin(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	for _, base := range []string{e.publicURL, e.Settings().PublicBot.SiteURL} {
+		if parsed, err := url.Parse(strings.TrimSpace(base)); err == nil && parsed.Host != "" && strings.EqualFold(parsed.Host, host) {
+			return parsed.Scheme + "://" + parsed.Host
+		}
+	}
+	return ""
+}
+
+// safeRedirect 只接受站内路径（/ 开头、不是 //），否则空。
+func safeRedirect(path string) string {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, "\\\r\n") || len(path) > 300 {
+		return ""
+	}
+	return path
+}
+
+// StartLogin 生成一次性登录令牌，返回令牌、bot 深链与过期时间。origin 见 LoginOrigin，redirect 为登录后回到的站内路径。
+func (e *Engine) StartLogin(origin, redirect string) (string, string, time.Time, error) {
 	bot := e.publicBot()
 	if bot == nil || bot.Username() == "" {
 		return "", "", time.Time{}, ErrBotUnavailable
@@ -162,7 +195,7 @@ func (e *Engine) StartLogin() (string, string, time.Time, error) {
 		hub.mu.Unlock()
 		return "", "", time.Time{}, invalidf("too many pending logins, try again later")
 	}
-	hub.logins[token] = &pendingLogin{expires: expires}
+	hub.logins[token] = &pendingLogin{expires: expires, origin: origin, redirect: safeRedirect(redirect)}
 	hub.mu.Unlock()
 	return token, "https://t.me/" + bot.Username() + "?start=" + loginStartPrefix + token, expires, nil
 }
@@ -174,6 +207,24 @@ func (h *userHub) pruneLoginsLocked() {
 			delete(h.logins, token)
 		}
 	}
+	for code, resume := range h.resumes {
+		if now.After(resume.expires) {
+			delete(h.resumes, code)
+		}
+	}
+}
+
+// ResumeLogin 「返回网页」链接：一次性，返回用户 ID 与登录后要去的路径。
+func (e *Engine) ResumeLogin(code string) (string, string, bool) {
+	hub := &e.users
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	resume, ok := hub.resumes[code]
+	delete(hub.resumes, code)
+	if !ok || time.Now().After(resume.expires) {
+		return "", "", false
+	}
+	return resume.userID, resume.redirect, true
 }
 
 // PollLogin 网页轮询：完成时返回用户 ID（令牌随即作废）。
@@ -223,12 +274,26 @@ func (e *Engine) confirmLogin(ctx context.Context, from tgbot.User, token string
 	if created {
 		e.log.Info("user registered", "user", user.ID, "tg", from.ID)
 	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	code := hex.EncodeToString(raw)
 	hub.mu.Lock()
+	origin := ""
 	if login, ok := hub.logins[token]; ok {
 		login.userID = user.ID
+		origin = login.origin
+		hub.resumes[code] = &resumeLogin{expires: time.Now().Add(loginTokenTTL), userID: user.ID, redirect: login.redirect}
 	}
 	hub.mu.Unlock()
-	return user.ID, nil
+	if origin == "" {
+		origin = strings.TrimRight(botHandler{e: e}.siteLink(""), "/")
+	}
+	if origin == "" {
+		return "", nil
+	}
+	return origin + "/login?resume=" + code, nil
 }
 
 func (e *Engine) denyLogin(token, reason string) {
@@ -379,11 +444,16 @@ func (h botHandler) reply(chatID int64, text string, buttons ...[]tgbot.Button) 
 	}
 }
 
+// siteLink 公开 bot 消息里的站点链接：优先 public_bot.site_url（公开域名），否则服务的 PublicURL。
 func (h botHandler) siteLink(path string) string {
-	if h.e.publicURL == "" {
+	base := strings.TrimRight(strings.TrimSpace(h.e.Settings().PublicBot.SiteURL), "/")
+	if base == "" {
+		base = h.e.publicURL
+	}
+	if base == "" {
 		return ""
 	}
-	return h.e.publicURL + path
+	return base + path
 }
 
 func (h botHandler) Command(ctx context.Context, from tgbot.User, chatID int64, command, arg string) {
@@ -466,7 +536,8 @@ func (h botHandler) Callback(ctx context.Context, from tgbot.User, chatID, messa
 	kind, arg, _ := strings.Cut(data, ":")
 	switch kind {
 	case "login":
-		if _, err := h.e.confirmLogin(ctx, from, arg); err != nil {
+		resumeURL, err := h.e.confirmLogin(ctx, from, arg)
+		if err != nil {
 			msg := err.Error()
 			if errors.Is(err, ErrSignupClosed) {
 				msg = "暂未开放新用户注册"
@@ -474,7 +545,14 @@ func (h botHandler) Callback(ctx context.Context, from tgbot.User, chatID, messa
 			edit("⚠️ " + tgbot.EscapeHTML(msg))
 			return msg
 		}
-		edit("✅ 已确认登录，回到网页即可。\n\n以后关注的商品补货时会在这里通知你。")
+		text := "✅ 已确认登录，回到网页即可（原来的网页会自动登录）。\n\n以后关注的商品补货时会在这里通知你。"
+		if bot != nil && chatID != 0 && messageID != 0 {
+			message := tgbot.Message{ChatID: chatID, EditID: messageID, Text: text}
+			if resumeURL != "" {
+				message.Buttons = [][]tgbot.Button{{{Text: "↩️ 返回网页", URL: resumeURL}}}
+			}
+			bot.Send(message)
+		}
 		return "已登录"
 	case "deny":
 		h.e.denyLogin(arg, "已在 Telegram 里拒绝")

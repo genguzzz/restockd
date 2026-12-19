@@ -483,7 +483,7 @@ export interface Settings {
   auto_watch: { disabled: boolean; hot_sold_out_min: number; hot_count: number; cold_unsold_min: number }
   notify_events: EventType[]
   /** 公开 bot：普通用户 Telegram 登录与补货推送（与管理员自己的 telegram 通知不同） */
-  public_bot: { enabled: boolean; token: string; sub_limit: number; signup_closed: boolean }
+  public_bot: { enabled: boolean; token: string; sub_limit: number; signup_closed: boolean; site_url?: string }
 }
 
 export interface EgressProxy {
