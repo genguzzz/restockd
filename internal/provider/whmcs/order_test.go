@@ -38,6 +38,8 @@ type fakeWHMCS struct {
 	phoneVerify   bool
 	phoneVerified bool
 	phoneRequests []url.Values
+	// guest renders the logged-out checkout (existing-customer login fields) while the menu still shows Log Out.
+	guest bool
 }
 
 func (f *fakeWHMCS) page(body string) string {
@@ -148,6 +150,10 @@ func (f *fakeWHMCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.captcha {
 			captcha = `<div class="g-recaptcha" data-sitekey="SITEKEY123"></div>`
 		}
+		guestFields := ""
+		if f.guest {
+			guestFields = `<input type="radio" name="custtype" value="existing" checked/><input name="loginemail"/><input type="password" name="loginpassword"/>`
+		}
 		total := "$19.99 CAD"
 		if f.promo != "" {
 			total = "$17.99 CAD"
@@ -156,7 +162,7 @@ func (f *fakeWHMCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 <input type="hidden" name="token" value="`+fakeToken+`"/>
 <input type="radio" name="paymentmethod" value="paypal" checked/><input type="radio" name="paymentmethod" value="alipay"/>
 <input type="checkbox" name="accepttos"/>
-<textarea name="notes"></textarea>`+captcha+`
+<textarea name="notes"></textarea>`+captcha+guestFields+`
 <span id="subtotal">$19.99 CAD</span><span id="totalDueToday">`+total+`</span>
 </form>`+f.phoneScript()))
 	case r.Method == http.MethodPost && action == "checkout":
@@ -214,6 +220,37 @@ func newOrderEnv(t *testing.T, fake *fakeWHMCS, slv solver.Solver) (*Provider, p
 	client, _ := fetch.NewHTTPClient(5*time.Second, "")
 	session, _ := fetch.NewSession(server.URL, nil, "")
 	return instance.(*Provider), provider.Env{Site: site, Client: client, Session: session, Solver: slv, Account: &domain.Account{ID: "acc1"}}
+}
+
+// NovixLink's Lagom menu shows "Log Out" to guests, so an expired session is only visible on the checkout
+// form (existing-customer login fields). Submitting it fails with "Login Details Incorrect"; report expiry instead.
+func TestPlaceOrderGuestCheckoutIsSessionExpired(t *testing.T) {
+	fake := &fakeWHMCS{inStock: true, guest: true}
+	p, env := newOrderEnv(t, fake, nil)
+	_, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "41", Cycle: domain.CycleMonthly})
+	if !errors.Is(err, provider.ErrSessionExpired) {
+		t.Fatalf("want ErrSessionExpired, got %v", err)
+	}
+	if fake.checkoutHit != 0 {
+		t.Fatalf("guest checkout must not be submitted, got %d submits", fake.checkoutHit)
+	}
+}
+
+func TestGuestCheckout(t *testing.T) {
+	cases := map[string]bool{
+		// NovixLink (Lagom) logged out: visible login fields, no account selector.
+		`<form><input type="radio" name="custtype" value="existing" checked/><div><input name="loginemail"/></div></form>`: true,
+		// ResiUX (WHMCS 8) logged in: login fields in a hidden container, account_id present.
+		`<form><input type="hidden" name="custtype" value="existing"/><div class="w-hidden"><input name="loginemail"/></div><input type="radio" name="account_id" value="1044" checked/></form>`: false,
+		`<form><div class="w-hidden"><input name="loginemail"/></div></form>`: false,
+		`<form><input type="radio" name="paymentmethod" value="paypal"/></form>`: false,
+	}
+	for body, want := range cases {
+		doc, _ := htmlutil.Parse([]byte(body))
+		if got := guestCheckout(doc.Find("form")); got != want {
+			t.Errorf("guestCheckout(%s) = %v, want %v", body, got, want)
+		}
+	}
 }
 
 func TestPlaceOrderFullFlow(t *testing.T) {

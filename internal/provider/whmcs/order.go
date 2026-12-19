@@ -339,6 +339,11 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 	if checkoutFormNode(checkout.doc).Length() == 0 {
 		return nil, domain.Quote{}, promoUnknown, fmt.Errorf("checkout form not found (cart empty or product unavailable)")
 	}
+	if guestCheckout(checkoutFormNode(checkout.doc)) {
+		// The checkout form asks for existing-customer login details, so the session is not logged in.
+		// A logout link is no proof: some Lagom menus (NovixLink) show "Log Out" to guests as well.
+		return nil, domain.Quote{}, promoUnknown, fmt.Errorf("%w: checkout page shows the guest login form", provider.ErrSessionExpired)
+	}
 	fillTotals(checkout.doc, p.currency, &quote)
 	pagePromos := htmlutil.DetectPagePromos(checkout.doc)
 	if spec.Coupon == "" && quote.Discount.Cents == 0 && len(pagePromos) > 0 {
@@ -747,6 +752,21 @@ func fillTotals(doc *goquery.Document, currency string, quote *domain.Quote) {
 			quote.Subtotal.Cents += quote.Discount.Cents
 		}
 	}
+}
+
+// guestCheckout reports whether the checkout form is the logged-out variant: the existing-customer login
+// fields are visible and there is no client account selector. WHMCS 8 templates (e.g. ResiUX) render the
+// login fields for signed-in clients too, but inside a hidden container next to an account_id field.
+func guestCheckout(form *goquery.Selection) bool {
+	if form.Find(`[name="account_id"]`).Length() > 0 {
+		return false
+	}
+	visible := false
+	form.Find(`input[name="loginemail"]`).EachWithBreak(func(_ int, input *goquery.Selection) bool {
+		visible = !isHidden(input)
+		return !visible
+	})
+	return visible
 }
 
 // checkoutFormNode 结算页上真正的下单表单。不能按文档顺序取第一个 a=checkout 表单：
