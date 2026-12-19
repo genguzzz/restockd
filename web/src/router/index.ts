@@ -1,6 +1,7 @@
-// 路由：history 模式；未登录访问任意页跳登录
+// 路由：history 模式；未登录只能看公开页（补货统计、可用性），其它页跳登录
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { setUnauthorizedHandler } from '@/api/client'
+import { authed, probeAuth, setAuthed } from '@/composables/useAuth'
 
 const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue'), meta: { public: true } },
@@ -10,8 +11,8 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '概览' } },
       { path: 'products', name: 'products', component: () => import('@/pages/ProductsPage.vue'), meta: { title: '商品' } },
-      { path: 'restocks', name: 'restocks', component: () => import('@/pages/RestocksPage.vue'), meta: { title: '补货统计' } },
-      { path: 'sla', name: 'sla', component: () => import('@/pages/SlaPage.vue'), meta: { title: '可用性' } },
+      { path: 'restocks', name: 'restocks', component: () => import('@/pages/RestocksPage.vue'), meta: { title: '补货统计', public: true } },
+      { path: 'sla', name: 'sla', component: () => import('@/pages/SlaPage.vue'), meta: { title: '可用性', public: true } },
       { path: 'watches', name: 'watches', component: () => import('@/pages/WatchesPage.vue'), meta: { title: '关注与锁单' } },
       { path: 'accounts', name: 'accounts', component: () => import('@/pages/AccountsPage.vue'), meta: { title: '账号' } },
       { path: 'orders', name: 'orders', component: () => import('@/pages/OrdersPage.vue'), meta: { title: '订单' } },
@@ -25,11 +26,23 @@ const routes: RouteRecordRaw[] = [
 
 export const router = createRouter({ history: createWebHistory(), routes })
 
+router.beforeEach(async (to) => {
+  if (to.meta.public) return true
+  if (await probeAuth()) return true
+  // 访客打开首页直接看补货统计；其它管理页要先登录
+  if (to.name === 'dashboard') return { name: 'restocks' }
+  return { name: 'login', query: { redirect: to.fullPath } }
+})
+
 setUnauthorizedHandler(() => {
-  if (router.currentRoute.value.name !== 'login') {
-    void router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+  setAuthed(false)
+  const current = router.currentRoute.value
+  if (current.name !== 'login' && !current.meta.public) {
+    void router.push({ name: 'login', query: { redirect: current.fullPath } })
   }
 })
+
+export { authed }
 
 router.afterEach((to) => {
   const title = to.meta.title as string | undefined

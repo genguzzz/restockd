@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ type Server struct {
 	secret   []byte
 	static   fs.FS
 	limiter  *loginLimiter
+	public   *publicGate
 	updates  *updater.Manager
 	mux      *http.ServeMux
 	// streamsDone 关闭后所有 SSE 连接收尾，见 CloseStreams。
@@ -68,7 +70,7 @@ func New(ctx context.Context, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
+	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
 	server.routes()
 	return server, nil
 }
@@ -99,7 +101,34 @@ func loadSecret(ctx context.Context, st *store.Store) ([]byte, error) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
+	// No framing: the admin UI must not be embeddable (clickjacking on order / settings buttons).
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	if crossOriginWrite(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request refused")
+		return
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// crossOriginWrite reports a state-changing request sent by another site's page. SameSite=Lax cookies are
+// still sent from sibling subdomains (same site), so writes also require the browser's Origin /
+// Sec-Fetch-Site to match this host. Requests without those headers (curl, scripts) are not browsers
+// riding the admin cookie and are allowed.
+func crossOriginWrite(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	return err != nil || !strings.EqualFold(parsed.Host, r.Host)
 }
 
 func (s *Server) routes() {
@@ -122,6 +151,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/sites/{id}/products/{product_id}/unhide", s.auth(s.handleHideProduct(false)))
 	s.mux.HandleFunc("GET /api/products", s.auth(s.handleListProducts))
 	s.mux.HandleFunc("GET /api/stock-windows", s.auth(s.handleQueryStockWindows))
+	// No login: sanitized restock statistics and availability (see public.go).
+	s.mux.HandleFunc("GET /api/public/stock-windows", s.handlePublicStockWindows)
+	s.mux.HandleFunc("GET /api/public/sla", s.handlePublicSLA)
 	s.mux.HandleFunc("GET /api/sla", s.auth(s.handleSLA))
 	s.mux.HandleFunc("GET /api/accounts", s.auth(s.handleListAccounts))
 	s.mux.HandleFunc("POST /api/accounts", s.auth(s.handleSaveAccount))
@@ -223,10 +255,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// clientIP is the caller's address for rate limiting. Behind the local reverse proxy (loopback peer) it is
+// the proxy's X-Real-IP; otherwise the header is ignored so direct callers cannot spoof it. Without this,
+// every request behind nginx shares 127.0.0.1 and one visitor's failed logins would lock everyone out.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if real := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); real != nil {
+			return real.String()
+		}
 	}
 	return host
 }

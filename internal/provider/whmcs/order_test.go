@@ -242,7 +242,7 @@ func TestGuestCheckout(t *testing.T) {
 		`<form><input type="radio" name="custtype" value="existing" checked/><div><input name="loginemail"/></div></form>`: true,
 		// ResiUX (WHMCS 8) logged in: login fields in a hidden container, account_id present.
 		`<form><input type="hidden" name="custtype" value="existing"/><div class="w-hidden"><input name="loginemail"/></div><input type="radio" name="account_id" value="1044" checked/></form>`: false,
-		`<form><div class="w-hidden"><input name="loginemail"/></div></form>`: false,
+		`<form><div class="w-hidden"><input name="loginemail"/></div></form>`:    false,
 		`<form><input type="radio" name="paymentmethod" value="paypal"/></form>`: false,
 	}
 	for body, want := range cases {

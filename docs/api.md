@@ -9,6 +9,10 @@
 单管理员密码（启动参数 / 环境变量 `RESTOCKD_PASSWORD`）。登录成功后服务端写 HttpOnly Cookie `restockd_session`，
 前端无需处理 token；任一接口返回 401 时跳转登录页。
 
+不登录可用的只有 `/healthz` 与下面「公开接口」两个只读接口；前端访客只能打开补货统计与可用性页，其它页跳登录。
+写操作（非 GET / HEAD / OPTIONS）带了与本站不符的 `Origin` 或 `Sec-Fetch-Site` 时返回 403；登录失败按客户端 IP 限流
+（本机反代后取 `X-Real-IP`）。
+
 | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|
 | POST | `/api/login` | `{"password":"..."}` | `{"ok":true}` |
@@ -135,6 +139,14 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 最新在前，最多 20000 条（超出时 `truncated: true`）；各条件均可省略。`products` 是涉及商品的展示信息
 （`site_id`、`id`、`name`、`group`、`category`、`region`、`line`、`url`、`status`、`price`），已下架的商品不在其中。
 单个商品的在售期也可用 `GET /api/sites/{site_id}/products/{product_id}/stock-history?limit=`（默认 100）。
+
+**公开接口（无需登录，脱敏）**：
+- `GET /api/public/stock-windows?range=24h|7d|30d|90d|1y`（默认 30d）→ `{"windows", "products", "sites": [{"id","name"}], "truncated", "since"}`，
+  字段同 `/api/stock-windows`，只含已启用站点与未隐藏商品，商品 `url` 只保留商家域名的链接。
+- `GET /api/public/sla?hours=24|72|168&buckets=36|72|144|288&site_id=` → 同 `/api/sla`，但只含已启用站点；`routes` 为空、
+  异常轮询的 `route` 为空；原因里的出口名改写（如「线路冷却中」「network error，切换备用线路」），`detail` 中的 IP、非商家域名与地址、
+  邮箱、出口名被替换为占位符，商家 URL 去掉查询串。参数取其它值 400，停用或不存在的站点 404。
+- 两个接口结果缓存 30 秒，每 IP 每分钟 60 次（超出 429），内部错误统一回 503 `temporarily unavailable`、不带原文。
 
 **站点可用性（SLA）**：`GET /api/sla?hours=72&buckets=72&site_id=` → `{"since", "until", "step_sec", "generated_at", "sites": SiteSla[]}`。
 每次整站轮询记一条（保留 8 天），按时长加权还原成状态时间线：

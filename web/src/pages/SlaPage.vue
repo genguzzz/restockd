@@ -23,7 +23,8 @@ import {
   useThemeVars,
 } from 'naive-ui'
 import { InformationCircleOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
-import { slaApi } from '@/api'
+import { publicApi, slaApi } from '@/api'
+import { authed } from '@/composables/useAuth'
 import type { SiteSla, SlaReport } from '@/api/types'
 import { useAction } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -81,18 +82,21 @@ const listBuckets = computed(() => (isMobile.value ? 36 : 72))
 const detailBuckets = computed(() => (isMobile.value ? 144 : 288))
 
 // ---- 数据 ----
+// 访客走公开接口：不含出口名与内部地址
+const visitor = computed(() => authed.value !== true)
+const fetchReport = (query: { hours: number; buckets: number; site_id?: string }) => (visitor.value ? publicApi.sla(query) : slaApi.report(query))
 const report = ref<SlaReport | null>(null)
 const loading = ref(false)
 let seq = 0
 async function load(): Promise<void> {
   const current = ++seq
   loading.value = true
-  const result = await act(() => slaApi.report({ hours: hours.value, buckets: listBuckets.value }))
+  const result = await act(() => fetchReport({ hours: hours.value, buckets: listBuckets.value }))
   if (current !== seq) return
   loading.value = false
   if (result) report.value = result
 }
-watch([hours, listBuckets], () => void load(), { immediate: true })
+watch([hours, listBuckets, visitor], () => void load(), { immediate: true })
 
 const detail = ref<SlaReport | null>(null)
 const detailLoading = ref(false)
@@ -105,12 +109,12 @@ async function loadDetail(): Promise<void> {
   }
   const current = ++detailSeq
   detailLoading.value = true
-  const result = await act(() => slaApi.report({ hours: hours.value, buckets: detailBuckets.value, site_id: siteId }))
+  const result = await act(() => fetchReport({ hours: hours.value, buckets: detailBuckets.value, site_id: siteId }))
   if (current !== detailSeq) return
   detailLoading.value = false
   detail.value = result ?? null
 }
-watch([selectedId, hours, detailBuckets], () => void loadDetail(), { immediate: true })
+watch([selectedId, hours, detailBuckets, visitor], () => void loadDetail(), { immediate: true })
 
 // 每轮轮询都会推送站点状态：合并 20 秒内的推送静默刷新；另外每分钟刷新一次（无数据段随时间增长）
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
@@ -329,7 +333,7 @@ const shortTime = (value: string) => formatDateTime(value).slice(5, 16)
                 <span class="count-num">{{ reason.count }}</span>
               </div>
             </div>
-            <div>
+            <div v-if="!visitor">
               <h4>成功所用出口</h4>
               <n-text v-if="!selected.routes.length" depth="3">无</n-text>
               <div v-for="item in selected.routes" :key="item.key" class="count-row">

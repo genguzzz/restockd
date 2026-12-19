@@ -25,7 +25,8 @@ import {
   type SelectOption,
 } from 'naive-ui'
 import { InformationCircleOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
-import { stockApi } from '@/api'
+import { publicApi, stockApi } from '@/api'
+import { authed } from '@/composables/useAuth'
 import type { StockProductInfo, StockWindow } from '@/api/types'
 import { useAction } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -69,7 +70,11 @@ const router = useRouter()
 const act = useAction()
 const vars = useThemeVars()
 const isMobile = useIsMobile()
-const { siteNames } = useSites()
+// 访客走公开接口（站点名随结果返回）；useSites 要登录，访客不调
+const visitor = computed(() => authed.value !== true)
+const publicSiteNames = ref<Record<string, string>>({})
+const privateSiteNames = authed.value === true ? useSites().siteNames : null
+const siteNames = computed<Record<string, string>>(() => (visitor.value || !privateSiteNames ? publicSiteNames.value : privateSiteNames.value))
 
 // ---- 筛选（与地址栏同步） ----
 const queryText = (key: string) => (typeof route.query[key] === 'string' ? (route.query[key] as string) : '')
@@ -106,7 +111,13 @@ async function load(): Promise<void> {
   const current = ++seq
   const now = Date.now()
   loading.value = true
-  const result = await act(() => stockApi.windows({ since: now - rangeMs.value }))
+  const result = visitor.value
+    ? await act(async () => {
+        const data = await publicApi.windows(range.value)
+        publicSiteNames.value = Object.fromEntries(data.sites.map((site) => [site.id, site.name]))
+        return data
+      })
+    : await act(() => stockApi.windows({ since: now - rangeMs.value }))
   if (current !== seq) return
   loading.value = false
   if (!result) return
@@ -117,7 +128,7 @@ async function load(): Promise<void> {
   infos.value = new Map(result.products.map((product) => [productKey(product.site_id, product.id), product]))
 }
 // 站点 / 商品 / 关键词都在前端筛选：一次拿全部站点，下拉里才能显示各自的补货次数
-watch(range, () => void load(), { immediate: true })
+watch([range, visitor], () => void load(), { immediate: true })
 
 // 有补货 / 售罄事件时静默刷新（合并 3 秒内的多条）
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
@@ -133,6 +144,7 @@ onLive('event', (event) => {
 const now = ref(Date.now())
 const clock = setInterval(() => {
   now.value = Date.now()
+  if (visitor.value) void load() // 访客没有实时推送：每分钟拉一次（服务端缓存 30 秒）
 }, 60_000)
 onBeforeUnmount(() => {
   clearInterval(clock)

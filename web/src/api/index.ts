@@ -85,6 +85,12 @@ export const stockApi = {
   windows: (query: StockWindowQuery = {}) => http.get<StockWindowsResult>('/api/stock-windows', { ...query }),
 }
 
+/** No login: sanitized views (no exit names / internal addresses; enabled sites and visible products only) */
+export const publicApi = {
+  windows: (range: string) => http.get<StockWindowsResult & { sites: { id: string; name: string }[] }>('/api/public/stock-windows', { range }),
+  sla: (query: { hours: number; buckets: number; site_id?: string }) => http.get<SlaReport>('/api/public/sla', { ...query }),
+}
+
 export const slaApi = {
   /** 站点轮询可用性；指定 site_id 时附异常轮询明细 */
   report: (query: { hours: number; buckets: number; site_id?: string }) => http.get<SlaReport>('/api/sla', { ...query }),

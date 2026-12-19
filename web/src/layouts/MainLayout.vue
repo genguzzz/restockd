@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// 主布局：桌面端可折叠侧栏，移动端抽屉菜单；顶栏含实时连接指示、待处理验证徽标、主题切换、退出
-import { computed, h, onMounted, ref, type Component } from 'vue'
+// 主布局：桌面端可折叠侧栏，移动端抽屉菜单；顶栏含实时连接指示、待处理验证徽标、主题切换、退出。
+// 未登录（访客）只显示公开页菜单与登录按钮，不建实时连接、不查版本。
+import { computed, h, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { NBadge, NButton, NDrawer, NDrawerContent, NIcon, NLayout, NLayoutContent, NLayoutHeader, NLayoutSider, NMenu, NTooltip, type MenuOption } from 'naive-ui'
 import {
@@ -10,6 +11,7 @@ import {
   ContrastOutline,
   GridOutline,
   KeyOutline,
+  LogInOutline,
   ListOutline,
   LogOutOutline,
   MenuOutline,
@@ -25,6 +27,7 @@ import { liveConnected, pendingChallengeIds, startLive, stopLive } from '@/compo
 import { useTheme } from '@/composables/useTheme'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useUpdate } from '@/composables/useUpdate'
+import { authed, setAuthed } from '@/composables/useAuth'
 import UpdateDialog from '@/components/UpdateDialog.vue'
 
 const route = useRoute()
@@ -33,13 +36,20 @@ const { mode, cycle } = useTheme()
 const collapsed = ref(false)
 const drawer = ref(false)
 const isMobile = useIsMobile()
-const update = useUpdate()
-const updateLatest = update.latest
-const updateBusy = update.busy
+// 访客不调 useUpdate：版本接口要登录，401 会把访客踢到登录页
+const signedIn = authed.value === true
+const update = signedIn ? useUpdate() : null
+const updateLatest = computed(() => update?.latest.value ?? null)
+const updateBusy = computed(() => update?.busy.value ?? false)
+const openUpdate = () => update?.open()
 
 const icon = (component: Component) => () => h(NIcon, null, { default: () => h(component) })
 const link = (name: string, label: string) => () => h(RouterLink, { to: { name } }, { default: () => label })
-const menuOptions = computed<MenuOption[]>(() => [
+const publicMenu: MenuOption[] = [
+  { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
+  { key: 'sla', label: link('sla', '可用性'), icon: icon(PulseOutline) },
+]
+const menuOptions = computed<MenuOption[]>(() => authed.value !== true ? publicMenu : [
   { key: 'dashboard', label: link('dashboard', '概览'), icon: icon(GridOutline) },
   { key: 'products', label: link('products', '商品'), icon: icon(CartOutline) },
   { key: 'restocks', label: link('restocks', '补货统计'), icon: icon(StatsChartOutline) },
@@ -66,7 +76,11 @@ const themeText = computed(() => ({ auto: '跟随系统', light: '浅色', dark:
 const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '')
 
 onMounted(() => {
-  startLive()
+  if (signedIn) startLive()
+})
+// 会话中途失效（任一接口 401）：停掉实时连接，公开页继续以访客身份显示
+watch(authed, (value) => {
+  if (value === false) stopLive()
 })
 
 const logout = async () => {
@@ -74,9 +88,11 @@ const logout = async () => {
     await authApi.logout()
   } finally {
     stopLive()
+    setAuthed(false)
     void router.push({ name: 'login' })
   }
 }
+const login = () => void router.push({ name: 'login', query: { redirect: route.fullPath } })
 </script>
 
 <template>
@@ -113,18 +129,18 @@ const logout = async () => {
           <span class="title">{{ pageTitle }}</span>
         </div>
         <div class="right">
-          <n-button v-if="updateBusy" size="tiny" round secondary type="info" @click="update.open">升级中…</n-button>
-          <n-button v-else-if="updateLatest" size="tiny" round secondary type="success" :title="`新版本 ${updateLatest.tag}，点击查看更新内容`" @click="update.open">
+          <n-button v-if="updateBusy" size="tiny" round secondary type="info" @click="openUpdate">升级中…</n-button>
+          <n-button v-else-if="updateLatest" size="tiny" round secondary type="success" :title="`新版本 ${updateLatest.tag}，点击查看更新内容`" @click="openUpdate">
             <template #icon><n-icon :component="ArrowUpCircleOutline" /></template>
             {{ isMobile ? updateLatest.tag : `新版本 ${updateLatest.tag}` }}
           </n-button>
-          <n-tooltip>
+          <n-tooltip v-if="authed">
             <template #trigger>
               <span class="dot" :class="{ on: liveConnected }" />
             </template>
             {{ liveConnected ? '实时连接正常' : '实时连接断开，正在重连' }}
           </n-tooltip>
-          <router-link v-if="pendingChallengeIds.length" :to="{ name: 'challenges' }">
+          <router-link v-if="authed && pendingChallengeIds.length" :to="{ name: 'challenges' }">
             <n-badge :value="pendingChallengeIds.length" type="error">
               <n-button size="small" type="warning" secondary>
                 <template #icon><n-icon :component="AlertCircleOutline" /></template>
@@ -140,15 +156,19 @@ const logout = async () => {
             </template>
             主题：{{ themeText }}
           </n-tooltip>
-          <n-button quaternary circle title="退出" @click="logout">
+          <n-button v-if="authed" quaternary circle title="退出" @click="logout">
             <template #icon><n-icon :component="LogOutOutline" /></template>
+          </n-button>
+          <n-button v-else size="small" secondary type="primary" @click="login">
+            <template #icon><n-icon :component="LogInOutline" /></template>
+            登录
           </n-button>
         </div>
       </n-layout-header>
       <n-layout-content :native-scrollbar="false" content-style="min-height: calc(100vh - 57px)" class="content">
         <router-view />
       </n-layout-content>
-      <update-dialog />
+      <update-dialog v-if="signedIn" />
     </n-layout>
   </n-layout>
 </template>
