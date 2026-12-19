@@ -97,7 +97,7 @@ export const userApi = {
   loginStart: (redirect?: string) => http.post<LoginStart>('/api/user/login', { redirect: redirect ?? '' }),
   /** bot 里「返回网页」的一次性链接：让打开它的浏览器登录 */
   loginResume: (code: string) => http.post<{ redirect: string }>('/api/user/login/resume', { code }),
-  loginPoll: (token: string) => http.get<{ state: 'pending' | 'done' | 'expired' | 'denied'; reason?: string }>(`/api/user/login/${encodeURIComponent(token)}`),
+  loginPoll: (token: string) => http.post<{ state: 'pending' | 'done' | 'expired' | 'denied'; reason?: string }>('/api/user/login/poll', { token }),
   logout: () => http.post<Ok>('/api/user/logout'),
   me: () => http.get<UserMe>('/api/user/me'),
   update: (body: { notify?: boolean }) => http.put<PublicUser>('/api/user/me', body),

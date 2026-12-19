@@ -127,7 +127,7 @@ func (b *Bot) call(ctx context.Context, method string, payload any, out any) err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+"/bot"+b.token+"/"+method, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return redactToken(err, b.token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := b.http.Do(req)

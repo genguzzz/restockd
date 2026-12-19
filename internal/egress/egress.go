@@ -189,8 +189,8 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 	return routes, nil
 }
 
-// PollRoutes 库存轮询用的出口：同 Routes，但剔除 PollExclude 里的出口（组按成员展开）。站点列表剔除后
-// 为空时退回默认列表（同样剔除），再为空则直连——轮询宁可走直连，也不走被禁止的出口。
+// PollRoutes 库存轮询用的出口：同 Routes，但剔除 PollExclude 里的出口（组按成员展开）。站点单独指定的出口
+// 全被剔除时报错（不偷偷换出口：站点指定出口往往是因为直连被封）；未指定时用默认列表（同样剔除），再为空则直连。
 func (r *Registry) PollRoutes(siteID string, preferred []string) ([]Route, error) {
 	r.mu.RLock()
 	excluded := map[string]bool{}
@@ -213,11 +213,20 @@ func (r *Registry) PollRoutes(siteID string, preferred []string) ([]Route, error
 		}
 		return kept
 	}
-	for _, chain := range [][]string{preferred, defaults} {
-		if len(chain) == 0 {
-			continue
+	if len(preferred) > 0 {
+		// The site chose its exits on purpose (often: the merchant bans this server's own IP). If every one of
+		// them is excluded from polling, fail visibly instead of quietly polling from somewhere else.
+		routes, err := r.Routes(siteID, preferred)
+		if err != nil {
+			return nil, err
 		}
-		routes, err := r.Routes(siteID, chain)
+		if kept := filter(routes); len(kept) > 0 {
+			return kept, nil
+		}
+		return nil, fmt.Errorf("%w (site %s: every exit in its priority is excluded from polling)", ErrNoEgress, siteID)
+	}
+	if len(defaults) > 0 {
+		routes, err := r.Routes(siteID, defaults)
 		if err != nil && !errors.Is(err, ErrNoEgress) {
 			return nil, err
 		}

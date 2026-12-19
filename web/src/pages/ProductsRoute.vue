@@ -1,13 +1,9 @@
 <script setup lang="ts">
-// 商品页按身份分流：管理员用完整商品页（锁单、关注规则、隐藏等），访客与普通用户用公开商品页（只读 + 关注推送）
-import { defineAsyncComponent } from 'vue'
+// 商品页：管理员与访客 / 普通用户共用 ProductsPage（按身份切换功能），身份变化时重新挂载
 import { role } from '@/composables/useAuth'
-
-const AdminProducts = defineAsyncComponent(() => import('./ProductsPage.vue'))
-const PublicProducts = defineAsyncComponent(() => import('./PublicProductsPage.vue'))
+import ProductsPage from './ProductsPage.vue'
 </script>
 
 <template>
-  <admin-products v-if="role === 'admin'" />
-  <public-products v-else />
+  <products-page :key="role ?? 'unknown'" />
 </template>

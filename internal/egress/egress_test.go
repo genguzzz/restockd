@@ -816,12 +816,18 @@ func TestPollRoutesSkipExcludedExits(t *testing.T) {
 		want      string
 	}{
 		{[]string{"dmit", "zouter"}, "zouter"},
-		{[]string{"cox-lv", "dmit"}, Direct}, // all excluded -> default minus excluded
+		{[]string{"cox-lv", "dmit"}, ""}, // site's own exits all excluded -> error, never a silent switch
 		{nil, Direct},
 		{[]string{"zouter", Direct}, "zouter," + Direct},
 	}
 	for _, c := range cases {
 		routes, err := registry.PollRoutes("s", c.preferred)
+		if c.want == "" {
+			if !errors.Is(err, ErrNoEgress) {
+				t.Errorf("PollRoutes(%v) = %s, %v; want ErrNoEgress", c.preferred, joinIDs(routes), err)
+			}
+			continue
+		}
 		if err != nil || joinIDs(routes) != c.want {
 			t.Errorf("PollRoutes(%v) = %s, %v; want %s", c.preferred, joinIDs(routes), err, c.want)
 		}

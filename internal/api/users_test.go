@@ -152,7 +152,7 @@ func TestTelegramLoginFollowAndPermissions(t *testing.T) {
 		t.Fatalf("login start: %d %v", resp.StatusCode, body)
 	}
 	token := body["token"].(string)
-	if _, body, _ := server.do(http.MethodGet, "/api/user/login/"+token, ""); body["state"] != "pending" {
+	if _, body, _ := server.do(http.MethodPost, "/api/user/login/poll", `{"token":"`+token+`"}`); body["state"] != "pending" {
 		t.Fatalf("pending: %v", body)
 	}
 	// 2) /start in Telegram -> confirmation button, nothing logged in yet
@@ -161,14 +161,15 @@ func TestTelegramLoginFollowAndPermissions(t *testing.T) {
 	if !strings.Contains(tg.lastButtons(), "login:"+token) {
 		t.Fatalf("confirmation needs a login button: %s", tg.lastButtons())
 	}
-	if _, body, _ := server.do(http.MethodGet, "/api/user/login/"+token, ""); body["state"] != "pending" {
+	if _, body, _ := server.do(http.MethodPost, "/api/user/login/poll", `{"token":"`+token+`"}`); body["state"] != "pending" {
 		t.Fatalf("still pending before confirm: %v", body)
 	}
 	// 3) confirm -> poll returns done and sets the user cookie (once)
 	tg.push(`{"callback_query":{"id":"q1","from":{"id":42,"username":"alice","first_name":"Alice"},"data":"login:` + token + `","message":{"message_id":9,"chat":{"id":42}}}}`)
 	var cookie *http.Cookie
 	waitFor(t, "login done", func() bool {
-		req, _ := http.NewRequest(http.MethodGet, server.http.URL+"/api/user/login/"+token, nil)
+		req, _ := http.NewRequest(http.MethodPost, server.http.URL+"/api/user/login/poll", strings.NewReader(`{"token":"`+token+`"}`))
+		req.Header.Set("Content-Type", "application/json")
 		resp, err := server.client.Do(req)
 		if err != nil {
 			return false
@@ -186,7 +187,7 @@ func TestTelegramLoginFollowAndPermissions(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("no user cookie")
 	}
-	if _, body, _ := server.do(http.MethodGet, "/api/user/login/"+token, ""); body["state"] != "expired" {
+	if _, body, _ := server.do(http.MethodPost, "/api/user/login/poll", `{"token":"`+token+`"}`); body["state"] != "expired" {
 		t.Fatalf("token is single use: %v", body)
 	}
 	server.cookie = cookie
@@ -255,7 +256,7 @@ func TestLoginDeniedAndForgedCookie(t *testing.T) {
 	token := body["token"].(string)
 	tg.push(`{"callback_query":{"id":"q","from":{"id":7},"data":"deny:` + token + `","message":{"message_id":1,"chat":{"id":7}}}}`)
 	waitFor(t, "denied", func() bool {
-		_, body, _ := server.do(http.MethodGet, "/api/user/login/"+token, "")
+		_, body, _ := server.do(http.MethodPost, "/api/user/login/poll", `{"token":"`+token+`"}`)
 		return body["state"] == "denied"
 	})
 	server.cookie = &http.Cookie{Name: userCookie, Value: "someid.99999999999.deadbeef"}

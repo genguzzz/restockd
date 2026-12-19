@@ -27,7 +27,9 @@ const (
 
 func (s *Server) userRoutes() {
 	s.mux.HandleFunc("POST /api/user/login", s.handleUserLoginStart)
-	s.mux.HandleFunc("GET /api/user/login/{token}", s.handleUserLoginPoll)
+	// POST, token in the body: a GET that sets the session cookie could be triggered by a plain link (login
+	// CSRF), and tokens in URLs end up in proxy / CDN access logs.
+	s.mux.HandleFunc("POST /api/user/login/poll", s.handleUserLoginPoll)
 	s.mux.HandleFunc("POST /api/user/login/resume", s.handleUserLoginResume)
 	s.mux.HandleFunc("POST /api/user/logout", s.handleUserLogout)
 	s.mux.HandleFunc("GET /api/user/me", s.userAuth(s.handleUserMe))
@@ -123,7 +125,13 @@ func (s *Server) handleUserLoginPoll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many requests, try later")
 		return
 	}
-	state, userID, reason := s.engine.PollLogin(r.PathValue("token"))
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	state, userID, reason := s.engine.PollLogin(body.Token)
 	if state == engine.LoginDone {
 		expires := time.Now().Add(userSessionTTL)
 		setUserCookie(w, r, s.signUser(userID, expires.Unix()), expires)
@@ -202,12 +210,19 @@ func (s *Server) handleUserSubs(w http.ResponseWriter, r *http.Request, user dom
 		return
 	}
 	names := map[string]string{}
+	visible := map[string]domain.Site{}
 	for _, site := range sites {
 		names[site.ID] = publicSiteName(site)
+		visible[site.ID] = site
 	}
 	out := make([]userSubDTO, 0, len(subs))
 	for _, sub := range subs {
 		item := userSubDTO{UserSub: sub, SiteName: names[sub.SiteID]}
+		// Disabled sites and hidden products: keep the follow (it resumes if they come back) but show no details.
+		if site, ok := visible[sub.SiteID]; !ok || site.Hidden(sub.ProductID) {
+			out = append(out, item)
+			continue
+		}
 		if product, err := s.store.GetProduct(r.Context(), sub.SiteID, sub.ProductID); err == nil {
 			dto := toPublicProduct(product, clean, nil)
 			item.Product = &dto
@@ -277,6 +292,8 @@ type publicProductDTO struct {
 
 func toPublicProduct(product domain.Product, clean *sanitizer, history *domain.StockHistory) publicProductDTO {
 	product = normalizeProductForAPI(product)
+	// Stock.Reason is provider diagnostics (probe errors through proxies, redirect targets): never public.
+	product.Stock.Reason = ""
 	return publicProductDTO{SiteID: product.SiteID, ID: product.ID, Name: product.Name, Group: product.Group, Category: product.Category,
 		Region: product.Region, Line: product.Line, URL: clean.productURL(product.URL), Specs: product.Specs, Prices: product.Prices,
 		Stock: product.Stock, FetchedAt: product.FetchedAt, StockHistory: history}

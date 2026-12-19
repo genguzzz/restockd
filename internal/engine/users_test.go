@@ -62,12 +62,21 @@ func TestRestockPushToSubscribers(t *testing.T) {
 	_, _ = st.AddUserSub(ctx, alice.ID, "s1", "p1", 0)
 	_, _ = st.AddUserSub(ctx, bob.ID, "s1", "p1", 0)
 	_ = st.SetUserFlag(ctx, bob.ID, store.UserNotify, false)
-	site := domain.Site{ID: "s1", Name: "Shop <1>"}
+	site := domain.Site{ID: "s1", Name: "Shop <1>", Enabled: true}
 	product := domain.Product{ID: "p1", Name: "Tokyo & Pro", URL: "https://shop.test/p1", Region: "日本 东京", Prices: []domain.Price{{Cycle: domain.CycleMonthly, Amount: domain.Money{Cents: 500, Currency: "USD"}}}}
 	event := domain.Event{Type: domain.EventRestock, SiteID: "s1", ProductID: "p1", Detail: "上次补货 2 天前"}
 	e.notifySubscribers(site, event, product)
 	e.notifySubscribers(site, event, product) // flapping stock within 5 minutes: no second push
 	e.notifySubscribers(site, domain.Event{Type: domain.EventSoldOut, SiteID: "s1", ProductID: "p1"}, product)
+	hidden := site
+	hidden.HiddenProducts = []string{"p1"}
+	e.users.mu.Lock()
+	e.users.notified = map[string]time.Time{} // not de-dup: the hidden product itself must be skipped
+	e.users.mu.Unlock()
+	e.notifySubscribers(hidden, event, product)
+	off := site
+	off.Enabled = false
+	e.notifySubscribers(off, event, product)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()

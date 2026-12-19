@@ -69,8 +69,18 @@ func newPublicGate() *publicGate {
 	return &publicGate{cache: map[string]publicEntry{}, hits: map[string][]time.Time{}, compute: make(chan struct{}, publicMaxInFlight)}
 }
 
+// rateKey groups IPv6 clients by /64 (one host usually owns the whole prefix); IPv4 by address.
+func rateKey(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.To4() != nil {
+		return ip
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
 // allow records one request from ip and reports whether it is within the per-IP limit.
 func (g *publicGate) allow(ip string, now time.Time) bool {
+	ip = rateKey(ip)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if now.Sub(g.swept) >= publicRateWindow {
@@ -92,7 +102,15 @@ func (g *publicGate) allow(ip string, now time.Time) bool {
 		return false
 	}
 	if _, known := g.hits[ip]; !known && len(g.hits) >= publicRateMaxIPs {
-		return false // table full (many distinct IPs inside one window): refuse rather than grow without bound
+		// Table full (many distinct sources in one window): forget the least recently seen source instead of
+		// refusing every newcomer, so a flood of addresses cannot lock real visitors out.
+		oldest, oldestAt := "", now
+		for key, times := range g.hits {
+			if len(times) > 0 && times[len(times)-1].Before(oldestAt) {
+				oldest, oldestAt = key, times[len(times)-1]
+			}
+		}
+		delete(g.hits, oldest)
 	}
 	g.hits[ip] = append(recent, now)
 	return true
@@ -121,13 +139,14 @@ func (g *publicGate) store(key string, body []byte, now time.Time) {
 
 // serve answers from the cache or computes the value (at most publicMaxInFlight at a time) and caches it.
 func (g *publicGate) serve(w http.ResponseWriter, r *http.Request, key string, build func(ctx context.Context) (any, int, error)) {
+	// Cached answers cost nothing: serve them without spending the caller's budget; only work is limited.
+	if body, ok := g.cached(key, time.Now()); ok {
+		writePublic(w, body)
+		return
+	}
 	if !g.allow(clientIP(r), time.Now()) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(publicRateWindow/time.Second)))
 		writeError(w, http.StatusTooManyRequests, "too many requests, try later")
-		return
-	}
-	if body, ok := g.cached(key, time.Now()); ok {
-		writePublic(w, body)
 		return
 	}
 	select {
@@ -369,7 +388,11 @@ var (
 	emailPattern       = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	ipv4Pattern        = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b`)
 	ipv6Candidate      = regexp.MustCompile(`\[?[0-9A-Fa-f]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\]?(?::\d+)?`)
-	hostPattern        = regexp.MustCompile(`\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d+)?\b`)
+	hostPattern        = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d+)?\b`)
+	// goIdentifier: "Client.Timeout", "context.DeadlineExceeded" in Go errors look like hosts but are not.
+	goIdentifier = regexp.MustCompile(`^[A-Za-z][a-z0-9]*\.[A-Z][A-Za-z]+$`)
+	// hostPort: a single-label host with a port ("localhost:9222", "internal-solver:8191").
+	hostPortPattern = regexp.MustCompile(`(?i)\b[a-z][a-z0-9_-]*:\d{2,5}\b`)
 )
 
 // sanitizer rewrites text for anonymous viewers; merchant hosts (monitored sites' domains) are kept.
@@ -414,6 +437,10 @@ func (c *sanitizer) reason(reason string) string {
 	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
+		// Exit names first (a display name may contain spaces, which the "出口 \S+" patterns cannot span).
+		for _, exit := range c.exits {
+			part = replaceWord(part, exit, "X")
+		}
 		switch {
 		case exitCoolingPattern.MatchString(part):
 			part = "线路冷却中"
@@ -471,12 +498,21 @@ func (c *sanitizer) text(text string) string {
 			return raw
 		})
 		segment = hostPattern.ReplaceAllStringFunc(segment, func(raw string) string {
+			if goIdentifier.MatchString(raw) {
+				return raw
+			}
 			host := raw
 			if h, _, err := net.SplitHostPort(raw); err == nil {
 				host = h
 			}
 			if c.merchant(host) {
 				return "\x00" + raw + "\x01"
+			}
+			return internalPlaceholder
+		})
+		segment = hostPortPattern.ReplaceAllStringFunc(segment, func(raw string) string {
+			if strings.HasPrefix(strings.ToLower(raw), "http:") || strings.HasPrefix(strings.ToLower(raw), "https:") {
+				return raw
 			}
 			return internalPlaceholder
 		})

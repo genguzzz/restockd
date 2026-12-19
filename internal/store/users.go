@@ -170,38 +170,30 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// AddUserSub 关注商品（已关注时原样返回）；limit > 0 时超出上限返回 ErrSubLimit。
+// AddUserSub 关注商品（已关注时原样返回）；limit > 0 时超出上限返回 ErrSubLimit。上限检查与插入是同一条语句，
+// 并发关注不会越过上限。
 func (s *Store) AddUserSub(ctx context.Context, userID, siteID, productID string, limit int) (domain.UserSub, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.UserSub{}, err
+	const existing = `SELECT id, user_id, site_id, product_id, created_at FROM user_subs WHERE user_id=? AND site_id=? AND product_id=?`
+	if sub, err := scanSub(s.db.QueryRowContext(ctx, existing, userID, siteID, productID)); err == nil || !errors.Is(err, ErrNotFound) {
+		return sub, err
 	}
-	defer tx.Rollback()
-	sub, err := scanSub(tx.QueryRowContext(ctx, `SELECT id, user_id, site_id, product_id, created_at FROM user_subs WHERE user_id=? AND site_id=? AND product_id=?`, userID, siteID, productID))
-	if err == nil {
-		return sub, nil
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return domain.UserSub{}, err
-	}
-	if limit > 0 {
-		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_subs WHERE user_id=?`, userID).Scan(&count); err != nil {
-			return domain.UserSub{}, err
-		}
-		if count >= limit {
-			return domain.UserSub{}, ErrSubLimit
-		}
+	if limit <= 0 {
+		limit = 1 << 30
 	}
 	now := time.Now()
-	res, err := tx.ExecContext(ctx, `INSERT INTO user_subs(user_id, site_id, product_id, created_at) VALUES(?, ?, ?, ?)`, userID, siteID, productID, now.UnixMilli())
+	res, err := s.db.ExecContext(ctx, `INSERT INTO user_subs(user_id, site_id, product_id, created_at)
+SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM user_subs WHERE user_id=?) < ?
+ON CONFLICT(user_id, site_id, product_id) DO NOTHING`, userID, siteID, productID, now.UnixMilli(), userID, limit)
 	if err != nil {
 		return domain.UserSub{}, err
 	}
-	id, _ := res.LastInsertId()
-	if err := tx.Commit(); err != nil {
-		return domain.UserSub{}, err
+	if n, _ := res.RowsAffected(); n == 0 {
+		if sub, err := scanSub(s.db.QueryRowContext(ctx, existing, userID, siteID, productID)); err == nil {
+			return sub, nil // followed concurrently
+		}
+		return domain.UserSub{}, ErrSubLimit
 	}
+	id, _ := res.LastInsertId()
 	return domain.UserSub{ID: id, UserID: userID, SiteID: siteID, ProductID: productID, CreatedAt: now.UTC()}, nil
 }
 

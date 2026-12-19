@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,10 @@ func TestSanitizerText(t *testing.T) {
 		"all egress routes cooling down: rate limited, retry after 3m0.5s":                                           "all egress routes cooling down: rate limited, retry after 3m0.5s",
 		"Get \"https://x.test/a\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)":       "Get \"[内部地址]\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
 		"at 12:30:45 ok": "at 12:30:45 ok",
+		"lookup Proxy.Internal.Net: no such host":       "lookup [内部地址]: no such host",
+		"dial tcp localhost:9222: connection refused":   "dial tcp [内部地址]: connection refused",
+		"Post internal-solver:8191 failed":              "Post [内部地址] failed",
+		"context.DeadlineExceeded after Client.Timeout": "context.DeadlineExceeded after Client.Timeout",
 	}
 	for in, want := range cases {
 		if got := clean.text(in); got != want {
@@ -189,19 +194,25 @@ func TestPublicGateRateLimitAndCache(t *testing.T) {
 		body, _ := io.ReadAll(rec.Result().Body)
 		return rec.Result(), string(body)
 	}
-	for range publicRateLimit {
+	for range publicRateLimit + 10 {
 		if resp, _ := get("203.0.113.7"); resp.StatusCode != http.StatusOK {
-			t.Fatalf("within limit: %d", resp.StatusCode)
+			t.Fatalf("cached answers are not rate limited: %d", resp.StatusCode)
 		}
 	}
 	if calls != 1 {
 		t.Fatalf("responses must be cached, built %d times", calls)
 	}
-	if resp, _ := get("203.0.113.7"); resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("over limit: %d", resp.StatusCode)
+	// uncached work is limited per IP (IPv6 per /64)
+	for i := range publicRateLimit {
+		if !gate.allow("2001:db8:1:2::"+strconv.Itoa(i+1), time.Now()) {
+			t.Fatalf("within limit at %d", i)
+		}
 	}
-	if resp, _ := get("203.0.113.8"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("another IP has its own budget: %d", resp.StatusCode)
+	if gate.allow("2001:db8:1:2:ffff::9", time.Now()) {
+		t.Fatal("same /64 shares one budget")
+	}
+	if !gate.allow("203.0.113.8", time.Now()) {
+		t.Fatal("another IP has its own budget")
 	}
 	failing := func(context.Context) (any, int, error) { return nil, 0, io.ErrUnexpectedEOF }
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)

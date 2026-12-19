@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // 商品页：站点 / 地区 / 线路 / 库存多选筛选（窄屏芯片、宽屏侧栏，状态存在 URL）+ 单站点层级分类导航 + 可折叠分组展示。
-// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）；支持 ?product=<id> 直达商品抽屉（事件流点击跳转）
+// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）；支持 ?product=<id> 直达商品抽屉（事件流点击跳转）。
+// 访客与普通用户复用同一页面（publicMode）：数据来自脱敏的 /api/public/products，没有锁单 / 关注规则 / 屏蔽 / 刷新 /
+// 详情抽屉，操作区换成「关注」（普通用户补货时 Telegram 推送；访客点了去登录）。
 import { useIsMobile } from '@/composables/useIsMobile'
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -21,7 +23,9 @@ import {
   useMessage,
   type DataTableColumns,
 } from 'naive-ui'
-import { productsApi } from '@/api'
+import { productsApi, publicApi, userApi } from '@/api'
+import { role } from '@/composables/useAuth'
+import UserFollowButton from '@/components/UserFollowButton.vue'
 import type { EventType, Order, Product, StockStatus } from '@/api/types'
 import type { OrderSpecState } from '@/utils/orderSpec'
 import { errorText, useAction, useBusy } from '@/composables/useAsync'
@@ -66,6 +70,8 @@ const GROUPED_STORAGE_KEY = 'restockd.products.grouped'
 const SORT_STORAGE_KEY = 'restockd.products.sort'
 // URL 里没有 stock 参数时默认只看有货；stock= 空值表示全部
 const DEFAULT_STOCK: StockStatus[] = ['in_stock']
+// 非管理员（访客 / 普通用户）：只读商品页 + 关注；页面按身份挂载（ProductsRoute 以 role 为 key），这里取一次即可
+const publicMode = role.value !== 'admin'
 const refreshEventTypes: EventType[] = ['restock', 'sold_out', 'new_product', 'price_change']
 
 const readView = (): ViewMode => {
@@ -102,8 +108,24 @@ const { isBusy, track } = useBusy()
 const route = useRoute()
 const router = useRouter()
 const isMobile = useIsMobile()
-const { sites, siteNames } = useSites()
-const { providerOf } = useProviders()
+// 管理员用站点列表（含计数）；公开模式由 /api/public/products 的结果拼出同样形状的站点列表
+interface SiteLite {
+  id: string
+  name: string
+  enabled: boolean
+  in_stock_count: number
+  product_count: number
+  hidden_count?: number
+  kind: string
+}
+const adminSites = publicMode ? null : useSites()
+const providers = publicMode ? null : useProviders()
+const publicSites = ref<SiteLite[]>([])
+const sites = computed<SiteLite[]>(() => (adminSites ? (adminSites.sites.value as unknown as SiteLite[]) : publicSites.value))
+const siteNames = computed<Record<string, string>>(() =>
+  adminSites ? adminSites.siteNames.value : Object.fromEntries(publicSites.value.map((site) => [site.id, site.name])),
+)
+const providerOf = (kind: string) => providers?.providerOf(kind)
 const supportsItemRefresh = (siteId: string): boolean => {
   const site = sites.value.find((item) => item.id === siteId)
   return Boolean(site && providerOf(site.kind)?.capabilities.product_refresh)
@@ -113,6 +135,19 @@ const pollBusyKey = (product: Product): string =>
 const pollTitle = (product: Product): string =>
   supportsItemRefresh(product.site_id) ? '刷新此商品库存' : '刷新站点全部商品'
 const { hide, unhide } = useProductHiding()
+// 普通用户的关注（商品键集合）
+const followed = ref(new Set<string>())
+async function loadFollowed(): Promise<void> {
+  if (role.value !== 'user') return
+  const subs = await act(() => userApi.subs())
+  if (subs) followed.value = new Set(subs.map((sub) => `${sub.site_id}/${sub.product_id}`))
+}
+const setFollowed = (product: Product, on: boolean) => {
+  const next = new Set(followed.value)
+  if (on) next.add(rowKey(product))
+  else next.delete(rowKey(product))
+  followed.value = next
+}
 const view = ref<ViewMode>(readView())
 const grouped = ref<boolean>(readGrouped())
 const sortBy = ref<ProductSortKey>(readSort(route.query.sort))
@@ -133,7 +168,7 @@ const siteFilter = computed<string[]>({
   set: (value) => setQuery({ site: value.length ? value.join(',') : undefined, cat: undefined }),
 })
 const stockFilter = computed<string[]>({
-  get: () => listParam(route.query.stock) ?? DEFAULT_STOCK,
+  get: () => listParam(route.query.stock) ?? (publicMode ? [] : DEFAULT_STOCK),
   set: (value) => setQuery({ stock: value.join(',') }),
 })
 const regionFilter = computed<string[]>({
@@ -158,6 +193,13 @@ const hiddenToggle = computed<string[]>({
 const hiddenOptions = computed<FilterOption[]>(() => [
   { value: HIDDEN, label: '已屏蔽', count: enabledSites.value.reduce((sum, site) => sum + (site.hidden_count ?? 0), 0) },
 ])
+// 普通用户「只看已关注」：?followed=1
+const followedOnly = computed(() => publicMode && route.query.followed === '1')
+const followedToggle = computed<string[]>({
+  get: () => (followedOnly.value ? ['followed'] : []),
+  set: (value) => setQuery({ followed: value.includes('followed') ? '1' : undefined }),
+})
+const followedOptions = computed<FilterOption[]>(() => [{ value: 'followed', label: '已关注', count: followed.value.size }])
 const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const appliedKeyword = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 
@@ -212,7 +254,8 @@ const hasExtraFilter = computed(
     lineFilter.value.length > 0 ||
     categoryFilter.value.length > 0 ||
     Boolean(appliedKeyword.value) ||
-    hiddenOnly.value,
+    hiddenOnly.value ||
+    followedOnly.value,
 )
 const hasFilter = computed(() => hasExtraFilter.value || stockFilter.value.length > 0)
 
@@ -227,6 +270,7 @@ const visibleProducts = computed<Product[]>(() => {
     .filter((item) => regionSet.size === 0 || (item.region ? regionSet.has(item.region) : false))
     .filter((item) => lineSet.size === 0 || (item.line ? lineSet.has(item.line) : false))
     .filter((item) => matchesCategory(item, catPath))
+    .filter((item) => !followedOnly.value || followed.value.has(rowKey(item)))
   return sortProducts(filtered, sortBy.value, siteNames.value)
 })
 
@@ -258,12 +302,39 @@ watch(
   () => tryOpenLinkedProduct(),
 )
 
+// 公开模式：一次拿全部（服务端缓存 30 秒），关键词在本地筛（与管理员搜索同样匹配名称、ID、分类、地区、线路）
+async function loadPublic(): Promise<Product[]> {
+  const result = await publicApi.products()
+  const counts = new Map<string, { total: number; inStock: number }>()
+  for (const item of result.products) {
+    const c = counts.get(item.site_id) ?? { total: 0, inStock: 0 }
+    c.total++
+    if (item.stock.status === 'in_stock') c.inStock++
+    counts.set(item.site_id, c)
+  }
+  publicSites.value = result.sites.map((site) => ({
+    id: site.id,
+    name: site.name,
+    enabled: true,
+    kind: '',
+    product_count: counts.get(site.id)?.total ?? 0,
+    in_stock_count: counts.get(site.id)?.inStock ?? 0,
+  }))
+  const words = appliedKeyword.value.toLowerCase().split(/\s+/).filter(Boolean)
+  const list = result.products as unknown as Product[]
+  if (words.length === 0) return list
+  return list.filter((item) => {
+    const haystack = [item.id, item.name, item.group, ...(item.category ?? []), item.region, item.line, item.specs?.location].join(' ').toLowerCase()
+    return words.every((word) => haystack.includes(word))
+  })
+}
+
 let requestSeq = 0
 async function loadProducts(): Promise<void> {
   const seq = ++requestSeq
   loading.value = true
   try {
-    const list = await productsApi.list({ q: appliedKeyword.value || undefined, include_hidden: hiddenOnly.value ? 1 : undefined })
+    const list = publicMode ? await loadPublic() : await productsApi.list({ q: appliedKeyword.value || undefined, include_hidden: hiddenOnly.value ? 1 : undefined })
     if (seq === requestSeq) {
       products.value = list
       tryOpenLinkedProduct()
@@ -331,10 +402,15 @@ onLive('event', (event) => {
   }, LIVE_DEBOUNCE_MS)
 })
 
+let publicTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   void loadProducts()
+  void loadFollowed()
+  // 公开模式没有实时推送：每分钟刷新一次
+  if (publicMode) publicTimer = setInterval(() => void loadProducts(), 60_000)
 })
 onBeforeUnmount(() => {
+  if (publicTimer) clearInterval(publicTimer)
   if (keywordTimer) clearTimeout(keywordTimer)
   if (liveTimer) clearTimeout(liveTimer)
 })
@@ -378,6 +454,7 @@ function openWatch(product: Product, spec?: OrderSpecState): void {
 }
 
 function openOrder(product: Product): void {
+  if (publicMode) return
   orderProduct.value = product
   orderShow.value = true
 }
@@ -428,6 +505,7 @@ function renderPrices(row: Product) {
 }
 
 function renderActions(row: Product) {
+  if (publicMode) return h(UserFollowButton, { product: row, followed: followed.value.has(rowKey(row)), onChange: (on: boolean) => setFollowed(row, on) })
   return h(ProductActions, {
     product: row,
     onOpen: () => openOrder(row),
@@ -438,7 +516,7 @@ function renderActions(row: Product) {
 }
 
 // 整行可点击打开详情（标题外链、操作区自行阻止冒泡）
-const rowProps = (row: Product) => ({ style: 'cursor: pointer', onClick: () => openOrder(row) })
+const rowProps = (row: Product) => (publicMode ? {} : { style: 'cursor: pointer', onClick: () => openOrder(row) })
 
 const columns = computed<DataTableColumns<Product>>(() => [
   { title: '商品', key: 'name', minWidth: 210, render: renderName },
@@ -460,15 +538,15 @@ const columns = computed<DataTableColumns<Product>>(() => [
     title: '更新',
     key: 'fetched_at',
     width: 115,
-    render: (row) => h('span', { style: 'display: inline-flex; align-items: center; gap: 2px' }, [h(TimeAgo, { value: row.fetched_at }), renderRefresh(row)]),
+    render: (row) => h('span', { style: 'display: inline-flex; align-items: center; gap: 2px' }, [h(TimeAgo, { value: row.fetched_at }), publicMode ? null : renderRefresh(row)]),
   },
-  { title: '操作', key: 'actions', width: 205, fixed: isMobile.value ? undefined : 'right', render: renderActions },
+  { title: '操作', key: 'actions', width: publicMode ? 110 : 205, fixed: isMobile.value ? undefined : 'right', render: renderActions },
 ])
 </script>
 
 <template>
   <div class="page">
-    <page-header title="商品" :subtitle="loaded ? `显示 ${visibleProducts.length} / ${products.length} 个` : undefined">
+    <page-header title="商品" :subtitle="loaded ? `显示 ${visibleProducts.length} / ${products.length} 个${publicMode ? (role === 'user' ? '，点「关注」补货时 Telegram 通知你' : '，登录后可关注商品收补货通知') : ''}` : undefined">
       <n-space :size="10" align="center">
         <span v-if="view === 'cards'" class="group-toggle">
           <n-text depth="3" style="font-size: 12px">按分类分组</n-text>
@@ -487,7 +565,8 @@ const columns = computed<DataTableColumns<Product>>(() => [
         <FilterGroup v-if="!hiddenOnly" v-model:value="stockFilter" title="库存" :options="stockOptions" />
         <FilterGroup v-if="regionOptions.length > 0" v-model:value="regionFilter" title="地区" :options="regionOptions" />
         <FilterGroup v-if="lineOptions.length > 0" v-model:value="lineFilter" title="线路" :options="lineOptions" />
-        <FilterGroup v-model:value="hiddenToggle" title="其他" :options="hiddenOptions" :show-all="false" />
+        <FilterGroup v-if="role === 'user'" v-model:value="followedToggle" title="我的" :options="followedOptions" :show-all="false" />
+        <FilterGroup v-if="!publicMode" v-model:value="hiddenToggle" title="其他" :options="hiddenOptions" :show-all="false" />
         <n-button v-if="hasExtraFilter" size="tiny" quaternary @click="resetFilters">重置筛选</n-button>
         <div v-if="isMobile" class="mobile-controls">
           <n-input v-model:value="keyword" placeholder="搜索名称 / 地区 / 线路" clearable />
@@ -518,7 +597,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
             <template v-if="hasFilter" #extra>
               <n-button size="small" secondary @click="resetFilters">查看全部商品</n-button>
             </template>
-            <template v-else #extra>
+            <template v-else-if="!publicMode" #extra>
               <n-text depth="3">商品会在站点首次轮询后出现，</n-text>
               <router-link to="/sites">去站点页添加或立即轮询</router-link>
             </template>
@@ -543,7 +622,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                   v-for="product in sec.items"
                   :key="rowKey(product)"
                   size="small"
-                  hoverable
+                  :hoverable="!publicMode"
                   class="product-card"
                   @click="openOrder(product)"
                 >
@@ -576,9 +655,11 @@ const columns = computed<DataTableColumns<Product>>(() => [
                     <div class="card-footer">
                       <span class="updated" @click.stop>
                         <n-text depth="3">更新于 <time-ago :value="product.fetched_at" /></n-text>
-                        <RefreshIconButton :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
+                        <RefreshIconButton v-if="!publicMode" :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
                       </span>
+                      <UserFollowButton v-if="publicMode" :product="product" :followed="followed.has(rowKey(product))" @change="(on: boolean) => setFollowed(product, on)" />
                       <ProductActions
+                        v-else
                         :product="product"
                         @open="openOrder(product)"
                         @watch="openWatch(product)"
@@ -598,7 +679,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
               v-for="product in visibleProducts"
               :key="rowKey(product)"
               size="small"
-              hoverable
+              :hoverable="!publicMode"
               class="product-card"
               @click="openOrder(product)"
             >
@@ -632,9 +713,11 @@ const columns = computed<DataTableColumns<Product>>(() => [
                 <div class="card-footer">
                   <span class="updated" @click.stop>
                     <n-text depth="3">更新于 <time-ago :value="product.fetched_at" /></n-text>
-                    <RefreshIconButton :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
+                    <RefreshIconButton v-if="!publicMode" :loading="isBusy(pollBusyKey(product))" :title="pollTitle(product)" @click="pollProduct(product)" />
                   </span>
+                  <UserFollowButton v-if="publicMode" :product="product" :followed="followed.has(rowKey(product))" @change="(on: boolean) => setFollowed(product, on)" />
                   <ProductActions
+                    v-else
                     :product="product"
                     @open="openOrder(product)"
                     @watch="openWatch(product)"
@@ -660,8 +743,9 @@ const columns = computed<DataTableColumns<Product>>(() => [
       </main>
     </div>
 
-    <watch-form-drawer v-model:show="watchShow" :product="watchProduct" :initial-spec="watchInitialSpec" @saved="loadProducts" />
+    <watch-form-drawer v-if="!publicMode" v-model:show="watchShow" :product="watchProduct" :initial-spec="watchInitialSpec" @saved="loadProducts" />
     <ProductOrderDrawer
+      v-if="!publicMode"
       v-model:show="orderShow"
       :product="orderProduct"
       :refreshing="Boolean(orderProduct && isBusy(pollBusyKey(orderProduct)))"

@@ -150,7 +150,8 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 
 **普通用户（Telegram 登录，不能锁单）**：Cookie `restockd_user`（签名，90 天；每次请求复查用户是否存在且未停用）。
 - `POST /api/user/login` → `{"token","url","expires_at"}`（url 为 bot 深链 `https://t.me/<bot>?start=login_<token>`，10 分钟有效）；
-  `GET /api/user/login/{token}` → `{"state": "pending|done|expired|denied", "reason"}`，`done` 时写 Cookie，令牌一次性。
+  `POST /api/user/login/poll {"token"}` → `{"state": "pending|done|expired|denied", "reason"}`，`done` 时写 Cookie，令牌一次性（POST：防止链接触发登录、令牌进访问日志）。
+  bot 里确认后给「返回网页」一次性链接 `<发起域名>/login?resume=<code>`，`POST /api/user/login/resume {"code"}` → 写 Cookie，返回 `{"redirect"}`。
 - `POST /api/user/logout`；`GET /api/user/me` → `{"user", "sub_limit", "bot_username"}`；`PUT /api/user/me {"notify": bool}`。
 - `GET /api/user/subs` → `[{id, site_id, product_id, created_at, site_name, product}]`；`POST /api/user/subs {"site_id","product_id"}`
   （只能关注已启用站点的未隐藏商品，超过上限 400）；`DELETE /api/user/subs/{site_id}/{product_id}`；`POST /api/user/test` 发测试推送。

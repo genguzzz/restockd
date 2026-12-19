@@ -353,7 +353,7 @@ func (e *Engine) SendUserTest(ctx context.Context, userID string) error {
 
 // notifySubscribers 补货事件推送给关注了该商品的普通用户（异步，不阻塞轮询）。
 func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product domain.Product) {
-	if event.Type != domain.EventRestock || e.publicBot() == nil {
+	if event.Type != domain.EventRestock || e.publicBot() == nil || !site.Enabled || site.Hidden(event.ProductID) {
 		return
 	}
 	e.wg.Add(1)
@@ -392,7 +392,7 @@ func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product
 				continue
 			}
 			buttons := [][]tgbot.Button{{{Text: "🔕 取消关注", Data: "unsub:" + tgbot.FormatID(r.SubID)}}}
-			if product.URL != "" {
+			if strings.HasPrefix(product.URL, "https://") || strings.HasPrefix(product.URL, "http://") {
 				buttons = [][]tgbot.Button{{{Text: "🛒 去下单", URL: product.URL}, buttons[0][0]}}
 			}
 			if bot.Send(tgbot.Message{ChatID: r.TelegramID, Text: text, Buttons: buttons}) {
