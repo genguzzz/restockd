@@ -116,7 +116,7 @@ async function loadDetail(): Promise<void> {
 }
 watch([selectedId, hours, detailBuckets, visitor], () => void loadDetail(), { immediate: true })
 
-// 每轮轮询都会推送站点状态：合并 20 秒内的推送静默刷新；另外每分钟刷新一次（无数据段随时间增长）
+// 每轮轮询都会推送站点状态（几十个站点约每秒一次）：合并 60 秒内的推送静默刷新；另外每分钟刷新一次
 let reloadTimer: ReturnType<typeof setTimeout> | null = null
 const reloadSoon = () => {
   if (reloadTimer) return
@@ -124,7 +124,7 @@ const reloadSoon = () => {
     reloadTimer = null
     void load()
     if (selectedId.value) void loadDetail()
-  }, 20_000)
+  }, 60_000)
 }
 onLive('site', reloadSoon)
 const clock = setInterval(reloadSoon, 60_000)

@@ -48,8 +48,29 @@ watch(liveConnected, (connected) => {
   everConnected = true
 })
 
-const siteNames = computed<Record<string, string>>(() => Object.fromEntries(siteList.items.value.map((site) => [site.id, site.name])))
-const siteOptions = computed<SelectOption[]>(() => siteList.items.value.map((site) => ({ label: site.name, value: site.id })))
+// 站点每轮轮询都会经 SSE 推一次（几十个站点 1 分钟一轮 ≈ 每秒一次），但名称几乎不变。名称表与选项只在
+// id / 名称真变化时才换新对象：computed 返回同一引用时依赖它的计算（商品排序分组、补货统计）不会重跑，
+// 否则每秒对上千条数据重排一次，页面会卡。
+let namesKey = ''
+let namesCache: Record<string, string> = {}
+const siteNames = computed<Record<string, string>>(() => {
+  const key = siteList.items.value.map((site) => `${site.id}\u0000${site.name}`).join('\u0001')
+  if (key !== namesKey) {
+    namesKey = key
+    namesCache = Object.fromEntries(siteList.items.value.map((site) => [site.id, site.name]))
+  }
+  return namesCache
+})
+let optionsSource: Record<string, string> | null = null
+let optionsCache: SelectOption[] = []
+const siteOptions = computed<SelectOption[]>(() => {
+  const names = siteNames.value
+  if (names !== optionsSource) {
+    optionsSource = names
+    optionsCache = Object.entries(names).map(([value, label]) => ({ label, value }))
+  }
+  return optionsCache
+})
 
 export function upsertSite(site: Site): void {
   siteList.items.value = upsertById(siteList.items.value, site)

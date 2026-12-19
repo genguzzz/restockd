@@ -214,9 +214,18 @@ function resetFilters(): void {
 
 // 已停用站点的商品是过期快照，后端不再返回，筛选里也不列出
 const enabledSites = computed(() => sites.value.filter((site) => site.enabled))
-const siteOptions = computed<FilterOption[]>(() =>
-  enabledSites.value.map((site) => ({ value: site.id, label: site.name, count: `${site.in_stock_count}/${site.product_count}` })),
-)
+// 站点每轮轮询都推一次更新（约每秒一次），选项内容（名称 / 计数）不变时沿用同一数组，筛选栏不跟着重渲染
+let siteOptionsKey = ''
+let siteOptionsCache: FilterOption[] = []
+const siteOptions = computed<FilterOption[]>(() => {
+  const next = enabledSites.value.map((site) => ({ value: site.id, label: site.name, count: `${site.in_stock_count}/${site.product_count}` }))
+  const key = next.map((o) => `${o.value}\u0000${o.label}\u0000${o.count}`).join('\u0001')
+  if (key !== siteOptionsKey) {
+    siteOptionsKey = key
+    siteOptionsCache = next
+  }
+  return siteOptionsCache
+})
 const stockOptions: FilterOption[] = (Object.keys(stockMeta) as StockStatus[]).map((key) => ({ value: key, label: stockMeta[key].label }))
 
 // 站点 + 屏蔽状态范围内的商品：用于计算地区 / 线路 / 分类计数，使每个筛选项直观显示「有货/总数」
