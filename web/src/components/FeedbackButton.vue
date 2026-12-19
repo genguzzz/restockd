@@ -21,12 +21,12 @@ const link = computed(() => (userInfo.value?.bot_username ? `https://t.me/${user
     </template>
     反馈问题 / 建议
   </n-tooltip>
-  <n-modal v-model:show="show" preset="card" :style="{ width: isMobile ? 'calc(100vw - 32px)' : '380px' }" :bordered="false" title="反馈" size="small">
+  <n-modal v-model:show="show" preset="card" :style="{ width: isMobile ? 'calc(100vw - 48px)' : '340px' }" :bordered="false" title="反馈" size="small">
     <div class="body">
       <n-icon :component="ChatbubbleEllipsesOutline" size="36" class="icon" />
       <n-text class="lead">遇到问题或有建议？</n-text>
       <n-text depth="3" class="hint">在 Telegram 里发给我们，文字或截图都行。<br />我们看到后会尽快处理。</n-text>
-      <n-button tag="a" :href="link" target="_blank" rel="noopener" type="primary" block @click="show = false">
+      <n-button tag="a" :href="link" target="_blank" rel="noopener" type="primary" round class="go" @click="show = false">
         <template #icon><n-icon :component="PaperPlaneOutline" /></template>
         去 Telegram 反馈
       </n-button>
@@ -41,7 +41,12 @@ const link = computed(() => (userInfo.value?.bot_username ? `https://t.me/${user
   align-items: center;
   gap: 8px;
   text-align: center;
-  padding: 4px 0 2px;
+  padding: 4px 8px 12px;
+}
+/* 按钮按内容宽度居中，不铺满弹窗 */
+.go {
+  padding: 0 22px;
+  margin-top: 4px;
 }
 .icon {
   color: #18a058;
@@ -53,6 +58,6 @@ const link = computed(() => (userInfo.value?.bot_username ? `https://t.me/${user
 .hint {
   font-size: 13px;
   line-height: 1.6;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 </style>
