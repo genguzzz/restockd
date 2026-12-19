@@ -18,6 +18,8 @@ import {
   NSelect,
   NSpin,
   NSwitch,
+  NTabPane,
+  NTabs,
   NTag,
   NText,
   NTooltip,
@@ -84,9 +86,14 @@ const productKeys = ref<string[]>(queryText('products').split(',').filter(Boolea
 const keyword = ref(queryText('q'))
 const includeBaseline = ref(queryText('baseline') === '1')
 const selectedKey = ref(queryText('product'))
+// 子页：概览 / 商品排行 / 补货记录（?tab=，默认概览）
+type SubTab = 'overview' | 'ranking' | 'records'
+const SUB_TABS: SubTab[] = ['overview', 'ranking', 'records']
+const tab = ref<SubTab>((SUB_TABS as string[]).includes(queryText('tab')) ? (queryText('tab') as SubTab) : 'overview')
 
-watch([range, siteIds, productKeys, keyword, includeBaseline, selectedKey], () => {
+watch([range, siteIds, productKeys, keyword, includeBaseline, selectedKey, tab], () => {
   const query: Record<string, string> = {}
+  if (tab.value !== 'overview') query.tab = tab.value
   if (range.value !== '30d') query.range = range.value
   if (siteIds.value.length) query.site = siteIds.value.join(',')
   if (productKeys.value.length) query.products = productKeys.value.join(',')
@@ -486,140 +493,149 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
       </n-card>
 
       <template v-else>
-        <n-card size="small" class="block" title="补货时段">
-          <template #header-extra>
-            <n-text depth="3" class="extra">共 {{ stats.total }} 次<template v-if="stats.peakHour >= 0"> · 高峰 {{ hourRange(stats.peakHour) }}</template></n-text>
-          </template>
-          <div class="section-label" :style="{ color: vars.textColor3 }">按小时</div>
-          <bar-chart :values="stats.hours" :labels="hourLabels" :tick="hourTick" :height="isMobile ? 110 : 140" />
-          <div class="section-label spaced" :style="{ color: vars.textColor3 }">星期 × 小时</div>
-          <heatmap-grid :data="stats.heatmap" :weekdays="stats.weekdays" />
-        </n-card>
+        <!-- 内容分三个子页：概览（时段 / 趋势 / 在售时长 / 时间轴）、商品排行、补货记录；只渲染当前页 -->
+        <n-tabs v-model:value="tab" type="segment" size="small" animated class="sub-tabs" :style="{ background: vars.bodyColor }" display-directive="if">
+          <n-tab-pane name="overview" tab="概览">
+            <n-card size="small" class="block" title="补货时段">
+              <template #header-extra>
+                <n-text depth="3" class="extra">共 {{ stats.total }} 次<template v-if="stats.peakHour >= 0"> · 高峰 {{ hourRange(stats.peakHour) }}</template></n-text>
+              </template>
+              <div class="section-label" :style="{ color: vars.textColor3 }">按小时</div>
+              <bar-chart :values="stats.hours" :labels="hourLabels" :tick="hourTick" :height="isMobile ? 110 : 140" />
+              <div class="section-label spaced" :style="{ color: vars.textColor3 }">星期 × 小时</div>
+              <heatmap-grid :data="stats.heatmap" :weekdays="stats.weekdays" />
+            </n-card>
 
-        <div class="two-col">
-          <n-card size="small" title="补货趋势">
-            <template #header-extra><n-text depth="3" class="extra">{{ trendTitle }}</n-text></template>
-            <bar-chart :values="trendValues" :labels="trendLabels" :tick="trendTick" :height="isMobile ? 110 : 150" />
-          </n-card>
-          <n-card size="small" title="在售时长">
-            <template #header-extra><n-text depth="3" class="extra">补货后多久售罄</n-text></template>
-            <div class="dist">
-              <div v-for="(bucket, index) in DURATION_BUCKETS" :key="bucket.label" class="dist-row">
-                <span class="dist-label">{{ bucket.label }}</span>
-                <span class="dist-track" :style="{ background: vars.actionColor }">
-                  <i :style="{ width: `${(stats.durations[index] / durationMax) * 100}%`, background: vars.primaryColor }" />
-                </span>
-                <span class="dist-value">
-                  {{ stats.durations[index] }}
-                  <n-text depth="3">{{ durationTotal ? `${Math.round((stats.durations[index] / durationTotal) * 100)}%` : '' }}</n-text>
-                </span>
+            <div class="two-col">
+              <n-card size="small" title="补货趋势">
+                <template #header-extra><n-text depth="3" class="extra">{{ trendTitle }}</n-text></template>
+                <bar-chart :values="trendValues" :labels="trendLabels" :tick="trendTick" :height="isMobile ? 110 : 150" />
+              </n-card>
+              <n-card size="small" title="在售时长">
+                <template #header-extra><n-text depth="3" class="extra">补货后多久售罄</n-text></template>
+                <div class="dist">
+                  <div v-for="(bucket, index) in DURATION_BUCKETS" :key="bucket.label" class="dist-row">
+                    <span class="dist-label">{{ bucket.label }}</span>
+                    <span class="dist-track" :style="{ background: vars.actionColor }">
+                      <i :style="{ width: `${(stats.durations[index] / durationMax) * 100}%`, background: vars.primaryColor }" />
+                    </span>
+                    <span class="dist-value">
+                      {{ stats.durations[index] }}
+                      <n-text depth="3">{{ durationTotal ? `${Math.round((stats.durations[index] / durationTotal) * 100)}%` : '' }}</n-text>
+                    </span>
+                  </div>
+                </div>
+              </n-card>
+            </div>
+
+            <n-card v-if="timelineRows.length" size="small" class="block" title="在售时间轴">
+              <template #header-extra>
+                <n-text depth="3" class="extra">补货最多的 {{ timelineRows.length }} 个商品 · 灰色为初始在售</n-text>
+              </template>
+              <timeline-chart :rows="timelineRows" :since="since" :until="Math.max(until, now)" :now="now" @select="openProduct" />
+              <n-button v-if="stats.products.length > TIMELINE_ROWS" text size="small" class="more" @click="timelineExpanded = !timelineExpanded">
+                {{ timelineExpanded ? '收起' : `展开更多（共 ${stats.products.length} 个）` }}
+              </n-button>
+            </n-card>
+
+          </n-tab-pane>
+          <n-tab-pane name="ranking" :tab="`商品排行 ${ranking.length}`">
+            <n-card size="small" class="block" title="商品排行">
+              <template #header-extra>
+                <n-radio-group v-model:value="rankSort" size="small">
+                  <n-radio-button value="heat">热度</n-radio-button>
+                  <n-radio-button value="count">次数</n-radio-button>
+                  <n-radio-button value="recent">最近</n-radio-button>
+                  <n-radio-button value="fast">抢得快</n-radio-button>
+                </n-radio-group>
+              </template>
+              <n-empty v-if="ranking.length === 0" size="small" description="没有补货" />
+              <div v-else class="rank">
+                <div v-if="!isMobile" class="rank-row rank-head" :style="{ color: vars.textColor3, borderColor: vars.dividerColor }">
+                  <span>商品</span><n-tooltip><template #trigger><span class="help">热度</span></template>{{ HEAT_HELP }}</n-tooltip><span>补货次数</span><span>中位间隔</span><span>中位在售</span><span>常见时段</span><span>上次补货</span>
+                </div>
+                <button
+                  v-for="product in visibleRanking"
+                  :key="product.key"
+                  type="button"
+                  class="rank-row"
+                  :style="{ borderColor: vars.dividerColor }"
+                  @click="openProduct(product.key)"
+                >
+                  <span class="rank-name">
+                    <span class="name-line">
+                      <b>{{ product.name }}</b>
+                      <n-tag v-if="product.inStock" size="tiny" type="success" :bordered="false" round>在售</n-tag>
+                    </span>
+                    <n-text depth="3" class="meta">{{ siteName(product.siteId) }}<template v-if="product.info?.region"> · {{ product.info.region }}</template><template v-if="product.info?.line"> · {{ product.info.line }}</template></n-text>
+                  </span>
+                  <span class="cell-stat heat" :style="{ color: heatColor(product.heat) }"><small v-if="isMobile">热度 </small><b>{{ product.heat }}</b></span>
+                  <span class="rank-count">
+                    <i :style="{ width: `${(product.count / rankMax) * 100}%`, background: vars.primaryColor }" />
+                    <em>{{ product.count }}<small v-if="isMobile"> 次</small></em>
+                  </span>
+                  <span v-if="isMobile" class="rank-break" />
+                  <span class="cell-stat"><small v-if="isMobile">间隔 </small>{{ product.medianIntervalMs ? formatSpan(product.medianIntervalMs) : '-' }}</span>
+                  <span class="cell-stat"><small v-if="isMobile">在售 </small>{{ formatSpan(product.medianDurationMs) }}</span>
+                  <span class="spark-cell" :title="`高峰 ${hourRange(product.peakHour)}`">
+                    <span class="spark">
+                      <i
+                        v-for="(value, hour) in product.hours"
+                        :key="hour"
+                        :style="{ height: value ? `${Math.max(12, (value / sparkMax(product)) * 100)}%` : '1px', background: value ? vars.primaryColor : vars.dividerColor }"
+                      />
+                    </span>
+                    <small :style="{ color: vars.textColor3 }"><template v-if="isMobile">高峰 </template>{{ pad(product.peakHour) }} 时</small>
+                  </span>
+                  <span class="cell-stat" :title="formatDateTime(iso(product.lastRestockAt))">{{ timeAgo(iso(product.lastRestockAt), now) }}</span>
+                </button>
+                <n-button v-if="ranking.length > 15" text size="small" class="more" @click="rankExpanded = !rankExpanded">
+                  {{ rankExpanded ? '收起' : `显示全部 ${ranking.length} 个` }}
+                </n-button>
               </div>
-            </div>
-          </n-card>
-        </div>
+            </n-card>
 
-        <n-card v-if="timelineRows.length" size="small" class="block" title="在售时间轴">
-          <template #header-extra>
-            <n-text depth="3" class="extra">补货最多的 {{ timelineRows.length }} 个商品 · 灰色为初始在售</n-text>
-          </template>
-          <timeline-chart :rows="timelineRows" :since="since" :until="Math.max(until, now)" :now="now" @select="openProduct" />
-          <n-button v-if="stats.products.length > TIMELINE_ROWS" text size="small" class="more" @click="timelineExpanded = !timelineExpanded">
-            {{ timelineExpanded ? '收起' : `展开更多（共 ${stats.products.length} 个）` }}
-          </n-button>
-        </n-card>
-
-        <n-card size="small" class="block" title="商品排行">
-          <template #header-extra>
-            <n-radio-group v-model:value="rankSort" size="small">
-              <n-radio-button value="heat">热度</n-radio-button>
-              <n-radio-button value="count">次数</n-radio-button>
-              <n-radio-button value="recent">最近</n-radio-button>
-              <n-radio-button value="fast">抢得快</n-radio-button>
-            </n-radio-group>
-          </template>
-          <n-empty v-if="ranking.length === 0" size="small" description="没有补货" />
-          <div v-else class="rank">
-            <div v-if="!isMobile" class="rank-row rank-head" :style="{ color: vars.textColor3, borderColor: vars.dividerColor }">
-              <span>商品</span><n-tooltip><template #trigger><span class="help">热度</span></template>{{ HEAT_HELP }}</n-tooltip><span>补货次数</span><span>中位间隔</span><span>中位在售</span><span>常见时段</span><span>上次补货</span>
-            </div>
-            <button
-              v-for="product in visibleRanking"
-              :key="product.key"
-              type="button"
-              class="rank-row"
-              :style="{ borderColor: vars.dividerColor }"
-              @click="openProduct(product.key)"
-            >
-              <span class="rank-name">
-                <span class="name-line">
-                  <b>{{ product.name }}</b>
-                  <n-tag v-if="product.inStock" size="tiny" type="success" :bordered="false" round>在售</n-tag>
-                </span>
-                <n-text depth="3" class="meta">{{ siteName(product.siteId) }}<template v-if="product.info?.region"> · {{ product.info.region }}</template><template v-if="product.info?.line"> · {{ product.info.line }}</template></n-text>
-              </span>
-              <span class="cell-stat heat" :style="{ color: heatColor(product.heat) }"><small v-if="isMobile">热度 </small><b>{{ product.heat }}</b></span>
-              <span class="rank-count">
-                <i :style="{ width: `${(product.count / rankMax) * 100}%`, background: vars.primaryColor }" />
-                <em>{{ product.count }}<small v-if="isMobile"> 次</small></em>
-              </span>
-              <span v-if="isMobile" class="rank-break" />
-              <span class="cell-stat"><small v-if="isMobile">间隔 </small>{{ product.medianIntervalMs ? formatSpan(product.medianIntervalMs) : '-' }}</span>
-              <span class="cell-stat"><small v-if="isMobile">在售 </small>{{ formatSpan(product.medianDurationMs) }}</span>
-              <span class="spark-cell" :title="`高峰 ${hourRange(product.peakHour)}`">
-                <span class="spark">
-                  <i
-                    v-for="(value, hour) in product.hours"
-                    :key="hour"
-                    :style="{ height: value ? `${Math.max(12, (value / sparkMax(product)) * 100)}%` : '1px', background: value ? vars.primaryColor : vars.dividerColor }"
-                  />
-                </span>
-                <small :style="{ color: vars.textColor3 }"><template v-if="isMobile">高峰 </template>{{ pad(product.peakHour) }} 时</small>
-              </span>
-              <span class="cell-stat" :title="formatDateTime(iso(product.lastRestockAt))">{{ timeAgo(iso(product.lastRestockAt), now) }}</span>
-            </button>
-            <n-button v-if="ranking.length > 15" text size="small" class="more" @click="rankExpanded = !rankExpanded">
-              {{ rankExpanded ? '收起' : `显示全部 ${ranking.length} 个` }}
-            </n-button>
-          </div>
-        </n-card>
-
-        <n-card size="small" class="block" title="补货记录">
-          <template #header-extra><n-text depth="3" class="extra">{{ stats.restocks.length }} 条 · 最新在前</n-text></template>
-          <n-empty v-if="stats.restocks.length === 0" size="small" description="没有补货" />
-          <div v-else class="records">
-            <button
-              v-for="window in pagedRecords"
-              :key="window.id"
-              type="button"
-              class="record"
-              :style="{ borderColor: vars.dividerColor }"
-              @click="openProduct(windowKey(window))"
-            >
-              <span class="rec-time">
-                <b>{{ short(window.started_at) }}</b>
-                <n-text depth="3">{{ WEEKDAYS[(new Date(window.started_at).getDay() + 6) % 7] }}</n-text>
-              </span>
-              <span class="rec-name">
-                <span class="ellipsis">{{ productName(windowKey(window)) }}</span>
-                <n-text depth="3" class="meta">{{ siteName(window.site_id) }}<template v-if="window.price"> · {{ window.price }}</template><template v-if="window.qty != null"> · {{ window.qty }} 台</template></n-text>
-              </span>
-              <span class="rec-duration">
-                <n-tag v-if="!window.ended_at" size="tiny" type="success" :bordered="false">在售中</n-tag>
-                <n-tag v-else-if="window.baseline" size="tiny" :bordered="false">初始</n-tag>
-                <span :title="window.ended_at ? `售罄于 ${formatDateTime(window.ended_at)}` : ''">{{ durationText(window, now) }}</span>
-              </span>
-            </button>
-            <n-pagination
-              v-if="stats.restocks.length > RECORDS_PAGE_SIZE"
-              v-model:page="recordPage"
-              class="pager"
-              :page-size="RECORDS_PAGE_SIZE"
-              :item-count="stats.restocks.length"
-              :simple="isMobile"
-              :page-slot="7"
-            />
-          </div>
-        </n-card>
+          </n-tab-pane>
+          <n-tab-pane name="records" :tab="`补货记录 ${stats.restocks.length}`">
+            <n-card size="small" class="block" title="补货记录">
+              <template #header-extra><n-text depth="3" class="extra">{{ stats.restocks.length }} 条 · 最新在前</n-text></template>
+              <n-empty v-if="stats.restocks.length === 0" size="small" description="没有补货" />
+              <div v-else class="records">
+                <button
+                  v-for="window in pagedRecords"
+                  :key="window.id"
+                  type="button"
+                  class="record"
+                  :style="{ borderColor: vars.dividerColor }"
+                  @click="openProduct(windowKey(window))"
+                >
+                  <span class="rec-time">
+                    <b>{{ short(window.started_at) }}</b>
+                    <n-text depth="3">{{ WEEKDAYS[(new Date(window.started_at).getDay() + 6) % 7] }}</n-text>
+                  </span>
+                  <span class="rec-name">
+                    <span class="ellipsis">{{ productName(windowKey(window)) }}</span>
+                    <n-text depth="3" class="meta">{{ siteName(window.site_id) }}<template v-if="window.price"> · {{ window.price }}</template><template v-if="window.qty != null"> · {{ window.qty }} 台</template></n-text>
+                  </span>
+                  <span class="rec-duration">
+                    <n-tag v-if="!window.ended_at" size="tiny" type="success" :bordered="false">在售中</n-tag>
+                    <n-tag v-else-if="window.baseline" size="tiny" :bordered="false">初始</n-tag>
+                    <span :title="window.ended_at ? `售罄于 ${formatDateTime(window.ended_at)}` : ''">{{ durationText(window, now) }}</span>
+                  </span>
+                </button>
+                <n-pagination
+                  v-if="stats.restocks.length > RECORDS_PAGE_SIZE"
+                  v-model:page="recordPage"
+                  class="pager"
+                  :page-size="RECORDS_PAGE_SIZE"
+                  :item-count="stats.restocks.length"
+                  :simple="isMobile"
+                  :page-slot="7"
+                />
+              </div>
+            </n-card>
+          </n-tab-pane>
+        </n-tabs>
       </template>
     </n-spin>
 
@@ -694,6 +710,17 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
 </template>
 
 <style scoped>
+/* 子页切换条吸顶：往下翻图表 / 列表时随时可切 */
+.sub-tabs :deep(.n-tabs-nav) {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 6px 0 10px;
+  background: inherit;
+}
+.sub-tabs {
+  margin-top: 4px;
+}
 .block {
   margin-top: 14px;
 }

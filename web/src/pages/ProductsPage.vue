@@ -126,10 +126,19 @@ const siteNames = computed<Record<string, string>>(() =>
   adminSites ? adminSites.siteNames.value : Object.fromEntries(publicSites.value.map((site) => [site.id, site.name])),
 )
 const providerOf = (kind: string) => providers?.providerOf(kind)
-const supportsItemRefresh = (siteId: string): boolean => {
-  const site = sites.value.find((item) => item.id === siteId)
-  return Boolean(site && providerOf(site.kind)?.capabilities.product_refresh)
-}
+// 支持单品刷新的站点集合：只在集合内容变化时换新对象（站点更新事件约每秒一次，卡片不必跟着重渲染）
+let refreshableKey = ''
+let refreshableCache = new Set<string>()
+const refreshableSites = computed<Set<string>>(() => {
+  const ids = sites.value.filter((site) => providerOf(site.kind)?.capabilities.product_refresh).map((site) => site.id)
+  const key = ids.join(',')
+  if (key !== refreshableKey) {
+    refreshableKey = key
+    refreshableCache = new Set(ids)
+  }
+  return refreshableCache
+})
+const supportsItemRefresh = (siteId: string): boolean => refreshableSites.value.has(siteId)
 const pollBusyKey = (product: Product): string =>
   supportsItemRefresh(product.site_id) ? rowKey(product) : product.site_id
 const pollTitle = (product: Product): string =>
