@@ -224,11 +224,20 @@ func TestSessionExpired(t *testing.T) {
 func TestOrderHostname(t *testing.T) {
 	cases := map[string]string{"gugu.example.com": "gugu.example.com", "gugu": "gugu.example.com", "my box": "my-box.example.com"}
 	for in, want := range cases {
-		if got := orderHostname(in); got != want {
+		if got := orderHostname(in, false); got != want {
 			t.Errorf("%q: want %q, got %q", in, want, got)
 		}
 	}
-	if got := orderHostname(""); !hostnamePattern.MatchString(got) {
+	if got := orderHostname("", false); !hostnamePattern.MatchString(got) {
 		t.Errorf("generated hostname %q is not a FQDN", got)
+	}
+	short := map[string]string{"gugu.example.com": "gugu", "gugu": "gugu", "my box": "my-box"}
+	for in, want := range short {
+		if got := orderHostname(in, true); got != want {
+			t.Errorf("short %q: want %q, got %q", in, want, got)
+		}
+	}
+	if got := orderHostname("", true); strings.Contains(got, ".") || !strings.HasPrefix(got, "vps-") {
+		t.Errorf("generated short hostname %q", got)
 	}
 }

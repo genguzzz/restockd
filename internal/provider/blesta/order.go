@@ -246,7 +246,7 @@ func (p *Provider) addPackage(ctx context.Context, env provider.Env, spec domain
 	form.Find(`input[name$="hostname"]`).Each(func(_ int, input *goquery.Selection) {
 		name := input.AttrOr("name", "")
 		if _, set := spec.Options[name]; !set {
-			values.Set(name, orderHostname(spec.Hostname))
+			values.Set(name, orderHostname(spec.Hostname, p.shortHost))
 		}
 	})
 	added, err := p.post(ctx, env, config.url(), form.AttrOr("action", config.url()), values)
@@ -317,10 +317,13 @@ func pricingFor(form *goquery.Selection, cycle domain.BillingCycle) string {
 	return selected
 }
 
-// orderHostname 主机名必须是完整域名（「gugu-test」会被拒）：没给或不带点时补一个。
-func orderHostname(hostname string) string {
+// orderHostname 下单主机名。默认必须是完整域名（LowEndRack 拒收「gugu-test」）：不带点时补 .example.com；
+// short 时反过来只留第一段（VPS.Taxi 拒收带点的主机名）。没给就生成 vps-<6 位 hex>。
+func orderHostname(hostname string, short bool) string {
 	hostname = strings.TrimSpace(hostname)
-	if hostnamePattern.MatchString(hostname) {
+	if short {
+		hostname, _, _ = strings.Cut(hostname, ".")
+	} else if hostnamePattern.MatchString(hostname) {
 		return hostname
 	}
 	if hostname == "" {
@@ -328,7 +331,11 @@ func orderHostname(hostname string) string {
 		_, _ = rand.Read(buf)
 		hostname = "vps-" + hex.EncodeToString(buf)
 	}
-	return strings.Trim(hostnameJunk.ReplaceAllString(hostname, "-"), "-") + ".example.com"
+	hostname = strings.Trim(hostnameJunk.ReplaceAllString(hostname, "-"), "-")
+	if short {
+		return hostname
+	}
+	return hostname + ".example.com"
 }
 
 // emptyCart 清空购物车（尽力而为）：删除链接或删除表单都处理，失败只影响下一单前的残留检查。

@@ -38,6 +38,7 @@ const (
 	configOrderForm = "order_form"
 	configGroups    = "groups"
 	configCurrency  = "currency"
+	configShortHost = "short_hostname"
 	defaultForm     = "order"
 	defaultCurrency = "USD"
 )
@@ -58,6 +59,7 @@ func meta() provider.Meta {
 		ConfigFields: []provider.Field{
 			{Key: configOrderForm, Label: "订单表单", Type: provider.FieldText, Default: defaultForm, Placeholder: defaultForm, Help: "/order/main/packages/<订单表单>/ 中的名字，Blesta 默认是 order"},
 			{Key: configGroups, Label: "只看这些分组", Type: provider.FieldList, Placeholder: "5", Help: "group_id 数字；留空则从订单表单入口自动发现全部分组"},
+			{Key: configShortHost, Label: "短主机名", Type: provider.FieldBool, Default: "false", Help: "下单主机名不带域名（如 vps-1a2b3c）：VPS.Taxi 拒收带点的主机名；默认补成 xxx.example.com（LowEndRack 要完整域名）"},
 			{Key: configCurrency, Label: "币种", Type: provider.FieldText, Default: defaultCurrency, Placeholder: defaultCurrency, Help: "价格没有币种标记时按这个币种记"},
 		},
 	}
@@ -69,6 +71,8 @@ type Provider struct {
 	form     string
 	groups   []string
 	currency string
+	// shortHost 下单主机名用不带点的短名。
+	shortHost bool
 
 	mu sync.Mutex
 	// groupByPricing pricing_id → group_id：下单要带 group_id，Catalog 时记下。
@@ -89,11 +93,13 @@ func New(site domain.Site) (provider.Provider, error) {
 			return nil, fmt.Errorf("blesta: group %q is not a numeric group_id", group)
 		}
 	}
+	shortHost, _ := strconv.ParseBool(strings.TrimSpace(site.Config[configShortHost]))
 	return &Provider{
-		baseURL:  baseURL,
-		form:     cmp.Or(strings.Trim(site.Config[configOrderForm], "/ "), defaultForm),
-		groups:   groups,
-		currency: strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
+		baseURL:   baseURL,
+		shortHost: shortHost,
+		form:      cmp.Or(strings.Trim(site.Config[configOrderForm], "/ "), defaultForm),
+		groups:    groups,
+		currency:  strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
 
 		groupByPricing: map[string]string{},
 	}, nil
