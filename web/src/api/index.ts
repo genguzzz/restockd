@@ -33,6 +33,8 @@ import type {
   ProxySubscription,
   ProxySubscriptionInput,
   AdminUser,
+  TopFollowedProduct,
+  UserUsageStats,
   LoginStart,
   PublicBotStatus,
   PublicProductsResult,
@@ -109,7 +111,7 @@ export const userApi = {
 
 /** 管理员：普通用户管理 */
 export const usersAdminApi = {
-  list: () => http.get<{ users: AdminUser[]; bot: PublicBotStatus }>('/api/users'),
+  list: () => http.get<{ users: AdminUser[]; bot: PublicBotStatus; stats: UserUsageStats; top_products: TopFollowedProduct[] }>('/api/users'),
   setDisabled: (id: string, disabled: boolean) => http.put<PublicUser>(`/api/users/${encodeURIComponent(id)}`, { disabled }),
   remove: (id: string) => http.del<Ok>(`/api/users/${encodeURIComponent(id)}`),
 }

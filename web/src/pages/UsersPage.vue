@@ -4,7 +4,8 @@
 import { computed, h, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NDataTable, NForm, NFormItem, NInput, NInputNumber, NPopconfirm, NSpace, NSwitch, NTag, NText, useMessage, type DataTableColumns } from 'naive-ui'
 import { settingsApi, usersAdminApi } from '@/api'
-import type { AdminUser, PublicBotStatus, Settings } from '@/api/types'
+import type { AdminUser, PublicBotStatus, Settings, TopFollowedProduct, UserUsageStats } from '@/api/types'
+import BarChart from '@/components/charts/BarChart.vue'
 import { useAction } from '@/composables/useAsync'
 import { formatDateTime } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
@@ -16,6 +17,10 @@ const message = useMessage()
 const settings = ref<Settings | null>(null)
 const users = ref<AdminUser[]>([])
 const bot = ref<PublicBotStatus>({ ready: false })
+const usage = ref<UserUsageStats | null>(null)
+const topProducts = ref<TopFollowedProduct[]>([])
+// 时间为零值（Go 的 0001-01-01）表示从未发生
+const when = (value?: string) => (value && !value.startsWith('0001') ? formatDateTime(value) : '-')
 const loading = ref(false)
 const saving = ref(false)
 
@@ -27,6 +32,8 @@ async function load(): Promise<void> {
   if (list) {
     users.value = list.users
     bot.value = list.bot
+    usage.value = list.stats
+    topProducts.value = list.top_products
   }
 }
 onMounted(load)
@@ -58,6 +65,21 @@ const siteUrl = computed<string>({
   },
 })
 
+const kpis = computed(() => {
+  const u = usage.value
+  if (!u) return []
+  return [
+    { label: '注册用户', value: u.total, sub: `近 7 天新增 ${u.new_7d}` },
+    { label: '7 天活跃', value: u.active_7d, sub: '登录或使用网页' },
+    { label: '可推送', value: u.pushable, sub: `停用 bot ${u.blocked} · 封禁 ${u.disabled}` },
+    { label: '关注总数', value: u.subs, sub: `人均 ${u.total ? (u.subs / u.total).toFixed(1) : 0}` },
+    { label: '推送（7 天）', value: u.pushes_7d, sub: `今天+昨天 ${u.pushes_24h}` },
+  ]
+})
+const dailyValues = computed(() => usage.value?.daily.map((d) => d.count) ?? [])
+const dailyLabels = computed(() => usage.value?.daily.map((d) => d.day) ?? [])
+const dailyTick = (index: number) => (index % 2 === 0 ? (usage.value?.daily[index]?.day.slice(5) ?? '') : '')
+
 const stats = computed(() => ({
   total: users.value.length,
   active: users.value.filter((u) => !u.disabled && !u.telegram_blocked && u.notify).length,
@@ -88,8 +110,10 @@ const columns: DataTableColumns<AdminUser> = [
         !u.disabled && !u.telegram_blocked && u.notify ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '正常') : null,
       ]),
   },
-  { title: '最近登录', key: 'last_login_at', width: 160, render: (u) => formatDateTime(u.last_login_at) },
-  { title: '注册', key: 'created_at', width: 160, render: (u) => formatDateTime(u.created_at) },
+  { title: '推送', key: 'push_count', width: 70, render: (u) => u.push_count ?? 0 },
+  { title: '最近推送', key: 'last_push_at', width: 150, render: (u) => when(u.last_push_at) },
+  { title: '最近活跃', key: 'last_seen_at', width: 150, render: (u) => when(u.last_seen_at && !u.last_seen_at.startsWith('0001') ? u.last_seen_at : u.last_login_at) },
+  { title: '注册', key: 'created_at', width: 150, render: (u) => when(u.created_at) },
   {
     title: '操作',
     key: 'actions',
@@ -142,11 +166,35 @@ const columns: DataTableColumns<AdminUser> = [
       <n-button type="primary" size="small" :loading="saving" @click="save">保存</n-button>
     </n-card>
 
+    <n-card v-if="usage" size="small" title="使用统计" class="block">
+      <div class="kpis">
+        <div v-for="kpi in kpis" :key="kpi.label" class="kpi">
+          <n-text depth="3" class="kpi-label">{{ kpi.label }}</n-text>
+          <div class="kpi-value">{{ kpi.value }}</div>
+          <n-text depth="3" class="kpi-sub">{{ kpi.sub }}</n-text>
+        </div>
+      </div>
+      <div class="split">
+        <div>
+          <h4>每天推送（近 14 天，UTC）</h4>
+          <bar-chart :values="dailyValues" :labels="dailyLabels" :tick="dailyTick" :height="120" unit="条" />
+        </div>
+        <div>
+          <h4>关注最多的商品</h4>
+          <n-text v-if="!topProducts.length" depth="3">还没有关注</n-text>
+          <div v-for="item in topProducts.slice(0, 10)" :key="`${item.site_id}/${item.product_id}`" class="top-row">
+            <span class="top-name"><n-text depth="3">{{ item.site_name || item.site_id }}</n-text> · {{ item.product_name }}</span>
+            <n-tag size="small" :bordered="false" type="info">{{ item.followers }} 人</n-tag>
+          </div>
+        </div>
+      </div>
+    </n-card>
+
     <n-card size="small" :title="`普通用户 ${stats.total}`" class="block">
       <template #header-extra>
         <n-text depth="3" style="font-size: 12px">可推送 {{ stats.active }} 人 · 共关注 {{ stats.subs }} 个</n-text>
       </template>
-      <n-data-table :columns="columns" :data="users" :loading="loading" size="small" :row-key="(u: AdminUser) => u.id" :scroll-x="820" />
+      <n-data-table :columns="columns" :data="users" :loading="loading" size="small" :row-key="(u: AdminUser) => u.id" :scroll-x="1080" />
     </n-card>
   </div>
 </template>
@@ -166,5 +214,52 @@ const columns: DataTableColumns<AdminUser> = [
 }
 .form {
   max-width: 560px;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.kpi {
+  border: 1px solid rgba(128, 128, 128, 0.18);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.kpi-label,
+.kpi-sub {
+  font-size: 12px;
+}
+.kpi-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.split h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.top-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.top-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

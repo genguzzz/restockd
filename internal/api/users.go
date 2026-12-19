@@ -88,6 +88,7 @@ func (s *Server) userAuth(next userHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		_ = s.store.TouchUser(r.Context(), user.ID) // usage stats: last active (written at most every 5 minutes)
 		next(w, r, user)
 	}
 }
@@ -341,13 +342,41 @@ func (s *Server) handlePublicProducts(w http.ResponseWriter, r *http.Request) {
 
 // ---- admin: users ----
 
+type topProductDTO struct {
+	store.ProductFollowers
+	SiteName    string `json:"site_name"`
+	ProductName string `json:"product_name"`
+}
+
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.store.ListUsers(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": users, "bot": s.engine.PublicBotStatus()})
+	stats, err := s.store.UserStats(r.Context(), time.Now())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	sites, err := s.store.ListSites(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	siteNames := map[string]string{}
+	for _, site := range sites {
+		siteNames[site.ID] = publicSiteName(site)
+	}
+	top := make([]topProductDTO, 0, len(stats.TopProducts))
+	for _, item := range stats.TopProducts {
+		dto := topProductDTO{ProductFollowers: item, SiteName: siteNames[item.SiteID], ProductName: item.ProductID}
+		if product, err := s.store.GetProduct(r.Context(), item.SiteID, item.ProductID); err == nil && product.Name != "" {
+			dto.ProductName = product.Name
+		}
+		top = append(top, dto)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": users, "bot": s.engine.PublicBotStatus(), "stats": stats, "top_products": top})
 }
 
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {

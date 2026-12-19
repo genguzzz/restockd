@@ -577,6 +577,10 @@ type User struct {
 	TelegramBlocked bool      `json:"telegram_blocked"`
 	CreatedAt       time.Time `json:"created_at"`
 	LastLoginAt     time.Time `json:"last_login_at"`
+	// LastSeenAt 最近一次使用网页（5 分钟粒度）；PushCount / LastPushAt 累计收到的补货推送。
+	LastSeenAt time.Time `json:"last_seen_at"`
+	PushCount  int       `json:"push_count"`
+	LastPushAt time.Time `json:"last_push_at"`
 }
 
 // UserSub 用户关注的商品（补货时推送）。

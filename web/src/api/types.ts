@@ -771,6 +771,9 @@ export interface PublicUser {
   telegram_blocked: boolean
   created_at: string
   last_login_at: string
+  last_seen_at?: string
+  push_count?: number
+  last_push_at?: string
 }
 
 export interface PublicProduct {
@@ -819,6 +822,27 @@ export interface LoginStart {
 
 export interface AdminUser extends PublicUser {
   subs: number
+}
+
+export interface UserUsageStats {
+  total: number
+  new_7d: number
+  active_7d: number
+  pushable: number
+  blocked: number
+  disabled: number
+  subs: number
+  pushes_24h: number
+  pushes_7d: number
+  daily: { day: string; count: number }[]
+}
+
+export interface TopFollowedProduct {
+  site_id: string
+  product_id: string
+  followers: number
+  site_name: string
+  product_name: string
 }
 
 export interface PublicBotStatus {

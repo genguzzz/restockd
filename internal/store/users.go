@@ -39,20 +39,162 @@ CREATE INDEX IF NOT EXISTS idx_user_subs_product ON user_subs(site_id, product_i
 	return err
 }
 
-const userColumns = `id, tg_id, tg_username, name, notify, disabled, tg_blocked, created_at, last_login_at`
+// migrateUserStats 使用统计：用户最近活跃、累计推送数、最近推送时间；按天的推送总数。
+func migrateUserStats(tx *sql.Tx) error {
+	for _, column := range []string{"last_seen_at", "push_count", "last_push_at"} {
+		if err := addColumn(tx, "users", column, `INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS push_daily (day TEXT PRIMARY KEY, pushes INTEGER NOT NULL DEFAULT 0)`)
+	return err
+}
 
-func scanUser(row interface{ Scan(...any) error }) (domain.User, error) {
+const userColumns = `id, tg_id, tg_username, name, notify, disabled, tg_blocked, created_at, last_login_at, last_seen_at, push_count, last_push_at`
+
+func scanUser(row interface{ Scan(...any) error }, extra ...any) (domain.User, error) {
 	var user domain.User
-	var created, login int64
-	err := row.Scan(&user.ID, &user.TelegramID, &user.TelegramUsername, &user.Name, &user.Notify, &user.Disabled, &user.TelegramBlocked, &created, &login)
+	var created, login, seen, lastPush int64
+	err := row.Scan(append([]any{&user.ID, &user.TelegramID, &user.TelegramUsername, &user.Name, &user.Notify, &user.Disabled, &user.TelegramBlocked, &created, &login, &seen, &user.PushCount, &lastPush}, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return user, ErrNotFound
 	}
 	user.CreatedAt = time.UnixMilli(created).UTC()
-	if login > 0 {
-		user.LastLoginAt = time.UnixMilli(login).UTC()
-	}
+	user.LastLoginAt = millisOrZero(login)
+	user.LastSeenAt = millisOrZero(seen)
+	user.LastPushAt = millisOrZero(lastPush)
 	return user, err
+}
+
+func millisOrZero(ms int64) time.Time {
+	if ms <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms).UTC()
+}
+
+// TouchUser 记最近活跃（距上次超过 5 分钟才写库，避免每个请求一次写）。
+func (s *Store) TouchUser(ctx context.Context, id string) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_seen_at=? WHERE id=? AND last_seen_at < ?`, now, id, now-int64(5*time.Minute/time.Millisecond))
+	return err
+}
+
+// RecordPushes 记一批已发出的推送：各用户累计数与最近推送时间，以及当天总数。
+func (s *Store) RecordPushes(ctx context.Context, userIDs []string, at time.Time) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `UPDATE users SET push_count=push_count+1, last_push_at=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range userIDs {
+		if _, err := stmt.ExecContext(ctx, at.UnixMilli(), id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO push_daily(day, pushes) VALUES(?, ?) ON CONFLICT(day) DO UPDATE SET pushes=pushes+excluded.pushes`, at.UTC().Format("2006-01-02"), len(userIDs)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// UserStats 管理员看的使用统计。
+type UserStats struct {
+	Total     int `json:"total"`
+	New7d     int `json:"new_7d"`
+	Active7d  int `json:"active_7d"`
+	Pushable  int `json:"pushable"`
+	Blocked   int `json:"blocked"`
+	Disabled  int `json:"disabled"`
+	Subs      int `json:"subs"`
+	Pushes24h int `json:"pushes_24h"`
+	Pushes7d  int `json:"pushes_7d"`
+	// Daily 最近 14 天每天推送数（UTC 日期，旧的在前，没有推送的日子为 0）。
+	Daily []DayCount `json:"daily"`
+	// TopProducts 关注人数最多的商品。
+	TopProducts []ProductFollowers `json:"top_products"`
+}
+
+// DayCount 一天的数量。
+type DayCount struct {
+	Day   string `json:"day"`
+	Count int    `json:"count"`
+}
+
+// ProductFollowers 商品与关注人数。
+type ProductFollowers struct {
+	SiteID    string `json:"site_id"`
+	ProductID string `json:"product_id"`
+	Followers int    `json:"followers"`
+}
+
+// UserStats 汇总统计。
+func (s *Store) UserStats(ctx context.Context, now time.Time) (UserStats, error) {
+	var st UserStats
+	week := now.Add(-7 * 24 * time.Hour).UnixMilli()
+	day := now.Add(-24 * time.Hour).UnixMilli()
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),
+	COALESCE(SUM(created_at >= ?), 0),
+	COALESCE(SUM(MAX(last_seen_at, last_login_at) >= ?), 0),
+	COALESCE(SUM(disabled=0 AND tg_blocked=0 AND notify=1), 0),
+	COALESCE(SUM(tg_blocked=1), 0),
+	COALESCE(SUM(disabled=1), 0),
+	COALESCE(SUM(last_push_at >= ?), 0)
+FROM users`, week, week, day).Scan(&st.Total, &st.New7d, &st.Active7d, &st.Pushable, &st.Blocked, &st.Disabled, new(int))
+	if err != nil {
+		return st, err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_subs`).Scan(&st.Subs); err != nil {
+		return st, err
+	}
+	counts := map[string]int{}
+	rows, err := s.db.QueryContext(ctx, `SELECT day, pushes FROM push_daily WHERE day >= ?`, now.UTC().AddDate(0, 0, -13).Format("2006-01-02"))
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var d string
+		var n int
+		if err := rows.Scan(&d, &n); err != nil {
+			rows.Close()
+			return st, err
+		}
+		counts[d] = n
+	}
+	rows.Close()
+	today := now.UTC().Format("2006-01-02")
+	yesterday := now.UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	for i := 13; i >= 0; i-- {
+		d := now.UTC().AddDate(0, 0, -i).Format("2006-01-02")
+		st.Daily = append(st.Daily, DayCount{Day: d, Count: counts[d]})
+		if i < 7 {
+			st.Pushes7d += counts[d]
+		}
+	}
+	// 「24 小时」按今天 + 昨天近似（按天存储）
+	st.Pushes24h = counts[today] + counts[yesterday]
+	top, err := s.db.QueryContext(ctx, `SELECT site_id, product_id, COUNT(*) AS n FROM user_subs GROUP BY site_id, product_id ORDER BY n DESC LIMIT 20`)
+	if err != nil {
+		return st, err
+	}
+	defer top.Close()
+	st.TopProducts = []ProductFollowers{}
+	for top.Next() {
+		var p ProductFollowers
+		if err := top.Scan(&p.SiteID, &p.ProductID, &p.Followers); err != nil {
+			return st, err
+		}
+		st.TopProducts = append(st.TopProducts, p)
+	}
+	return st, top.Err()
 }
 
 func newUserID() string {
@@ -97,7 +239,7 @@ type UserListItem struct {
 
 // ListUsers 全部用户（最近登录在前）及其关注数。
 func (s *Store) ListUsers(ctx context.Context) ([]UserListItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+`, (SELECT COUNT(*) FROM user_subs WHERE user_id=users.id) FROM users ORDER BY last_login_at DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+`, (SELECT COUNT(*) FROM user_subs WHERE user_id=users.id) FROM users ORDER BY MAX(last_seen_at, last_login_at) DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -105,14 +247,11 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserListItem, error) {
 	out := []UserListItem{}
 	for rows.Next() {
 		var item UserListItem
-		var created, login int64
-		if err := rows.Scan(&item.ID, &item.TelegramID, &item.TelegramUsername, &item.Name, &item.Notify, &item.Disabled, &item.TelegramBlocked, &created, &login, &item.Subs); err != nil {
+		user, err := scanUser(rows, &item.Subs)
+		if err != nil {
 			return nil, err
 		}
-		item.CreatedAt = time.UnixMilli(created).UTC()
-		if login > 0 {
-			item.LastLoginAt = time.UnixMilli(login).UTC()
-		}
+		item.User = user
 		out = append(out, item)
 	}
 	return out, rows.Err()

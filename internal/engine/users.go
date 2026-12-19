@@ -373,6 +373,7 @@ func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product
 		text := restockText(site, product, event)
 		now := time.Now()
 		sent := 0
+		var queued []string
 		e.users.mu.Lock()
 		for key, at := range e.users.notified {
 			if now.Sub(at) > userNotifyCooling {
@@ -397,7 +398,11 @@ func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product
 			}
 			if bot.Send(tgbot.Message{ChatID: r.TelegramID, Text: text, Buttons: buttons}) {
 				sent++
+				queued = append(queued, r.UserID)
 			}
+		}
+		if err := e.store.RecordPushes(ctx, queued, now); err != nil {
+			e.log.Warn("record pushes", "err", err)
 		}
 		e.log.Info("subscriber notifications queued", "site", site.ID, "product", event.ProductID, "recipients", len(recipients), "queued", sent)
 	}()

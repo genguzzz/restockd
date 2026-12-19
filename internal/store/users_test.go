@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestUsersAndSubscriptions(t *testing.T) {
@@ -51,6 +52,20 @@ func TestUsersAndSubscriptions(t *testing.T) {
 	counts, _ := st.SubCounts(ctx)
 	if counts[ProductKey{SiteID: "s1", ProductID: "p1"}] != 2 {
 		t.Fatalf("counts: %v", counts)
+	}
+	if err := st.RecordPushes(ctx, []string{alice.ID, bob.ID}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.TouchUser(ctx, bob.ID)
+	stats, err := st.UserStats(ctx, time.Now())
+	if err != nil || stats.Total != 2 || stats.New7d != 2 || stats.Active7d != 2 || stats.Pushes7d != 2 || stats.Pushes24h != 2 || len(stats.Daily) != 14 || stats.Subs != 3 {
+		t.Fatalf("stats: %+v %v", stats, err)
+	}
+	if len(stats.TopProducts) == 0 || stats.TopProducts[0].ProductID != "p1" || stats.TopProducts[0].Followers != 2 {
+		t.Fatalf("top products: %+v", stats.TopProducts)
+	}
+	if got, _ := st.GetUser(ctx, bob.ID); got.PushCount != 1 || got.LastPushAt.IsZero() || got.LastSeenAt.IsZero() {
+		t.Fatalf("per-user stats: %+v", got)
 	}
 	if err := st.DeleteUser(ctx, alice.ID); err != nil {
 		t.Fatal(err)
