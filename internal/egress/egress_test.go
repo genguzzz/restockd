@@ -882,3 +882,68 @@ func TestRoutesOrderByLatency(t *testing.T) {
 		t.Fatalf("expired measurements fall back to configured order; got %s", got)
 	}
 }
+
+// An exit that keeps failing on a site is rotated to the end: its cooldown doubles per consecutive failure, polls
+// served by the backup while it cools are no longer degraded, and it stops slowing the scheduler. One success resets it.
+func TestRepeatedFailuresRotateExit(t *testing.T) {
+	health := NewHealth()
+	now := time.Unix(1_800_000_000, 0)
+	health.now = func() time.Time { return now }
+	directOK := false
+	direct := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) {
+		if directOK {
+			return ok()
+		}
+		return &fetch.Response{StatusCode: 403, Body: []byte("<title>Attention Required! | Cloudflare</title>")}, nil
+	}}
+	backup := &stubClient{result: func(req *fetch.Request) (*fetch.Response, error) { return ok() }}
+	client := &Client{SiteID: "s", Routes: []Route{{ID: Direct, Client: direct}, {ID: "b", Client: backup}}, Health: health}
+	session, _ := fetch.NewSession("https://shop.test", nil, "")
+	poll := func() []string {
+		ctx, report := fetch.WithReport(context.Background())
+		if _, err := client.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: "https://shop.test/store"}); err != nil {
+			t.Fatal(err)
+		}
+		return report.Notes()
+	}
+	var waits []time.Duration
+	for i := 1; i <= rotateAfter; i++ {
+		poll()
+		waits = append(waits, health.Cooling("s", Direct, "https://shop.test/store"))
+		if i < rotateAfter {
+			if notes := poll(); len(notes) == 0 {
+				t.Fatalf("failure %d: backup while the preferred exit cools is still degraded", i)
+			}
+			if got := health.RateLimitedRoutes("s"); got != 1 {
+				t.Fatalf("failure %d: cooling exit should throttle, got %d", i, got)
+			}
+		}
+		now = now.Add(waits[i-1])
+	}
+	if waits[0] != challengeCooldown || waits[1] != 2*challengeCooldown || waits[2] != 4*challengeCooldown {
+		t.Fatalf("cooldown should double per consecutive failure, got %v", waits)
+	}
+	now = now.Add(-waits[rotateAfter-1] + time.Second) // still cooling after the 3rd failure
+	if !health.Rotated("s", Direct) {
+		t.Fatal("direct should be rotated after repeated failures")
+	}
+	if notes := poll(); len(notes) != 0 {
+		t.Fatalf("rotated exit cooling must not mark polls degraded: %v", notes)
+	}
+	if got := health.RateLimitedRoutes("s"); got != 0 {
+		t.Fatalf("rotated exit must not throttle polling, got %d", got)
+	}
+	r := NewRegistry(nil, time.Second, health)
+	r.Apply(Settings{Proxies: []Proxy{{ID: "b", URL: "socks5://127.0.0.1:1", Enabled: true}}})
+	if routes, _ := r.Routes("s", []string{Direct, "b"}); routes[0].ID != "b" {
+		t.Fatalf("rotated direct should go last, got %s first", routes[0].ID)
+	}
+	if backoff(challengeCooldown, 20) != maxBackoff || backoff(time.Hour, 1) != time.Hour {
+		t.Fatal("backoff cap")
+	}
+	directOK = true
+	health.succeed("s", Direct)
+	if health.Rotated("s", Direct) {
+		t.Fatal("success resets the streak")
+	}
+}

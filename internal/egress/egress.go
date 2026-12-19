@@ -32,6 +32,10 @@ const (
 	connectCooldown = 2 * time.Minute
 	// challengeCooldown 某条出口即使过浏览器仍被 Cloudflare 拦截时的短冷却，让同站点优先换干净出口。
 	challengeCooldown = 5 * time.Minute
+	// rotateAfter 同一站点上连续失败这么多次的出口轮换到链尾：冷却期间不再算降级，冷却完也排在能用的出口后面。
+	rotateAfter = 3
+	// maxBackoff 连续失败时冷却按 2^(次数-1) 翻倍的上限。
+	maxBackoff = 6 * time.Hour
 	// defaultRateLimitCooldown 站点 429 未带 Retry-After、且 Client 未指定时的冷却时间。
 	defaultRateLimitCooldown = time.Hour
 	// defaultRetryDelay 单出口遇到瞬时网络/超时或网关 5xx 时的短暂重试间隔。
@@ -317,7 +321,9 @@ type Health struct {
 	mu      sync.Mutex
 	until   map[coolKey]time.Time
 	latency map[latencyKey]latencySample
-	now     func() time.Time
+	// streak 站点 + 出口的连续失败次数，成功清零。
+	streak map[latencyKey]int
+	now    func() time.Time
 }
 
 // latencyKey 站点 + 出口：同一出口到不同商家的延迟差别很大。
@@ -348,7 +354,7 @@ type coolKey struct {
 
 // NewHealth 创建冷却表。
 func NewHealth() *Health {
-	return &Health{until: map[coolKey]time.Time{}, latency: map[latencyKey]latencySample{}, now: time.Now}
+	return &Health{until: map[coolKey]time.Time{}, latency: map[latencyKey]latencySample{}, streak: map[latencyKey]int{}, now: time.Now}
 }
 
 func (h *Health) cooling(keys ...coolKey) time.Duration {
@@ -384,6 +390,52 @@ func (h *Health) cool(key coolKey, d time.Duration) {
 	}
 }
 
+// fail 记一次出口失败，返回连续失败次数。
+func (h *Health) fail(siteID, routeID string) int {
+	if h == nil || siteID == "" {
+		return 1
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := latencyKey{site: siteID, route: routeID}
+	h.streak[key]++
+	return h.streak[key]
+}
+
+// failures 出口在该站点的连续失败次数。
+func (h *Health) failures(siteID, routeID string) int {
+	if h == nil || siteID == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.streak[latencyKey{site: siteID, route: routeID}]
+}
+
+// succeed 出口请求成功：连续失败清零。
+func (h *Health) succeed(siteID, routeID string) {
+	if h == nil || siteID == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.streak, latencyKey{site: siteID, route: routeID})
+}
+
+// Rotated 出口在该站点连续失败达到 rotateAfter 次，已轮换到链尾。
+func (h *Health) Rotated(siteID, routeID string) bool {
+	return h.failures(siteID, routeID) >= rotateAfter
+}
+
+// backoff 第 streak 次连续失败的冷却：基础冷却按 2^(streak-1) 翻倍，至多 maxBackoff（基础冷却本身更长时不缩短）。
+func backoff(base time.Duration, streak int) time.Duration {
+	d := base
+	for i := 1; i < streak && d < maxBackoff; i++ {
+		d *= 2
+	}
+	return max(base, min(d, maxBackoff))
+}
+
 // recordLatency 记一次成功的普通请求耗时（不含过质询、重试），用于给出口排序。
 func (h *Health) recordLatency(siteID, routeID string, d time.Duration) {
 	if h == nil || siteID == "" || d <= 0 {
@@ -413,9 +465,13 @@ func (h *Health) Latency(siteID, routeID string) (time.Duration, bool) {
 	return sample.avg, true
 }
 
-// orderByLatency 原地排序：直连最先；其余有实测延迟的按从低到高，没测过的排在后面并保持配置顺序。
+// orderByLatency 原地排序：直连最先；其余有实测延迟的按从低到高，没测过的排在后面并保持配置顺序；
+// 连续失败被轮换的出口（含直连）排最后。
 func (h *Health) orderByLatency(siteID string, routes []Route) {
 	rank := func(route Route) (int, time.Duration) {
+		if h.Rotated(siteID, route.ID) {
+			return 3, 0
+		}
 		if route.ID == Direct {
 			return 0, 0
 		}
@@ -442,7 +498,7 @@ func (h *Health) reset(routeID string) {
 	}
 }
 
-// RateLimitedRoutes 站点当前因 429 处于冷却的出口数（任意路径范围）。非零时调度器拉长轮询间隔，
+// RateLimitedRoutes 站点当前因 429 / 拦截处于冷却、且未被轮换的出口数（任意路径范围）。非零时调度器拉长轮询间隔，
 // 免得回退到下一个出口后仍按原节奏请求，把出口一个个都轮封。
 func (h *Health) RateLimitedRoutes(siteID string) int {
 	if h == nil || siteID == "" {
@@ -453,7 +509,8 @@ func (h *Health) RateLimitedRoutes(siteID string) int {
 	now := h.now()
 	routes := map[string]bool{}
 	for key, until := range h.until {
-		if key.site == siteID && until.After(now) {
+		// 已轮换到链尾的出口冷却期间不会再被请求，不用为它放慢节奏。
+		if key.site == siteID && until.After(now) && h.streak[latencyKey{site: siteID, route: key.route}] < rotateAfter {
 			routes[key.route] = true
 		}
 	}
@@ -538,6 +595,10 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		return nil, errAllCooling(soonest)
 	}
 	for _, id := range skipped {
+		if c.Health.Rotated(c.SiteID, id) {
+			// 连续失败已被轮换下去：备用出口就是当前的正常出口，不算降级。
+			continue
+		}
 		// 首选出口还在冷却（被限流 / 拦截 / 连不上）：本轮能成功也只是靠备用出口，算降级。
 		fetch.NoteDegraded(ctx, "出口 "+id+" 冷却中")
 	}
@@ -554,6 +615,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		resp, err = c.attempt(ctx, session, req, route)
 		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && (isTransientGateway(resp) || fetch.IsEmptyPage(resp))) {
 			fetch.NoteRoute(ctx, route.ID)
+			cooler.Health.succeed(c.SiteID, route.ID)
 			return resp, nil
 		}
 		if req.NoFallback {
@@ -576,6 +638,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 				}
 				if err == nil && resp != nil && !fetch.IsCloudflareBlock(resp) && !isTransientGateway(resp) {
 					fetch.NoteRoute(ctx, route.ID)
+					cooler.Health.succeed(c.SiteID, route.ID)
 				}
 			}
 			return resp, err
@@ -749,17 +812,28 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 	if ctx.Err() != nil {
 		return "", false
 	}
+	reason, ok := c.classifyFailure(req, route, resp, err)
+	if ok {
+		c.Health.fail(c.SiteID, route.ID)
+	}
+	return reason, ok
+}
+
+// classifyFailure 判断失败能否换出口并按原因冷却该出口；同站点连续失败时冷却逐次翻倍（见 backoff）。
+func (c *Client) classifyFailure(req *fetch.Request, route Route, resp *fetch.Response, err error) (string, bool) {
+	streak := c.Health.failures(c.SiteID, route.ID) + 1
+	cool := func(key coolKey, d time.Duration) { c.Health.cool(key, backoff(d, streak)) }
 	var rateLimit *fetch.RateLimitError
 	if errors.As(err, &rateLimit) {
 		// 站点拒绝了请求、未处理：任何方法都可换线。
 		wait := cmp.Or(rateLimit.RetryAfter, c.RateLimitCooldown, defaultRateLimitCooldown)
-		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), wait)
+		cool(limitKey(c.SiteID, route.ID, req.URL), wait)
 		return "rate limited", true
 	}
 	var blocked *fetch.BlockedError
 	if errors.As(err, &blocked) {
 		// 反爬墙按 IP 拦截：该出口对这个站点冷却，换下一个出口；调度器按限流同样放慢节奏。
-		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
+		cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
 		return "blocked by " + blocked.Kind, true
 	}
 	if isConnectError(err) {
@@ -767,16 +841,16 @@ func (c *Client) fallbackReason(ctx context.Context, req *fetch.Request, route R
 		if proxyFault(route, err) {
 			key.scope = ""
 		}
-		c.Health.cool(key, connectCooldown)
+		cool(key, connectCooldown)
 		return "connect failed", true
 	}
 	if idempotent(req.Method) && (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) {
-		c.Health.cool(coolKey{site: c.SiteID, route: route.ID, scope: hostOf(req.URL)}, challengeCooldown)
+		cool(coolKey{site: c.SiteID, route: route.ID, scope: hostOf(req.URL)}, challengeCooldown)
 		return "cloudflare blocked", true
 	}
 	if err == nil && idempotent(req.Method) && fetch.IsEmptyPage(resp) {
 		// GET 拿到空白文档：源站按 IP 丢弃了请求（LowEndRack），按拦截处理。
-		c.Health.cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
+		cool(limitKey(c.SiteID, route.ID, req.URL), cmp.Or(c.RateLimitCooldown, defaultRateLimitCooldown))
 		return "blocked by empty page", true
 	}
 	if idempotent(req.Method) && isTransientGateway(resp) {
