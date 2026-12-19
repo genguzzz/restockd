@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -151,8 +152,9 @@ func (r *Registry) Apply(settings Settings) {
 	}
 }
 
-// Routes 实现 Pool：站点指定了出口则严格按其列表（都不可用时报错，不偷偷回落直连——
+// Routes 实现 Pool：站点指定了出口则只用其列表里的出口（都不可用时报错，不偷偷回落直连——
 // 站点往往正是因为直连被封才指定代理）；未指定时按默认列表，默认列表为空即直连。
+// 顺序：列表里有直连时直连最先，其余出口按到该站点的实测延迟从低到高（见 Health.orderByLatency）。
 func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 	r.mu.RLock()
 	chain := preferred
@@ -186,6 +188,7 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 		}
 		return []Route{r.directRoute()}, nil
 	}
+	r.health.orderByLatency(siteID, routes)
 	return routes, nil
 }
 
@@ -311,10 +314,30 @@ func (r *Registry) route(id string) (Route, bool, error) {
 // 限流按「站点 + 出口 + 路径前缀」冷却（站点往往只封部分页面，如 usvps24 封下单页但库存接口照常）。
 // 过期条目在读写时顺手删除。
 type Health struct {
-	mu    sync.Mutex
-	until map[coolKey]time.Time
-	now   func() time.Time
+	mu      sync.Mutex
+	until   map[coolKey]time.Time
+	latency map[latencyKey]latencySample
+	now     func() time.Time
 }
+
+// latencyKey 站点 + 出口：同一出口到不同商家的延迟差别很大。
+type latencyKey struct {
+	site  string
+	route string
+}
+
+// latencySample 指数滑动平均的请求耗时与最后一次测量时间。
+type latencySample struct {
+	avg time.Duration
+	at  time.Time
+}
+
+const (
+	// latencyWeight 新样本在滑动平均里的权重。
+	latencyWeight = 0.3
+	// latencyTTL 超过这么久没测到的延迟视为未知（出口线路会变）。
+	latencyTTL = time.Hour
+)
 
 // coolKey 冷却范围；site 为空表示连接冷却，scope 为空表示整个出口。
 type coolKey struct {
@@ -325,7 +348,7 @@ type coolKey struct {
 
 // NewHealth 创建冷却表。
 func NewHealth() *Health {
-	return &Health{until: map[coolKey]time.Time{}, now: time.Now}
+	return &Health{until: map[coolKey]time.Time{}, latency: map[latencyKey]latencySample{}, now: time.Now}
 }
 
 func (h *Health) cooling(keys ...coolKey) time.Duration {
@@ -359,6 +382,53 @@ func (h *Health) cool(key coolKey, d time.Duration) {
 	if until := now.Add(d); until.After(h.until[key]) {
 		h.until[key] = until
 	}
+}
+
+// recordLatency 记一次成功的普通请求耗时（不含过质询、重试），用于给出口排序。
+func (h *Health) recordLatency(siteID, routeID string, d time.Duration) {
+	if h == nil || siteID == "" || d <= 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := latencyKey{site: siteID, route: routeID}
+	now := h.now()
+	if old, ok := h.latency[key]; ok && now.Sub(old.at) < latencyTTL {
+		d = time.Duration(float64(old.avg)*(1-latencyWeight) + float64(d)*latencyWeight)
+	}
+	h.latency[key] = latencySample{avg: d, at: now}
+}
+
+// Latency 出口到站点的平均请求耗时；没测过或已过期时 ok 为 false。
+func (h *Health) Latency(siteID, routeID string) (time.Duration, bool) {
+	if h == nil {
+		return 0, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sample, ok := h.latency[latencyKey{site: siteID, route: routeID}]
+	if !ok || h.now().Sub(sample.at) >= latencyTTL {
+		return 0, false
+	}
+	return sample.avg, true
+}
+
+// orderByLatency 原地排序：直连最先；其余有实测延迟的按从低到高，没测过的排在后面并保持配置顺序。
+func (h *Health) orderByLatency(siteID string, routes []Route) {
+	rank := func(route Route) (int, time.Duration) {
+		if route.ID == Direct {
+			return 0, 0
+		}
+		if d, ok := h.Latency(siteID, route.ID); ok {
+			return 1, d
+		}
+		return 2, 0
+	}
+	slices.SortStableFunc(routes, func(a, b Route) int {
+		ga, da := rank(a)
+		gb, db := rank(b)
+		return cmp.Or(cmp.Compare(ga, gb), cmp.Compare(da, db))
+	})
 }
 
 // reset 清除某出口的全部冷却（代理地址变更后旧 IP 的封禁不再适用）。
@@ -574,7 +644,11 @@ func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch
 	if route.Chrome != nil && (c.PreferChrome || (c.Browser != nil && session != nil && session.Cookie(cfClearance) != "")) {
 		httpClient = route.Chrome
 	}
+	started := time.Now()
 	resp, err := httpClient.Do(ctx, session, req)
+	if err == nil && resp != nil && resp.StatusCode < 400 && !fetch.IsCloudflareBlock(resp) && !req.ThirdParty {
+		c.Health.recordLatency(c.SiteID, route.ID, time.Since(started))
+	}
 	if (fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp)) && session != nil {
 		if stale := session.Cookie(cfClearance); stale != "" {
 			// 失效或不匹配的 cf_clearance（站点改了 Cloudflare 规则、换了出口 IP 或浏览器升级）会被直接拦截，

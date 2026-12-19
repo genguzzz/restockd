@@ -227,7 +227,7 @@ const submit = async () => {
             </n-space>
           </n-radio-group>
         </n-form-item>
-        <n-form-item label="出口优先级" feedback="按选择顺序排优先级，连接失败或被限流时自动换下一个；留空用「设置 → 出口」的默认优先级">
+        <n-form-item label="出口" feedback="只用选中的出口：直连最先，其余按到该站点的实测延迟从低到高（没测过的按选择顺序排后），连接失败或被限流时自动换下一个；留空用「设置 → 出口」的默认出口">
           <n-select v-model:value="form.egress" multiple :options="egressSelectOptions" filterable placeholder="使用默认出口" />
         </n-form-item>
         <n-form-item

@@ -99,7 +99,7 @@ const remove = (proxy: EgressProxy) => {
       <n-button size="small" type="primary" secondary @click="openEdit()">添加代理</n-button>
     </template>
     <n-alert type="default" :show-icon="false" class="card-note">
-      站点按优先级使用出口（直连也是一个出口）：连接失败或被站点限流（429）时自动换下一个，并暂时冷却出问题的出口
+      站点按顺序使用出口（直连也是一个出口）：直连最先，其余按到该站点的实测延迟从低到高排；连接失败或被站点限流（429）时自动换下一个，并暂时冷却出问题的出口
       （限流只对被限的页面生效）。下单等非幂等请求只在连接未建立时换出口，避免重复提交。站点可在「站点 → 出口优先级」单独指定。
     </n-alert>
 
@@ -151,7 +151,7 @@ const remove = (proxy: EgressProxy) => {
     </n-text>
 
     <n-form label-placement="top" size="small" style="margin-top: 12px">
-      <n-form-item label="默认出口优先级" feedback="未单独指定出口的站点使用；按选择顺序排优先级，留空即只用直连">
+      <n-form-item label="默认出口" feedback="未单独指定出口的站点使用；直连最先，其余按实测延迟排（没测过的按选择顺序），留空即只用直连">
         <n-select v-model:value="model.default" multiple filterable :options="options" placeholder="直连" />
       </n-form-item>
       <n-form-item label="禁止用于轮询的出口" feedback="库存轮询一律跳过这些出口（站点优先级里有也跳过，跳完为空时用默认优先级，再空则直连）；登录、锁单照常可用。适合流量贵的机器和经它中转的出口">

@@ -266,15 +266,15 @@ func TestRegistryRoutes(t *testing.T) {
 		t.Fatalf("no preference and no default means direct: %v %v", ids(routes), err)
 	}
 	routes, _ = registry.Routes("s", []string{"dmit", "off", Direct, "dmit"})
-	if got := ids(routes); len(got) != 2 || got[0] != "dmit" || got[1] != Direct {
-		t.Fatalf("explicit chain must keep order, drop disabled and duplicates: %v", got)
+	if got := ids(routes); len(got) != 2 || got[0] != Direct || got[1] != "dmit" {
+		t.Fatalf("explicit chain must put direct first, drop disabled and duplicates: %v", got)
 	}
 	if _, err := registry.Routes("s", []string{"off", "missing"}); !errors.Is(err, ErrNoEgress) {
 		t.Fatalf("explicit chain with nothing usable must fail rather than leak to direct: %v", err)
 	}
 	registry.Apply(Settings{Proxies: []Proxy{{ID: "dmit", URL: "socks5://127.0.0.1:10820", Enabled: true}}, Default: []string{"dmit", Direct}})
 	routes, _ = registry.Routes("s", nil)
-	if got := ids(routes); len(got) != 2 || got[0] != "dmit" {
+	if got := ids(routes); len(got) != 2 || got[1] != "dmit" {
 		t.Fatalf("default chain must apply to sites without their own: %v", got)
 	}
 	a, _ := registry.Routes("x", []string{"dmit"})
@@ -749,7 +749,7 @@ func TestRegistryExpandsGroups(t *testing.T) {
 	for _, route := range routes {
 		ids = append(ids, route.ID)
 	}
-	if strings.Join(ids, ",") != "n1,n3,a,direct" {
+	if strings.Join(ids, ",") != "direct,n1,n3,a" {
 		t.Fatalf("got %v", ids)
 	}
 	if route, err := r.Route("sub-x"); err != nil || route.ID != "n1" {
@@ -818,7 +818,7 @@ func TestPollRoutesSkipExcludedExits(t *testing.T) {
 		{[]string{"dmit", "zouter"}, "zouter"},
 		{[]string{"cox-lv", "dmit"}, ""}, // site's own exits all excluded -> error, never a silent switch
 		{nil, Direct},
-		{[]string{"zouter", Direct}, "zouter," + Direct},
+		{[]string{"zouter", Direct}, Direct + ",zouter"},
 	}
 	for _, c := range cases {
 		routes, err := registry.PollRoutes("s", c.preferred)
@@ -835,5 +835,50 @@ func TestPollRoutesSkipExcludedExits(t *testing.T) {
 	// Non-poll requests (login, orders) still use the excluded exits.
 	if routes, _ := registry.Routes("s", []string{"dmit", "zouter"}); joinIDs(routes) != "dmit,zouter" {
 		t.Errorf("Routes must be unaffected: %s", joinIDs(routes))
+	}
+}
+
+func TestRoutesOrderByLatency(t *testing.T) {
+	health := NewHealth()
+	now := time.Unix(1_800_000_000, 0)
+	health.now = func() time.Time { return now }
+	r := NewRegistry(nil, time.Second, health)
+	r.Apply(Settings{Proxies: []Proxy{
+		{ID: "a", URL: "socks5://127.0.0.1:1", Enabled: true},
+		{ID: "b", URL: "socks5://127.0.0.1:2", Enabled: true},
+		{ID: "c", URL: "socks5://127.0.0.1:3", Enabled: true},
+		{ID: "d", URL: "socks5://127.0.0.1:4", Enabled: true},
+	}})
+	order := func(site string, chain ...string) string {
+		routes, err := r.Routes(site, chain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(routes))
+		for _, route := range routes {
+			ids = append(ids, route.ID)
+		}
+		return strings.Join(ids, ",")
+	}
+	if got := order("s", "a", "b", Direct, "c"); got != "direct,a,b,c" {
+		t.Fatalf("no measurements: direct first, rest in configured order; got %s", got)
+	}
+	health.recordLatency("s", "c", 100*time.Millisecond)
+	health.recordLatency("s", "b", 300*time.Millisecond)
+	health.recordLatency("s", Direct, 900*time.Millisecond)
+	health.recordLatency("other", "a", time.Millisecond)
+	if got := order("s", "a", "b", Direct, "c", "d"); got != "direct,c,b,a,d" {
+		t.Fatalf("measured exits by latency, unmeasured after in configured order; got %s", got)
+	}
+	// The average moves towards new samples: b drops below c.
+	for range 5 {
+		health.recordLatency("s", "b", 10*time.Millisecond)
+	}
+	if got := order("s", "c", "b"); got != "b,c" {
+		t.Fatalf("got %s", got)
+	}
+	now = now.Add(latencyTTL)
+	if got := order("s", "c", "b"); got != "c,b" {
+		t.Fatalf("expired measurements fall back to configured order; got %s", got)
 	}
 }
