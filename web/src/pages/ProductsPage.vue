@@ -4,7 +4,7 @@
 // 访客与普通用户复用同一页面（publicMode）：数据来自脱敏的 /api/public/products，没有锁单 / 关注规则 / 屏蔽 / 刷新 /
 // 详情抽屉，操作区换成「关注」（普通用户补货时 Telegram 推送；访客点了去登录）。
 import { useIsMobile } from '@/composables/useIsMobile'
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   NButton,
@@ -284,6 +284,42 @@ watch(
   () => [route.query, sortBy.value, view.value, grouped.value],
   () => {
     renderLimit.value = RENDER_STEP
+  },
+  { deep: true },
+)
+// 表格分页：状态要放在响应式对象里（写成模板内联对象时每次重渲染都会重置，选「200 / 页」不生效）；
+// 每页条数记在 localStorage，筛选 / 排序变化回到第一页
+const PAGE_SIZE_KEY = 'restockd.products.pageSize'
+const readPageSize = (): number => {
+  try {
+    const saved = Number(localStorage.getItem(PAGE_SIZE_KEY))
+    return [50, 100, 200].includes(saved) ? saved : 50
+  } catch {
+    return 50
+  }
+}
+const tablePagination = reactive({
+  page: 1,
+  pageSize: readPageSize(),
+  showSizePicker: true,
+  pageSizes: [50, 100, 200],
+  onUpdatePage: (page: number) => {
+    tablePagination.page = page
+  },
+  onUpdatePageSize: (size: number) => {
+    tablePagination.pageSize = size
+    tablePagination.page = 1
+    try {
+      localStorage.setItem(PAGE_SIZE_KEY, String(size))
+    } catch {
+      // 忽略
+    }
+  },
+})
+watch(
+  () => [route.query, sortBy.value],
+  () => {
+    tablePagination.page = 1
   },
   { deep: true },
 )
@@ -777,7 +813,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
             :row-key="rowKey"
             :row-props="rowProps"
             :scroll-x="1140"
-            :pagination="{ pageSize: 50, showSizePicker: true, pageSizes: [50, 100, 200] }"
+            :pagination="tablePagination"
             size="small"
             :bordered="false"
           />
