@@ -33,6 +33,8 @@ import type {
   ProxySubscription,
   ProxySubscriptionInput,
   AdminUser,
+  FeedbackItem,
+  UserSiteFollow,
   TopFollowedProduct,
   UserUsageStats,
   LoginStart,
@@ -107,6 +109,16 @@ export const userApi = {
   follow: (siteId: string, productId: string) => http.post<UserSub>('/api/user/subs', { site_id: siteId, product_id: productId }),
   unfollow: (siteId: string, productId: string) => http.del<Ok>(`/api/user/subs/${encodeURIComponent(siteId)}/${encodeURIComponent(productId)}`),
   test: () => http.post<Ok>('/api/user/test'),
+  /** 关注整个站点（站点内任一商品补货都推送），与 bot /sites 同一份数据 */
+  sites: () => http.get<UserSiteFollow[]>('/api/user/sites'),
+  followSite: (siteId: string) => http.post<Ok>('/api/user/sites', { site_id: siteId }),
+  unfollowSite: (siteId: string) => http.del<Ok>(`/api/user/sites/${encodeURIComponent(siteId)}`),
+}
+
+/** 管理员：经公开 bot 收到的用户反馈 */
+export const feedbackApi = {
+  list: () => http.get<{ items: FeedbackItem[]; open: number }>('/api/feedback'),
+  setHandled: (id: number, handled: boolean) => http.put<Ok>(`/api/feedback/${id}`, { handled }),
 }
 
 /** 管理员：普通用户管理 */

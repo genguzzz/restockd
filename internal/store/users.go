@@ -299,6 +299,9 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_subs WHERE user_id=?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_site_subs WHERE user_id=?`, id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id=?`, id)
 	if err != nil {
 		return err
@@ -422,9 +425,174 @@ func (s *Store) SubCounts(ctx context.Context) (map[ProductKey]int, error) {
 // SiteHasFollowers 站点是否有普通用户关注的商品。
 func (s *Store) SiteHasFollowers(ctx context.Context, siteID string) (bool, error) {
 	var one int
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM user_subs WHERE site_id=? LIMIT 1`, siteID).Scan(&one)
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM user_subs WHERE site_id=? UNION ALL SELECT 1 FROM user_site_subs WHERE site_id=? LIMIT 1`, siteID, siteID).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// ---- 站点关注与反馈（v7） ----
+
+// migrateSiteSubsAndFeedback 用户关注整个站点（站点内任一商品补货都推送）；用户经 bot 提交的反馈。
+func migrateSiteSubsAndFeedback(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS user_site_subs (
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	site_id TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	PRIMARY KEY(user_id, site_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_site_subs_site ON user_site_subs(site_id);
+CREATE TABLE IF NOT EXISTS feedback (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	tg_id INTEGER NOT NULL,
+	tg_username TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL DEFAULT '',
+	user_id TEXT NOT NULL DEFAULT '',
+	text TEXT NOT NULL DEFAULT '',
+	has_media INTEGER NOT NULL DEFAULT 0,
+	handled INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at)`)
+	return err
+}
+
+// ToggleSiteSub 关注 / 取消关注整个站点，返回操作后的状态；关注数超过 limit 返回 ErrSubLimit。
+func (s *Store) ToggleSiteSub(ctx context.Context, userID, siteID string, limit int) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM user_site_subs WHERE user_id=? AND site_id=?`, userID, siteID)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return false, nil
+	}
+	return true, s.AddSiteSub(ctx, userID, siteID, limit)
+}
+
+// AddSiteSub 关注整个站点（已关注不报错）；上限检查与插入是同一条语句。
+func (s *Store) AddSiteSub(ctx context.Context, userID, siteID string, limit int) error {
+	if limit <= 0 {
+		limit = 1 << 30
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO user_site_subs(user_id, site_id, created_at)
+SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM user_site_subs WHERE user_id=?) < ?
+ON CONFLICT(user_id, site_id) DO NOTHING`, userID, siteID, time.Now().UnixMilli(), userID, limit)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var one int
+		if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM user_site_subs WHERE user_id=? AND site_id=?`, userID, siteID).Scan(&one); err == nil {
+			return nil
+		}
+		return ErrSubLimit
+	}
+	return nil
+}
+
+// RemoveSiteSub 取消关注站点。
+func (s *Store) RemoveSiteSub(ctx context.Context, userID, siteID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM user_site_subs WHERE user_id=? AND site_id=?`, userID, siteID)
+	return err
+}
+
+// UserSiteSubs 用户关注的站点 ID（集合）。
+func (s *Store) UserSiteSubs(ctx context.Context, userID string) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT site_id, created_at FROM user_site_subs WHERE user_id=?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = time.UnixMilli(at).UTC()
+	}
+	return out, rows.Err()
+}
+
+// SiteSubRecipients 关注了整个站点、可推送的用户。
+func (s *Store) SiteSubRecipients(ctx context.Context, siteID string) ([]domain.SubRecipient, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id, u.tg_id FROM user_site_subs s JOIN users u ON u.id=s.user_id
+WHERE s.site_id=? AND u.disabled=0 AND u.notify=1 AND u.tg_blocked=0`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.SubRecipient{}
+	for rows.Next() {
+		var r domain.SubRecipient
+		if err := rows.Scan(&r.UserID, &r.TelegramID); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Feedback 一条用户反馈。
+type Feedback struct {
+	ID               int64     `json:"id"`
+	TelegramID       int64     `json:"telegram_id"`
+	TelegramUsername string    `json:"telegram_username,omitempty"`
+	Name             string    `json:"name"`
+	UserID           string    `json:"user_id,omitempty"`
+	Text             string    `json:"text"`
+	HasMedia         bool      `json:"has_media"`
+	Handled          bool      `json:"handled"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+// AddFeedback 记一条反馈，返回 ID。
+func (s *Store) AddFeedback(ctx context.Context, f Feedback) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO feedback(tg_id, tg_username, name, user_id, text, has_media, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		f.TelegramID, f.TelegramUsername, f.Name, f.UserID, f.Text, f.HasMedia, time.Now().UnixMilli())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// RecentFeedbackCount 某 Telegram 用户在 since 之后提交的反馈数（防刷）。
+func (s *Store) RecentFeedbackCount(ctx context.Context, tgID int64, since time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM feedback WHERE tg_id=? AND created_at >= ?`, tgID, since.UnixMilli()).Scan(&n)
+	return n, err
+}
+
+// ListFeedback 最近的反馈（新的在前）。
+func (s *Store) ListFeedback(ctx context.Context, limit int) ([]Feedback, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, tg_id, tg_username, name, user_id, text, has_media, handled, created_at FROM feedback ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Feedback{}
+	for rows.Next() {
+		var f Feedback
+		var at int64
+		if err := rows.Scan(&f.ID, &f.TelegramID, &f.TelegramUsername, &f.Name, &f.UserID, &f.Text, &f.HasMedia, &f.Handled, &at); err != nil {
+			return nil, err
+		}
+		f.CreatedAt = time.UnixMilli(at).UTC()
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// SetFeedbackHandled 标记反馈已处理 / 未处理。
+func (s *Store) SetFeedbackHandled(ctx context.Context, id int64, handled bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE feedback SET handled=? WHERE id=?`, handled, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

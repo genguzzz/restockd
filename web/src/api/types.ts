@@ -851,3 +851,23 @@ export interface PublicBotStatus {
   username?: string
   queue?: number
 }
+
+export interface UserSiteFollow {
+  site_id: string
+  site_name: string
+  created_at: string
+  /** 站点已停用时为 false（关注保留，期间不推送） */
+  available: boolean
+}
+
+export interface FeedbackItem {
+  id: number
+  telegram_id: number
+  telegram_username?: string
+  name: string
+  user_id?: string
+  text: string
+  has_media: boolean
+  handled: boolean
+  created_at: string
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,11 @@ func (s *Server) userRoutes() {
 	s.mux.HandleFunc("POST /api/user/subs", s.userAuth(s.handleUserSubscribe))
 	s.mux.HandleFunc("DELETE /api/user/subs/{site_id}/{product_id}", s.userAuth(s.handleUserUnsubscribe))
 	s.mux.HandleFunc("POST /api/user/test", s.userAuth(s.handleUserTest))
+	s.mux.HandleFunc("GET /api/user/sites", s.userAuth(s.handleUserSites))
+	s.mux.HandleFunc("POST /api/user/sites", s.userAuth(s.handleUserFollowSite))
+	s.mux.HandleFunc("DELETE /api/user/sites/{site_id}", s.userAuth(s.handleUserUnfollowSite))
+	s.mux.HandleFunc("GET /api/feedback", s.auth(s.handleListFeedback))
+	s.mux.HandleFunc("PUT /api/feedback/{id}", s.auth(s.handleUpdateFeedback))
 	s.mux.HandleFunc("GET /api/public/products", s.handlePublicProducts)
 	// admin
 	s.mux.HandleFunc("GET /api/users", s.auth(s.handleListUsers))
@@ -402,6 +408,98 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteUser(r.Context(), r.PathValue("id")); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---- site follows (whole site: any product restock pushes) ----
+
+type userSiteDTO struct {
+	SiteID    string    `json:"site_id"`
+	SiteName  string    `json:"site_name"`
+	CreatedAt time.Time `json:"created_at"`
+	// Available false when the site was disabled (follow kept, no pushes meanwhile).
+	Available bool `json:"available"`
+}
+
+func (s *Server) handleUserSites(w http.ResponseWriter, r *http.Request, user domain.User) {
+	follows, err := s.store.UserSiteSubs(r.Context(), user.ID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	sites, _, err := s.publicSites(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	names := map[string]string{}
+	for _, site := range sites {
+		names[site.ID] = publicSiteName(site)
+	}
+	out := make([]userSiteDTO, 0, len(follows))
+	for id, at := range follows {
+		name, ok := names[id]
+		out = append(out, userSiteDTO{SiteID: id, SiteName: name, CreatedAt: at, Available: ok})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleUserFollowSite(w http.ResponseWriter, r *http.Request, user domain.User) {
+	var body struct {
+		SiteID string `json:"site_id"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := s.engine.FollowSite(r.Context(), user.ID, body.SiteID); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleUserUnfollowSite(w http.ResponseWriter, r *http.Request, user domain.User) {
+	if err := s.store.RemoveSiteSub(r.Context(), user.ID, r.PathValue("site_id")); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// ---- admin: feedback received by the public bot ----
+
+func (s *Server) handleListFeedback(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListFeedback(r.Context(), min(max(queryInt(r, "limit", 200), 1), 1000))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	open := 0
+	for _, item := range items {
+		if !item.Handled {
+			open++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "open": open})
+}
+
+func (s *Server) handleUpdateFeedback(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	var body struct {
+		Handled bool `json:"handled"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := s.store.SetFeedbackHandled(r.Context(), id, body.Handled); err != nil {
 		writeErr(w, err)
 		return
 	}

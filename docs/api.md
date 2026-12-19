@@ -155,6 +155,10 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 - `POST /api/user/logout`；`GET /api/user/me` → `{"user", "sub_limit", "bot_username"}`；`PUT /api/user/me {"notify": bool}`。
 - `GET /api/user/subs` → `[{id, site_id, product_id, created_at, site_name, product}]`；`POST /api/user/subs {"site_id","product_id"}`
   （只能关注已启用站点的未隐藏商品，超过上限 400）；`DELETE /api/user/subs/{site_id}/{product_id}`；`POST /api/user/test` 发测试推送。
+- `GET /api/user/sites` → `[{site_id, site_name, created_at, available}]`；`POST /api/user/sites {"site_id"}`（关注整个站点，最多 10 个）；
+  `DELETE /api/user/sites/{site_id}`。
+- 管理员：`GET /api/feedback` → `{"items": [{id, telegram_id, telegram_username, name, user_id, text, has_media, handled, created_at}], "open"}`；
+  `PUT /api/feedback/{id} {"handled": bool}`。反馈只经公开 bot 提交（`/feedback` 或深链 `?start=feedback` 之后的下一条消息）。
 - `GET /api/public/products`（无需登录，缓存 30 秒）→ `{"products": [...], "sites": [{id,name}]}`：商品不含配置项、订单状态，链接只保留商家域名。
 - 管理员：`GET /api/users` → `{"users": [... , subs], "bot": {"ready","username","queue"}}`；`PUT /api/users/{id} {"disabled": bool}`；
   `DELETE /api/users/{id}`；`GET /api/public-bot`。设置项 `public_bot: {enabled, token, sub_limit, signup_closed}`（token 打码回传）。

@@ -151,6 +151,29 @@ async function loadFollowed(): Promise<void> {
   const subs = await act(() => userApi.subs())
   if (subs) followed.value = new Set(subs.map((sub) => `${sub.site_id}/${sub.product_id}`))
 }
+// 普通用户：只筛了一个站点时可「关注整个站点」
+const followedSites = ref(new Set<string>())
+async function loadFollowedSites(): Promise<void> {
+  if (role.value !== 'user') return
+  const list = await act(() => userApi.sites())
+  if (list) followedSites.value = new Set(list.map((item) => item.site_id))
+}
+const singleSite = computed(() => (publicMode && role.value === 'user' && siteFilter.value.length === 1 ? siteFilter.value[0]! : ''))
+const siteFollowBusy = ref(false)
+async function toggleSiteFollow(): Promise<void> {
+  const siteId = singleSite.value
+  if (!siteId) return
+  siteFollowBusy.value = true
+  const following = followedSites.value.has(siteId)
+  const ok = await act<unknown>(() => (following ? userApi.unfollowSite(siteId) : userApi.followSite(siteId)))
+  siteFollowBusy.value = false
+  if (!ok) return
+  const next = new Set(followedSites.value)
+  if (following) next.delete(siteId)
+  else next.add(siteId)
+  followedSites.value = next
+  message.success(following ? '已取消关注站点' : `已关注 ${siteNames.value[siteId] ?? siteId}，站点里任何商品补货都通知你`)
+}
 const setFollowed = (product: Product, on: boolean) => {
   const next = new Set(followed.value)
   if (on) next.add(rowKey(product))
@@ -497,6 +520,7 @@ let publicTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   void loadProducts()
   void loadFollowed()
+  void loadFollowedSites()
   // 公开模式没有实时推送：每分钟刷新一次
   if (publicMode)
     publicTimer = setInterval(() => {
@@ -673,6 +697,17 @@ const columns = computed<DataTableColumns<Product>>(() => [
         <div v-if="!isMobile" class="toolbar">
           <n-input v-model:value="keyword" placeholder="搜索商品名称、地区、线路、分类" clearable class="keyword" />
           <n-button v-if="hasExtraFilter" size="small" quaternary @click="resetFilters">清空筛选</n-button>
+          <n-button
+            v-if="singleSite"
+            size="small"
+            :type="followedSites.has(singleSite) ? 'warning' : 'primary'"
+            :secondary="!followedSites.has(singleSite)"
+            :tertiary="followedSites.has(singleSite)"
+            :loading="siteFollowBusy"
+            @click="toggleSiteFollow"
+          >
+            {{ followedSites.has(singleSite) ? '已关注整个站点' : '关注整个站点' }}
+          </n-button>
           <span class="toolbar-right">
             <n-text depth="3" style="font-size: 12px; white-space: nowrap">排序</n-text>
             <n-select v-model:value="sortBy" :options="sortSelectOptions" size="small" class="sort-select" />

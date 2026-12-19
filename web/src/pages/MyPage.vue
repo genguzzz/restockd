@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NSpace, NSpin, NSwitch, NTag, NText, useMessage } from 'naive-ui'
 import { userApi } from '@/api'
-import type { UserSub } from '@/api/types'
+import type { UserSiteFollow, UserSub } from '@/api/types'
 import { resetAuth, userInfo } from '@/composables/useAuth'
 import { useAction } from '@/composables/useAsync'
 import { formatDateTime } from '@/utils/format'
@@ -19,16 +19,18 @@ const router = useRouter()
 
 const me = computed(() => userInfo.value)
 const subs = ref<UserSub[]>([])
+const siteFollows = ref<UserSiteFollow[]>([])
 const loading = ref(true)
 const testing = ref(false)
 const saving = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
-  const [info, list] = await Promise.all([act(() => userApi.me()), act(() => userApi.subs())])
+  const [info, list, sites] = await Promise.all([act(() => userApi.me()), act(() => userApi.subs()), act(() => userApi.sites())])
   loading.value = false
   if (info) userInfo.value = info
   if (list) subs.value = list
+  if (sites) siteFollows.value = sites
 }
 void load()
 
@@ -53,6 +55,14 @@ async function unfollow(sub: UserSub): Promise<void> {
     message.success('已取消关注')
   }
 }
+async function unfollowSite(site: UserSiteFollow): Promise<void> {
+  if (await act(() => userApi.unfollowSite(site.site_id))) {
+    siteFollows.value = siteFollows.value.filter((item) => item.site_id !== site.site_id)
+    message.success('已取消关注站点')
+  }
+}
+const feedbackLink = computed(() => (me.value?.bot_username ? `https://t.me/${me.value.bot_username}?start=feedback` : ''))
+
 async function logout(): Promise<void> {
   await act(() => userApi.logout())
   await resetAuth()
@@ -85,11 +95,29 @@ async function logout(): Promise<void> {
           <div class="row">
             <n-button size="small" :loading="testing" @click="test">发一条测试推送</n-button>
             <a v-if="botLink" :href="botLink" target="_blank" rel="noopener" class="link">打开 @{{ me.bot_username }}</a>
+            <a v-if="feedbackLink" :href="feedbackLink" target="_blank" rel="noopener" class="link">反馈问题</a>
           </div>
         </n-space>
       </n-card>
 
-      <n-card size="small" :title="`已关注 ${subs.length}${me ? ` / ${me.sub_limit}` : ''}`" class="block">
+      <n-card size="small" :title="`关注的站点 ${siteFollows.length} / 10`" class="block">
+        <template #header-extra>
+          <n-text depth="3" class="hint">站点里任何商品补货都通知你</n-text>
+        </template>
+        <n-empty v-if="!siteFollows.length && !loading" size="small" description="在商品页只选一个站点，点「关注整个站点」；或在 bot 里发 /sites" />
+        <div v-for="site in siteFollows" :key="site.site_id" class="sub">
+          <div class="info">
+            <div class="name">{{ site.site_name || site.site_id }}</div>
+            <n-text v-if="!site.available" depth="3" class="hint">站点已停用，暂不会推送</n-text>
+          </div>
+          <div class="actions">
+            <n-text depth="3" class="since">{{ formatDateTime(site.created_at) }}</n-text>
+            <n-button size="tiny" quaternary type="error" @click="unfollowSite(site)">取消关注</n-button>
+          </div>
+        </div>
+      </n-card>
+
+      <n-card size="small" :title="`关注的商品 ${subs.length}${me ? ` / ${me.sub_limit}` : ''}`" class="block">
         <template #header-extra>
           <n-button size="small" secondary @click="router.push({ name: 'products' })">去关注商品</n-button>
         </template>

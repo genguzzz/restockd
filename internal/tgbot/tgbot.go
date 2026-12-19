@@ -66,8 +66,10 @@ func (u User) DisplayName() string {
 
 // Handler reacts to bot updates.
 type Handler interface {
-	// Command is a private-chat text message; command is e.g. "/start" and arg its first argument.
+	// Command is a private-chat text message; command is e.g. "/start" and arg the rest of the text.
 	Command(ctx context.Context, from User, chatID int64, command, arg string)
+	// Message is any other private-chat message (text, or media with an optional caption).
+	Message(ctx context.Context, from User, chatID, messageID int64, text string, hasMedia bool)
 	// Callback is an inline button press; the returned text is shown as a toast (may be empty).
 	Callback(ctx context.Context, from User, chatID, messageID int64, data string) string
 	// Blocked is called when sending to chatID fails with 403 (user stopped the bot).
@@ -189,6 +191,25 @@ func (b *Bot) Send(message Message) bool {
 		b.log.Warn("send queue full, message dropped", "chat", message.ChatID)
 		return false
 	}
+}
+
+// Forward forwards a message (e.g. user feedback with screenshots) to another chat, synchronously.
+func (b *Bot) Forward(ctx context.Context, toChat, fromChat, messageID int64) error {
+	if err := b.limiter.wait(ctx); err != nil {
+		return err
+	}
+	return b.call(ctx, "forwardMessage", map[string]any{"chat_id": toChat, "from_chat_id": fromChat, "message_id": messageID}, nil)
+}
+
+// Command is one entry of the bot's command menu.
+type Command struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+
+// SetCommands sets the command menu shown in Telegram's input field.
+func (b *Bot) SetCommands(ctx context.Context, commands []Command) error {
+	return b.call(ctx, "setMyCommands", map[string]any{"commands": commands}, nil)
 }
 
 // QueueLen is the number of queued messages.
@@ -314,9 +335,13 @@ func (b *Bot) waitChat(ctx context.Context, chatID int64) error {
 type update struct {
 	UpdateID int64 `json:"update_id"`
 	Message  *struct {
-		MessageID int64  `json:"message_id"`
-		From      User   `json:"from"`
-		Text      string `json:"text"`
+		MessageID int64           `json:"message_id"`
+		From      User            `json:"from"`
+		Text      string          `json:"text"`
+		Caption   string          `json:"caption"`
+		Photo     json.RawMessage `json:"photo"`
+		Document  json.RawMessage `json:"document"`
+		Video     json.RawMessage `json:"video"`
 		Chat      struct {
 			ID   int64  `json:"id"`
 			Type string `json:"type"`
@@ -371,7 +396,18 @@ func (b *Bot) dispatch(ctx context.Context, handler Handler, u update) {
 	switch {
 	case u.Message != nil:
 		m := u.Message
-		if m.Chat.Type != "private" || m.From.IsBot || !strings.HasPrefix(m.Text, "/") {
+		if m.Chat.Type != "private" || m.From.IsBot {
+			return
+		}
+		if !strings.HasPrefix(m.Text, "/") {
+			hasMedia := len(m.Photo) > 0 || len(m.Document) > 0 || len(m.Video) > 0
+			text := m.Text
+			if text == "" {
+				text = m.Caption
+			}
+			if text != "" || hasMedia {
+				handler.Message(ctx, m.From, m.Chat.ID, m.MessageID, text, hasMedia)
+			}
 			return
 		}
 		fields := strings.Fields(m.Text)
@@ -379,10 +415,8 @@ func (b *Bot) dispatch(ctx context.Context, handler Handler, u update) {
 		if at := strings.IndexByte(command, '@'); at > 0 {
 			command = command[:at]
 		}
-		arg := ""
-		if len(fields) > 1 {
-			arg = fields[1]
-		}
+		// arg: everything after the command ("/search 洛杉矶 家宽" -> "洛杉矶 家宽")
+		arg := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m.Text), fields[0]))
 		handler.Command(ctx, m.From, m.Chat.ID, command, arg)
 	case u.CallbackQuery != nil:
 		q := u.CallbackQuery

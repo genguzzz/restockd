@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+
 	"encoding/json"
+	"github.com/genguzzz/restockd/internal/tgbot"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -27,11 +29,13 @@ func TestRestockPushToSubscribers(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/getUpdates"):
 			time.Sleep(100 * time.Millisecond)
 			w.Write([]byte(`{"ok":true,"result":[]}`))
-		default:
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
 			mu.Lock()
 			sent = append(sent, body)
 			mu.Unlock()
 			w.Write([]byte(`{"ok":true,"result":{}}`))
+		default:
+			w.Write([]byte(`{"ok":true,"result":true}`))
 		}
 	}))
 	defer tg.Close()
@@ -102,4 +106,125 @@ func TestRestockPushToSubscribers(t *testing.T) {
 	if !strings.Contains(string(markup), "https://shop.test/p1") || !strings.Contains(string(markup), "unsub:") {
 		t.Fatalf("buttons: %s", markup)
 	}
+}
+
+// fakeTG records every Bot API call by method.
+type fakeTG struct {
+	mu    sync.Mutex
+	calls map[string][]map[string]any
+}
+
+func (f *fakeTG) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	switch method {
+	case "getMe":
+		w.Write([]byte(`{"ok":true,"result":{"id":1,"username":"b"}}`))
+		return
+	case "getUpdates":
+		time.Sleep(100 * time.Millisecond)
+		w.Write([]byte(`{"ok":true,"result":[]}`))
+		return
+	}
+	f.mu.Lock()
+	if f.calls == nil {
+		f.calls = map[string][]map[string]any{}
+	}
+	f.calls[method] = append(f.calls[method], body)
+	f.mu.Unlock()
+	w.Write([]byte(`{"ok":true,"result":{}}`))
+}
+
+func (f *fakeTG) count(method string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls[method])
+}
+
+func newBotEngine(t *testing.T) (*Engine, *store.Store, *fakeTG) {
+	t.Helper()
+	fake := &fakeTG{}
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	st, err := store.Open(filepath.Join(t.TempDir(), "b.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e, _ := New(Options{Store: st, TelegramAPI: server.URL})
+	if err := e.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.Stop)
+	settings := e.Settings()
+	settings.PublicBot = PublicBotSettings{Enabled: true, Token: "x"}
+	settings.Telegram.ChatID = "999" // admin chat for feedback
+	if err := e.SaveSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	for e.publicBot() == nil {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return e, st, fake
+}
+
+func TestFeedbackFlowStoresAndForwards(t *testing.T) {
+	e, st, fake := newBotEngine(t)
+	ctx := context.Background()
+	h := botHandler{e: e}
+	from := tgbotUser(55, "carol", "Carol")
+	h.Message(ctx, from, 55, 1, "hello", false) // not in feedback mode: treated as a search, nothing stored
+	h.Command(ctx, from, 55, "/feedback", "")
+	h.Message(ctx, from, 55, 2, "页面打不开", true)
+	items, _ := st.ListFeedback(ctx, 10)
+	if len(items) != 1 || items[0].Text != "页面打不开" || !items[0].HasMedia || items[0].TelegramUsername != "carol" {
+		t.Fatalf("feedback: %+v", items)
+	}
+	if fake.count("forwardMessage") != 1 {
+		t.Fatalf("feedback must be forwarded to the admin chat, got %d", fake.count("forwardMessage"))
+	}
+	h.Message(ctx, from, 55, 3, "second message", false) // feedback mode is one-shot
+	if items, _ := st.ListFeedback(ctx, 10); len(items) != 1 {
+		t.Fatalf("only the message right after /feedback is feedback: %d", len(items))
+	}
+	if err := st.SetFeedbackHandled(ctx, items[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSiteFollowersGetPushed(t *testing.T) {
+	e, st, fake := newBotEngine(t)
+	ctx := context.Background()
+	if err := st.SaveSite(ctx, domain.Site{ID: "s1", Kind: "whmcs", Name: "Shop", Enabled: true, Config: map[string]string{"groups": "g"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := botHandler{e: e}
+	from := tgbotUser(66, "dan", "Dan")
+	if msg := h.Callback(ctx, from, 66, 0, "ts:0:s1"); !strings.Contains(msg, "已关注") {
+		t.Fatalf("follow site via bot: %q", msg)
+	}
+	user, err := st.UserByTelegramID(ctx, 66)
+	if err != nil {
+		t.Fatal("bot follow must create the user (same account as web login)")
+	}
+	if subs, _ := st.UserSiteSubs(ctx, user.ID); len(subs) != 1 {
+		t.Fatalf("site follow stored: %v", subs)
+	}
+	before := fake.count("sendMessage")
+	e.notifySubscribers(domain.Site{ID: "s1", Name: "Shop", Enabled: true}, domain.Event{Type: domain.EventRestock, SiteID: "s1", ProductID: "any"}, domain.Product{ID: "any", Name: "Any"})
+	deadline := time.Now().Add(3 * time.Second)
+	for fake.count("sendMessage") == before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if fake.count("sendMessage") != before+1 {
+		t.Fatalf("site follower must get the restock push")
+	}
+	if msg := h.Callback(ctx, from, 66, 0, "us:s1"); msg != "已取消关注站点" {
+		t.Fatalf("unfollow: %q", msg)
+	}
+}
+
+func tgbotUser(id int64, username, first string) tgbot.User {
+	return tgbot.User{ID: id, Username: username, FirstName: first}
 }

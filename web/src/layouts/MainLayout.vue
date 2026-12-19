@@ -31,6 +31,7 @@ import { useIsMobile } from '@/composables/useIsMobile'
 import { useUpdate } from '@/composables/useUpdate'
 import { authed, role, setAuthed, userInfo } from '@/composables/useAuth'
 import UpdateDialog from '@/components/UpdateDialog.vue'
+import FeedbackButton from '@/components/FeedbackButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -161,6 +162,7 @@ const login = () => void router.push({ name: 'login', query: { redirect: route.f
             </template>
             主题：{{ themeText }}
           </n-tooltip>
+          <feedback-button v-if="role === 'user'" />
           <n-button v-if="authed" quaternary circle title="退出" @click="logout">
             <template #icon><n-icon :component="LogOutOutline" /></template>
           </n-button>

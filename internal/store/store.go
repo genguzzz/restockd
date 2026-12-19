@@ -61,6 +61,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(site_id, product_id, cre
 	migrateUsers,
 	// v5 → v6：用户使用统计（最近活跃、推送数）与按天推送总数。
 	migrateUserStats,
+	// v6 → v7：用户关注整个站点；用户反馈。
+	migrateSiteSubsAndFeedback,
 }
 
 // addColumn 列不存在时补列。

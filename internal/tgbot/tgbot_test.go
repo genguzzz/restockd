@@ -31,6 +31,11 @@ func (r *recorder) Callback(_ context.Context, from User, chatID, messageID int6
 	r.commands = append(r.commands, "cb "+data)
 	return "ok"
 }
+func (r *recorder) Message(_ context.Context, from User, chatID, messageID int64, text string, hasMedia bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.commands = append(r.commands, "msg "+text)
+}
 func (r *recorder) Blocked(chatID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

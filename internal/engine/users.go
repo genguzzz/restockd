@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +73,7 @@ type userHub struct {
 	token    string
 	cancel   context.CancelFunc
 	logins   map[string]*pendingLogin
+	chats    map[int64]*chatState
 	resumes  map[string]*resumeLogin
 	notified map[string]time.Time
 	ready    bool
@@ -121,6 +121,11 @@ func (e *Engine) applyPublicBot(settings PublicBotSettings) {
 			meCancel()
 			if err == nil {
 				e.log.Info("public bot ready", "username", me.Username)
+				cmdCtx, cmdCancel := context.WithTimeout(ctx, 20*time.Second)
+				if err := bot.SetCommands(cmdCtx, botCommands); err != nil {
+					e.log.Warn("public bot set commands", "err", err)
+				}
+				cmdCancel()
 				hub.mu.Lock()
 				hub.ready = hub.bot == bot
 				hub.mu.Unlock()
@@ -366,6 +371,21 @@ func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product
 			e.log.Warn("load subscribers", "site", site.ID, "product", event.ProductID, "err", err)
 			return
 		}
+		// 关注整个站点的用户也收；同时关注了商品的只收一条（商品关注优先，按钮取消的是商品关注）
+		siteFollowers, err := e.store.SiteSubRecipients(ctx, site.ID)
+		if err != nil {
+			e.log.Warn("load site followers", "site", site.ID, "err", err)
+		}
+		seenUser := map[string]bool{}
+		for _, r := range recipients {
+			seenUser[r.UserID] = true
+		}
+		for _, r := range siteFollowers {
+			if !seenUser[r.UserID] {
+				seenUser[r.UserID] = true
+				recipients = append(recipients, r) // SubID 0 = 来自站点关注
+			}
+		}
 		bot := e.publicBot()
 		if bot == nil || len(recipients) == 0 {
 			return
@@ -393,6 +413,9 @@ func (e *Engine) notifySubscribers(site domain.Site, event domain.Event, product
 				continue
 			}
 			buttons := [][]tgbot.Button{{{Text: "🔕 取消关注", Data: "unsub:" + tgbot.FormatID(r.SubID)}}}
+			if r.SubID == 0 {
+				buttons = [][]tgbot.Button{{{Text: "🔕 取消关注站点", Data: "us:" + site.ID}}}
+			}
 			if strings.HasPrefix(product.URL, "https://") || strings.HasPrefix(product.URL, "http://") {
 				buttons = [][]tgbot.Button{{{Text: "🛒 去下单", URL: product.URL}, buttons[0][0]}}
 			}
@@ -440,147 +463,3 @@ func nonEmpty(values ...string) []string {
 	return out
 }
 
-// botHandler 公开 bot 的命令与按钮。
-type botHandler struct{ e *Engine }
-
-func (h botHandler) reply(chatID int64, text string, buttons ...[]tgbot.Button) {
-	if bot := h.e.publicBot(); bot != nil {
-		bot.Send(tgbot.Message{ChatID: chatID, Text: text, Buttons: buttons})
-	}
-}
-
-// siteLink 公开 bot 消息里的站点链接：优先 public_bot.site_url（公开域名），否则服务的 PublicURL。
-func (h botHandler) siteLink(path string) string {
-	base := strings.TrimRight(strings.TrimSpace(h.e.Settings().PublicBot.SiteURL), "/")
-	if base == "" {
-		base = h.e.publicURL
-	}
-	if base == "" {
-		return ""
-	}
-	return base + path
-}
-
-func (h botHandler) Command(ctx context.Context, from tgbot.User, chatID int64, command, arg string) {
-	switch command {
-	case "/start":
-		_ = h.e.store.SetTelegramBlocked(ctx, from.ID, false)
-		if token, ok := strings.CutPrefix(arg, loginStartPrefix); ok && token != "" {
-			h.reply(chatID, "🔐 有人在 restockd 网页上请求用你的 Telegram 账号登录。\n\n如果是你本人刚在网页上点的「Telegram 登录」，请点下面的按钮确认；否则请忽略这条消息。",
-				[]tgbot.Button{{Text: "✅ 确认登录网页", Data: "login:" + token}, {Text: "✖ 不是我", Data: "deny:" + token}})
-			return
-		}
-		h.help(chatID)
-	case "/list":
-		h.list(ctx, from, chatID)
-	case "/mute", "/unmute":
-		user, err := h.e.store.UserByTelegramID(ctx, from.ID)
-		if err != nil {
-			h.reply(chatID, "你还没有登录过 restockd 网页。")
-			return
-		}
-		on := command == "/unmute"
-		_ = h.e.store.SetUserFlag(ctx, user.ID, store.UserNotify, on)
-		if on {
-			h.reply(chatID, "🔔 已开启补货推送。")
-		} else {
-			h.reply(chatID, "🔕 已暂停补货推送，发 /unmute 恢复。")
-		}
-	default:
-		h.help(chatID)
-	}
-}
-
-func (h botHandler) help(chatID int64) {
-	text := "👋 这是 restockd 补货提醒。\n\n在网页上用 Telegram 登录后关注商品，补货时这里会通知你。\n\n/list 我的关注\n/mute 暂停推送　/unmute 恢复推送"
-	if link := h.siteLink("/products"); link != "" {
-		h.reply(chatID, text, []tgbot.Button{{Text: "打开网页", URL: link}})
-		return
-	}
-	h.reply(chatID, text)
-}
-
-func (h botHandler) list(ctx context.Context, from tgbot.User, chatID int64) {
-	user, err := h.e.store.UserByTelegramID(ctx, from.ID)
-	if err != nil {
-		h.reply(chatID, "你还没有登录过 restockd 网页，先在网页上用 Telegram 登录再关注商品。")
-		return
-	}
-	subs, err := h.e.store.ListUserSubs(ctx, user.ID)
-	if err != nil || len(subs) == 0 {
-		h.reply(chatID, "你还没有关注任何商品。")
-		return
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "📋 你关注了 %d 个商品：", len(subs))
-	var buttons [][]tgbot.Button
-	for i, sub := range subs {
-		name := sub.ProductID
-		if product, err := h.e.store.GetProduct(ctx, sub.SiteID, sub.ProductID); err == nil && product.Name != "" {
-			name = product.Name
-		}
-		siteName := sub.SiteID
-		if site, err := h.e.store.GetSite(ctx, sub.SiteID); err == nil && site.Name != "" {
-			siteName = site.Name
-		}
-		fmt.Fprintf(&b, "\n%d. %s · %s", i+1, tgbot.EscapeHTML(siteName), tgbot.EscapeHTML(name))
-		if i < 20 {
-			buttons = append(buttons, []tgbot.Button{{Text: fmt.Sprintf("🔕 取消 %d", i+1), Data: "unsub:" + tgbot.FormatID(sub.ID)}})
-		}
-	}
-	h.reply(chatID, b.String(), buttons...)
-}
-
-func (h botHandler) Callback(ctx context.Context, from tgbot.User, chatID, messageID int64, data string) string {
-	bot := h.e.publicBot()
-	edit := func(text string) {
-		if bot != nil && chatID != 0 && messageID != 0 {
-			bot.Send(tgbot.Message{ChatID: chatID, EditID: messageID, Text: text})
-		}
-	}
-	kind, arg, _ := strings.Cut(data, ":")
-	switch kind {
-	case "login":
-		resumeURL, err := h.e.confirmLogin(ctx, from, arg)
-		if err != nil {
-			msg := err.Error()
-			if errors.Is(err, ErrSignupClosed) {
-				msg = "暂未开放新用户注册"
-			}
-			edit("⚠️ " + tgbot.EscapeHTML(msg))
-			return msg
-		}
-		text := "✅ 已确认登录，回到网页即可（原来的网页会自动登录）。\n\n以后关注的商品补货时会在这里通知你。"
-		if bot != nil && chatID != 0 && messageID != 0 {
-			message := tgbot.Message{ChatID: chatID, EditID: messageID, Text: text}
-			if resumeURL != "" {
-				message.Buttons = [][]tgbot.Button{{{Text: "↩️ 返回网页", URL: resumeURL}}}
-			}
-			bot.Send(message)
-		}
-		return "已登录"
-	case "deny":
-		h.e.denyLogin(arg, "已在 Telegram 里拒绝")
-		edit("已忽略这次登录请求。")
-		return ""
-	case "unsub":
-		id, err := strconv.ParseInt(arg, 10, 64)
-		user, userErr := h.e.store.UserByTelegramID(ctx, from.ID)
-		if err != nil || userErr != nil {
-			return "操作无效"
-		}
-		if _, err := h.e.store.RemoveUserSubByID(ctx, user.ID, id); err != nil {
-			return "已经取消过了"
-		}
-		return "已取消关注"
-	}
-	return ""
-}
-
-func (h botHandler) Blocked(chatID int64) {
-	ctx, cancel := context.WithTimeout(h.e.rootCtx, 5*time.Second)
-	defer cancel()
-	if err := h.e.store.SetTelegramBlocked(ctx, chatID, true); err != nil {
-		h.e.log.Warn("mark telegram blocked", "chat", chatID, "err", err)
-	}
-}
