@@ -68,8 +68,8 @@ const LIVE_DEBOUNCE_MS = 1000
 const VIEW_STORAGE_KEY = 'restockd.products.view'
 const GROUPED_STORAGE_KEY = 'restockd.products.grouped'
 const SORT_STORAGE_KEY = 'restockd.products.sort'
-// URL 里没有 stock 参数时默认只看有货；stock= 空值表示全部
-const DEFAULT_STOCK: StockStatus[] = ['in_stock']
+// URL 里没有 stock 参数时默认显示全部库存状态（卡片分批渲染，全部也不卡）
+const DEFAULT_STOCK: StockStatus[] = []
 // 非管理员（访客 / 普通用户）：只读商品页 + 关注；页面按身份挂载（ProductsRoute 以 role 为 key），这里取一次即可
 const publicMode = role.value !== 'admin'
 const refreshEventTypes: EventType[] = ['restock', 'sold_out', 'new_product', 'price_change']
