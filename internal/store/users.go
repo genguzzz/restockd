@@ -418,3 +418,13 @@ func (s *Store) SubCounts(ctx context.Context) (map[ProductKey]int, error) {
 	}
 	return out, rows.Err()
 }
+
+// SiteHasFollowers 站点是否有普通用户关注的商品。
+func (s *Store) SiteHasFollowers(ctx context.Context, siteID string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM user_subs WHERE site_id=? LIMIT 1`, siteID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}

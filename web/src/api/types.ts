@@ -467,7 +467,8 @@ export interface Settings {
   bark: { enabled: boolean; device_urls: string; group: string; sound: string; icon: string }
   solver: { flaresolverr_url: string; external_url: string; external_token: string; manual_timeout_sec: number }
   /** 无关注站点的降频：无人访问 idle、有人访问 viewer（秒） */
-  polling: { idle_interval_sec: number; viewer_interval_sec: number }
+  /** lazy 打开后无关注的站点才降频；默认关闭，所有站点按自身间隔轮询 */
+  polling: { lazy?: boolean; idle_interval_sec: number; viewer_interval_sec: number }
   /** 出口：登记的代理 + 未单独指定出口的站点使用的默认优先级（Go 可能返回 null，由 settingsApi 统一补齐） */
   /** poll_exclude：不用于库存轮询的出口 / 组（流量贵或经它中转的）；登录、锁单不受影响 */
   egress: { proxies: EgressProxy[]; default: string[]; poll_exclude?: string[] }

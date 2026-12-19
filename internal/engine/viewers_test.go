@@ -66,6 +66,9 @@ func TestOnDemandPolling(t *testing.T) {
 	_ = engine.Start(ctx)
 	defer engine.Stop()
 	engine.Hub().SetNotifiers(nil, nil)
+	lazySettings := engine.Settings()
+	lazySettings.Polling.Lazy = true
+	engine.ApplySettings(lazySettings)
 	lazyState.polls.Store(0)
 	site, err := engine.SaveSite(ctx, domain.Site{ID: "lz", Kind: "fakelazy", Name: "Lazy", BaseURL: "https://lazy.test", Enabled: true, IntervalSec: 1, Config: map[string]string{}})
 	if err != nil {
@@ -163,9 +166,34 @@ func TestSiteIntervalNeverBelowSiteSetting(t *testing.T) {
 	st, _ := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	defer st.Close()
 	engine, _ := New(Options{Store: st})
-	engine.ApplySettings(Settings{Polling: PollingSettings{IdleIntervalSec: 60, ViewerIntervalSec: 30}})
+	engine.ApplySettings(Settings{Polling: PollingSettings{Lazy: true, IdleIntervalSec: 60, ViewerIntervalSec: 30}})
 	runner := &siteRunner{site: domain.Site{ID: "x", IntervalSec: 600}, provider: lazyState}
 	if interval, watched := engine.siteInterval(ctx, runner); watched || interval != 10*time.Minute {
 		t.Fatalf("lazy interval must not undercut the site's own interval, got %s", interval)
+	}
+}
+
+// Default (lazy off): an unwatched site polls at its own interval, not the idle hour.
+func TestSiteIntervalDefaultIsSiteInterval(t *testing.T) {
+	ctx := context.Background()
+	st, _ := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	defer st.Close()
+	engine, _ := New(Options{Store: st})
+	engine.ApplySettings(DefaultSettings())
+	runner := &siteRunner{site: domain.Site{ID: "x", IntervalSec: 60}, provider: lazyState}
+	if interval, _ := engine.siteInterval(ctx, runner); interval != time.Minute {
+		t.Fatalf("unwatched site must poll every minute by default, got %s", interval)
+	}
+	// With lazy on, a site some ordinary user follows still counts as watched.
+	settings := DefaultSettings()
+	settings.Polling.Lazy = true
+	engine.ApplySettings(settings)
+	if interval, watched := engine.siteInterval(ctx, runner); watched || interval != time.Hour {
+		t.Fatalf("lazy unwatched: %s %v", interval, watched)
+	}
+	user, _, _ := st.LoginTelegramUser(ctx, 1, "", "")
+	_, _ = st.AddUserSub(ctx, user.ID, "x", "p", 0)
+	if interval, watched := engine.siteInterval(ctx, runner); !watched || interval != time.Minute {
+		t.Fatalf("followed site must poll at its own interval: %s %v", interval, watched)
 	}
 }

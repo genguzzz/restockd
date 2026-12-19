@@ -108,16 +108,18 @@ func (e *Engine) siteWatched(ctx context.Context, siteID string) bool {
 			return true
 		}
 	}
-	return false
+	followed, err := e.store.SiteHasFollowers(ctx, siteID)
+	return err != nil || followed
 }
 
-// siteInterval 当前应使用的轮询间隔；降频值不会低于站点自身配置。
+// siteInterval 当前应使用的轮询间隔。默认（未开降频）一律按站点自身间隔；开了降频时，无关注的站点按
+// Idle / Viewer 间隔，降频值不会低于站点自身配置。普通用户的关注同样算「有关注」（他们要及时收到推送）。
 func (e *Engine) siteInterval(ctx context.Context, runner *siteRunner) (time.Duration, bool) {
 	base := provider.EffectiveInterval(runner.provider.Meta(), runner.site)
-	if e.siteWatched(ctx, runner.site.ID) {
+	polling := e.Settings().Polling
+	if !polling.Lazy || e.siteWatched(ctx, runner.site.ID) {
 		return base, true
 	}
-	polling := e.Settings().Polling
 	lazy := polling.idle()
 	if e.viewerActive() {
 		lazy = polling.viewer()

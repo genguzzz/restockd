@@ -53,7 +53,7 @@ func meta() provider.Meta {
 		Description:     "智简魔方财务 v8/v9 旧版前台（/cart?fid=&gid=）：自动发现产品类型与区域商品组，监控库存与起价，邮箱登录与锁单（如云悠 yunyoo.cc）",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindImage},
-		DefaultInterval: 120 * time.Second,
+		DefaultInterval: 60 * time.Second,
 		// 目录页直连即可；购物车页（云悠）有 Cloudflare 质询，锁单需要浏览器回落。
 		DefaultFetch: domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{

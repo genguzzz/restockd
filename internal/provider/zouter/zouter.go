@@ -51,7 +51,7 @@ func meta() provider.Meta {
 		Description:     "console.zouter.io（自研控制台 JSON 接口，Cloudflare 保护）：按国家 × 机型抓取云服务器的有货标记与人民币月付起步价",
 		Caps:            provider.Capabilities{Catalog: true, ProductRefresh: true, Order: true, Coupon: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile, solver.KindImage},
-		DefaultInterval: 2 * time.Minute,
+		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchFlareSolverr,
 		ConfigFields: []provider.Field{
 			{Key: configCountries, Label: "只看这些国家", Type: provider.FieldList, Placeholder: "HK,JP", Help: "国家代码（HK / JP / DE / US / SG …）；留空为站点列出的全部国家"},

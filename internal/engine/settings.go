@@ -99,9 +99,12 @@ func (s SolverSettings) manualTimeout() time.Duration {
 }
 
 // PollingSettings 无关注站点的降频策略；0 表示使用默认值。
+// PollingSettings 轮询策略。默认每个站点都按自身间隔轮询（新站点通常 1 分钟）；Lazy 打开后，没有关注
+// （管理员关注规则或普通用户关注）的站点才降频到 IdleInterval / ViewerInterval，用于节省流量。
 type PollingSettings struct {
-	IdleIntervalSec   int `json:"idle_interval_sec"`
-	ViewerIntervalSec int `json:"viewer_interval_sec"`
+	Lazy              bool `json:"lazy"`
+	IdleIntervalSec   int  `json:"idle_interval_sec"`
+	ViewerIntervalSec int  `json:"viewer_interval_sec"`
 }
 
 func (p PollingSettings) idle() time.Duration {
