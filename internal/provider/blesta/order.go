@@ -132,30 +132,62 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 	}
 	values := htmlutil.FormValues(checkout)
 	values.Set("agree_tos", cmp.Or(checkout.Find(`input[name="agree_tos"]`).AttrOr("value", ""), "true"))
+	// 结算表单提交后订单可能已经建好：之后的任何错误都不能重试，否则每次重试多下一单
+	// （2026-12-19 VPS.Taxi 因此一次锁了 3 单），统一包装 ErrOrderRejected。
+	// 结算前记下已有订单号：结算后无论页面报什么，都以订单历史里有没有新单为准。
+	known, snapErr := p.orderNumbers(ctx, env)
+	out, err := p.checkout(ctx, env, spec, cart, checkout, values, quote)
+	if snapErr == nil {
+		if placed, ok := p.newOrder(ctx, env, known); ok {
+			if err == nil {
+				out.OrderID = placed.OrderID
+				return out, nil
+			}
+			// 页面报错但订单已经建好（VPS.Taxi：结算后的支付方式页提示要选支付方式）：按成功处理，人去付款。
+			placed.Total = quote.Total
+			placed.Message = "order placed; site page said: " + err.Error()
+			return placed, nil
+		}
+	}
+	return out, err
+}
+
+// checkout 提交结算表单（及其后的支付方式页），返回结果。
+func (p *Provider) checkout(ctx context.Context, env provider.Env, spec domain.OrderSpec, cart *page, checkout *goquery.Selection, values url.Values, quote domain.Quote) (domain.OrderResult, error) {
 	result, err := p.post(ctx, env, cart.url(), checkout.AttrOr("action", ""), values)
 	if err != nil {
-		return domain.OrderResult{}, fmt.Errorf("checkout: %w", err)
+		return domain.OrderResult{}, fmt.Errorf("%w: checkout: %w", provider.ErrOrderRejected, err)
 	}
-	// 有的配置在结算后让选支付方式（或再确认一次）：选好再提交，最多两轮。
+	// 结算后停在选支付方式页：已经有账单号就算下单成功，留给人去付款；
+	// 只有指定了网关（或还没出账单，比如结算前要先选支付方式）才代选并提交，最多两轮。
 	for range 2 {
 		form := gatewayForm(result.doc)
 		if form == nil {
 			break
 		}
+		gateway := pickGateway(form, spec.Gateway)
+		if gateway == "" && invoicePattern.MatchString(result.url()) {
+			break
+		}
 		values := htmlutil.FormValues(form)
-		if gateway := pickGateway(form, spec.Gateway); gateway != "" {
+		if gateway != "" {
 			values.Set(gatewayField(form), gateway)
 		}
 		if form.Find(`input[name="agree_tos"]`).Length() > 0 {
 			values.Set("agree_tos", cmp.Or(form.Find(`input[name="agree_tos"]`).AttrOr("value", ""), "true"))
 		}
-		result, err = p.post(ctx, env, result.url(), form.AttrOr("action", result.url()), values)
+		next, err := p.post(ctx, env, result.url(), form.AttrOr("action", result.url()), values)
 		if err != nil {
-			return domain.OrderResult{}, fmt.Errorf("checkout payment step: %w", err)
+			return domain.OrderResult{}, fmt.Errorf("%w: checkout payment step (%s): %w", provider.ErrOrderRejected, result.url(), err)
 		}
+		if invoicePattern.MatchString(result.url()) && !invoicePattern.MatchString(next.url()) && errorText(next.doc) != "" {
+			// 已出账单、只是代选网关失败：订单还在，按成功返回原付款页。
+			break
+		}
+		result = next
 	}
 	if message := errorText(result.doc); message != "" && !strings.Contains(result.url(), "/pay") && !strings.Contains(result.url(), "/invoice") {
-		return domain.OrderResult{}, fmt.Errorf("order rejected by site: %s", message)
+		return domain.OrderResult{}, fmt.Errorf("%w: %s", provider.ErrOrderRejected, message)
 	}
 	out := domain.OrderResult{Total: quote.Total, PayURL: result.url()}
 	if m := invoicePattern.FindStringSubmatch(result.url()); m != nil {
@@ -164,7 +196,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 		out.InvoiceID = m[1]
 	}
 	if out.InvoiceID == "" && strings.Contains(result.url(), "/order/cart") {
-		return domain.OrderResult{}, fmt.Errorf("checkout did not leave the cart (%s): %s", result.url(), cmp.Or(errorText(result.doc), cartSummary(result.doc)))
+		return domain.OrderResult{}, fmt.Errorf("%w: checkout did not leave the cart (%s): %s", provider.ErrOrderRejected, result.url(), cmp.Or(errorText(result.doc), cartSummary(result.doc)))
 	}
 	out.Message = "order placed: " + htmlutil.CleanText(result.doc.Find("title").First().Text())
 	return out, nil
@@ -203,6 +235,93 @@ func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, cart *pag
 		return nil, provider.ErrSessionExpired
 	}
 	return nil, fmt.Errorf("checkout form not found on cart page (%s): %s", cart.url(), cmp.Or(errorText(cart.doc), cartSummary(cart.doc)))
+}
+
+// orderNumbers 订单历史（/order/orders/）里已有的订单号。
+func (p *Provider) orderNumbers(ctx context.Context, env provider.Env) (map[string]bool, error) {
+	orders, err := p.get(ctx, env, "/order/orders/")
+	if err != nil {
+		return nil, err
+	}
+	if !loggedIn(orders.doc) {
+		return nil, provider.ErrSessionExpired
+	}
+	known := map[string]bool{}
+	for _, row := range orderRows(orders.doc) {
+		known[row.number] = true
+	}
+	return known, nil
+}
+
+type orderRow struct {
+	number, status, invoice string
+}
+
+// orderRows 解析订单历史表：列按表头（Order # / Status / Invoice #）定位。
+func orderRows(doc *goquery.Document) []orderRow {
+	table := doc.Find("table#orders").First()
+	cols := map[string]int{}
+	table.Find("thead th").Each(func(i int, th *goquery.Selection) {
+		switch label := strings.ToLower(htmlutil.CleanText(th.Text())); {
+		case strings.HasPrefix(label, "order"):
+			cols["number"] = i
+		case strings.HasPrefix(label, "status"):
+			cols["status"] = i
+		case strings.HasPrefix(label, "invoice"):
+			cols["invoice"] = i
+		}
+	})
+	if _, ok := cols["number"]; !ok {
+		return nil
+	}
+	var rows []orderRow
+	table.Find("tbody tr").Each(func(_ int, tr *goquery.Selection) {
+		cells := tr.Children()
+		cell := func(key string) string {
+			i, ok := cols[key]
+			if !ok {
+				return ""
+			}
+			return htmlutil.CleanText(cells.Eq(i).Text())
+		}
+		if number := cell("number"); number != "" {
+			rows = append(rows, orderRow{number: number, status: cell("status"), invoice: cell("invoice")})
+		}
+	})
+	return rows
+}
+
+// newOrder 订单历史里不在 known 中的最新订单（列表按下单时间倒序），连同账单付款链接。
+func (p *Provider) newOrder(ctx context.Context, env provider.Env, known map[string]bool) (domain.OrderResult, bool) {
+	orders, err := p.get(ctx, env, "/order/orders/")
+	if err != nil {
+		return domain.OrderResult{}, false
+	}
+	for _, row := range orderRows(orders.doc) {
+		if known[row.number] || strings.EqualFold(row.status, "canceled") {
+			continue
+		}
+		out := domain.OrderResult{OrderID: row.number, PayURL: p.baseURL + "/client/invoices/", Message: "order placed: " + row.number + " " + row.status}
+		if invoices, err := p.get(ctx, env, "/client/invoices/"); err == nil && row.invoice != "" {
+			invoices.doc.Find("tr").EachWithBreak(func(_ int, tr *goquery.Selection) bool {
+				if htmlutil.CleanText(tr.Children().First().Text()) != row.invoice {
+					return true
+				}
+				if href, ok := tr.Find(`a[href*="/pay/method/"]`).First().Attr("href"); ok {
+					out.PayURL = htmlutil.Resolve(p.baseURL+"/", href)
+					if m := invoicePattern.FindStringSubmatch(href); m != nil {
+						out.InvoiceID = m[1]
+					}
+				}
+				return false
+			})
+		}
+		if out.InvoiceID == "" {
+			out.InvoiceID = row.invoice
+		}
+		return out, true
+	}
+	return domain.OrderResult{}, false
 }
 
 var (

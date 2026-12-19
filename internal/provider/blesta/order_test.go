@@ -31,6 +31,23 @@ type fakeShop struct {
 	removes   int
 	// ajaxCheckout 购物车页不带结算表单，由 cart.js 从 /order/signup/index/order 拉（VPS.Taxi 实测 2026-12-19）。
 	ajaxCheckout bool
+	// gatewayStep 结算后停在支付方式页，不选网关提交也会建单但页面报错（VPS.Taxi 实测 2026-12-19）。
+	gatewayStep bool
+	orders      []string // 订单历史里的订单号，新的在前
+	hideOrders  bool     // 订单历史不显示任何订单
+}
+
+func (s *fakeShop) ordersPage() string {
+	var b strings.Builder
+	b.WriteString(`<html><body>` + logoutForm + `<table id="orders"><thead><tr><th>Plan</th><th>Order #</th><th>Status</th><th>Invoice #</th><th>Total</th></tr></thead><tbody>`)
+	for i, number := range s.orders {
+		if s.hideOrders {
+			break
+		}
+		fmt.Fprintf(&b, `<tr><td>…</td><td>%s</td><td>Accepted</td><td>INV-%d</td><td>$3.99</td></tr>`, number, 5000+len(s.orders)-i)
+	}
+	b.WriteString(`</tbody></table></body></html>`)
+	return b.String()
 }
 
 const logoutForm = `<form method="post" action="/client/logout"><input type="hidden" name="_csrf_token" value="c"></form>`
@@ -77,6 +94,20 @@ func (s *fakeShop) handler(t *testing.T) http.Handler {
 		case r.URL.Path == "/order/cart/index/order":
 			fmt.Fprint(w, s.cartPage())
 			s.removed = false
+		case r.URL.Path == "/order/orders/":
+			fmt.Fprint(w, s.ordersPage())
+		case r.URL.Path == "/client/invoices/":
+			fmt.Fprintf(w, `<html><body>`+logoutForm+`<table id="invoices"><tbody><tr><td>INV-%d</td><td><a href="/client/pay/method/%d/">Pay</a></td></tr></tbody></table></body></html>`, 5000+len(s.orders), 4000+len(s.orders))
+		case r.URL.Path == "/order/checkout/index/order" && r.Method == http.MethodPost && s.gatewayStep:
+			r.ParseForm()
+			if r.PostForm.Get("set_vars") != "" {
+				fmt.Fprint(w, `<html><body>`+logoutForm+`<form method="post" action="/order/checkout/index/order"><input type="hidden" name="_csrf_token" value="c"><input type="radio" name="gateway" value="10"> Alipay <input type="radio" name="gateway" value="3"> Crypto</form></body></html>`)
+				return
+			}
+			s.checkouts++
+			s.cart = nil
+			s.orders = append([]string{fmt.Sprintf("6b2677%d", len(s.orders))}, s.orders...)
+			fmt.Fprint(w, `<html><body>`+logoutForm+`<div class="alert alert-danger">× You must select a method of payment in order to continue.</div></body></html>`)
 		case r.URL.Path == "/order/signup/index/order":
 			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
 				t.Errorf("signup fragment without XHR header")
@@ -201,6 +232,30 @@ func TestPlaceOrderAjaxCheckoutForm(t *testing.T) {
 	}
 	if shop.checkouts != 1 || result.InvoiceID != "4321" {
 		t.Fatalf("result %+v checkouts=%d", result, shop.checkouts)
+	}
+}
+
+func TestPlaceOrderReconcilesWithOrderHistory(t *testing.T) {
+	shop := &fakeShop{loggedIn: true, inStock: true, gatewayStep: true, orders: []string{"6b2600old"}}
+	p, env, done := newOrderEnv(t, shop)
+	defer done()
+	result, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "12", Cycle: domain.CycleMonthly, Hostname: "vps1.example.org", Qty: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shop.checkouts != 1 || result.OrderID != "6b26771" || result.InvoiceID != "4002" || !strings.HasSuffix(result.PayURL, "/client/pay/method/4002/") {
+		t.Fatalf("result %+v checkouts=%d", result, shop.checkouts)
+	}
+}
+
+// 结算后报错且订单历史里没有新单：包装成 ErrOrderRejected，引擎不重试（重试会重复下单）。
+func TestPlaceOrderCheckoutErrorIsPermanent(t *testing.T) {
+	shop := &fakeShop{loggedIn: true, inStock: true, gatewayStep: true, hideOrders: true}
+	p, env, done := newOrderEnv(t, shop)
+	defer done()
+	_, err := p.PlaceOrder(context.Background(), env, domain.OrderSpec{ProductID: "12", Cycle: domain.CycleMonthly, Hostname: "vps1.example.org", Qty: 1})
+	if !errors.Is(err, provider.ErrOrderRejected) {
+		t.Fatalf("want ErrOrderRejected, got %v", err)
 	}
 }
 
