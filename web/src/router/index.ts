@@ -37,7 +37,7 @@ router.beforeEach(async (to) => {
   if (current === 'admin') return true
   // 访客和普通用户打开首页直接看商品；其它管理页要管理员登录
   if (to.name === 'dashboard') return { name: 'products' }
-  return { name: 'login', query: { redirect: to.fullPath, admin: '1' } }
+  return { name: 'login', query: { redirect: to.fullPath } }
 })
 
 setUnauthorizedHandler(() => {

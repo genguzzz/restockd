@@ -17,7 +17,14 @@ const redirectTarget = (fallback: string) =>
   typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//') ? route.query.redirect : fallback
 
 // ---- 管理员 ----
-const showAdmin = ref(route.query.admin === '1')
+// 管理员登录默认隐藏：2 秒内连点 5 下 logo 才出现
+const showAdmin = ref(false)
+let taps: number[] = []
+const tapLogo = () => {
+  const now = Date.now()
+  taps = [...taps.filter((at) => now - at < 2000), now]
+  if (taps.length >= 5) showAdmin.value = true
+}
 const password = ref('')
 const { loading, run: login } = useAsync(() => authApi.login(password.value))
 const submit = async () => {
@@ -83,7 +90,7 @@ function poll(token: string, expiresAt: number): void {
 <template>
   <div class="login">
     <n-card class="card" :bordered="false">
-      <div class="brand"><span class="logo">R</span> restockd</div>
+      <div class="brand"><span class="logo" @click="tapLogo">R</span> restockd</div>
       <n-text depth="3">VPS 补货监控</n-text>
 
       <div class="section">
@@ -99,32 +106,20 @@ function poll(token: string, expiresAt: number): void {
         <n-alert v-else-if="tgState === 'error'" type="warning" :show-icon="false" class="status">{{ tgError }}</n-alert>
       </div>
 
-      <div class="public-links">
-        <n-text depth="3">无需登录：</n-text>
-        <router-link :to="{ name: 'products' }">商品</router-link>
-        <router-link :to="{ name: 'restocks' }">补货统计</router-link>
-        <router-link :to="{ name: 'sla' }">可用性</router-link>
-      </div>
-
-      <n-divider style="margin: 16px 0 8px" />
-      <n-button v-if="!showAdmin" text size="small" class="admin-toggle" @click="showAdmin = true">管理员登录</n-button>
-      <n-form v-else @submit.prevent="submit">
+      <template v-if="showAdmin">
+        <n-divider style="margin: 16px 0 8px" />
+        <n-form @submit.prevent="submit">
         <n-form-item label="管理员密码" :show-feedback="false">
-          <n-input v-model:value="password" type="password" show-password-on="click" placeholder="管理员密码" autofocus @keyup.enter="submit" />
+            <n-input v-model:value="password" type="password" show-password-on="click" placeholder="管理员密码" autofocus @keyup.enter="submit" />
         </n-form-item>
-        <n-button block :loading="loading" :disabled="!password" style="margin-top: 12px" @click="submit">管理员登录</n-button>
-      </n-form>
+          <n-button block :loading="loading" :disabled="!password" style="margin-top: 12px" @click="submit">管理员登录</n-button>
+        </n-form>
+      </template>
     </n-card>
   </div>
 </template>
 
 <style scoped>
-.public-links {
-  display: flex;
-  gap: 12px;
-  margin-top: 14px;
-  font-size: 13px;
-}
 .login {
   min-height: 100vh;
   display: flex;
@@ -149,9 +144,6 @@ function poll(token: string, expiresAt: number): void {
 .status {
   font-size: 13px;
 }
-.admin-toggle {
-  opacity: 0.7;
-}
 .brand {
   display: flex;
   align-items: center;
@@ -170,5 +162,7 @@ function poll(token: string, expiresAt: number): void {
   background: #18a058;
   color: #fff;
   font-size: 17px;
+  cursor: default;
+  user-select: none;
 }
 </style>
