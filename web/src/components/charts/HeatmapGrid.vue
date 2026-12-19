@@ -114,10 +114,13 @@ const pad = (n: number) => String(n).padStart(2, '0')
   height: 8px;
   max-width: 34px;
   border-radius: 0 3px 3px 0;
-  flex: none;
+  flex: 0 1 auto; /* the bar gives way so 3–4 digit totals stay on one line */
+  min-width: 2px;
 }
 .sum em {
   font-style: normal;
+  white-space: nowrap;
+  flex: none;
 }
 .legend {
   display: flex;

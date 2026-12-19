@@ -27,8 +27,9 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach(async (to) => {
-  if (to.meta.public) return true
-  if (await probeAuth()) return true
+  // 公开页也要先确认登录态：登录用户刷新公开页应看到完整内容，而不是访客版
+  const signedIn = await probeAuth()
+  if (signedIn || to.meta.public) return true
   // 访客打开首页直接看补货统计；其它管理页要先登录
   if (to.name === 'dashboard') return { name: 'restocks' }
   return { name: 'login', query: { redirect: to.fullPath } }
