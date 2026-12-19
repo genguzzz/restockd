@@ -168,7 +168,7 @@ const siteFilter = computed<string[]>({
   set: (value) => setQuery({ site: value.length ? value.join(',') : undefined, cat: undefined }),
 })
 const stockFilter = computed<string[]>({
-  get: () => listParam(route.query.stock) ?? (publicMode ? [] : DEFAULT_STOCK),
+  get: () => listParam(route.query.stock) ?? DEFAULT_STOCK,
   set: (value) => setQuery({ stock: value.join(',') }),
 })
 const regionFilter = computed<string[]>({
@@ -274,8 +274,45 @@ const visibleProducts = computed<Product[]>(() => {
   return sortProducts(filtered, sortBy.value, siteNames.value)
 })
 
-const groupedSections = computed(() => groupProducts(visibleProducts.value, siteNames.value))
-const showGrouped = computed(() => grouped.value && view.value === 'cards' && groupedSections.value.length > 1)
+// 渐进渲染：一次只渲染前 RENDER_STEP 张卡片，滚到底部再加一批（上千张卡片一次性渲染会卡顿）。
+// 分组模式按组顺序累计截断，组标题上的「有货 x / 总数」仍按完整数据计。筛选变化时回到第一批。
+const RENDER_STEP = 60
+const renderLimit = ref(RENDER_STEP)
+const renderedProducts = computed(() => visibleProducts.value.slice(0, renderLimit.value))
+const hasMore = computed(() => visibleProducts.value.length > renderLimit.value)
+watch(
+  () => [route.query, sortBy.value, view.value, grouped.value],
+  () => {
+    renderLimit.value = RENDER_STEP
+  },
+  { deep: true },
+)
+const sentinel = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | null = null
+watch(sentinel, (el) => {
+  observer?.disconnect()
+  if (!el) return
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && hasMore.value) renderLimit.value += RENDER_STEP
+    },
+    { rootMargin: '600px' },
+  )
+  observer.observe(el)
+})
+const allSections = computed(() => groupProducts(visibleProducts.value, siteNames.value))
+const groupedSections = computed(() => {
+  let budget = renderLimit.value
+  const out = []
+  for (const sec of allSections.value) {
+    if (budget <= 0) break
+    const items = sec.items.slice(0, budget)
+    budget -= items.length
+    out.push({ ...sec, items })
+  }
+  return out
+})
+const showGrouped = computed(() => grouped.value && view.value === 'cards' && allSections.value.length > 1)
 const toggleSection = (key: string) => {
   collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
 }
@@ -407,10 +444,14 @@ onMounted(() => {
   void loadProducts()
   void loadFollowed()
   // 公开模式没有实时推送：每分钟刷新一次
-  if (publicMode) publicTimer = setInterval(() => void loadProducts(), 60_000)
+  if (publicMode)
+    publicTimer = setInterval(() => {
+      if (!document.hidden) void loadProducts() // 后台标签页不刷新
+    }, 60_000)
 })
 onBeforeUnmount(() => {
   if (publicTimer) clearInterval(publicTimer)
+  observer?.disconnect()
   if (keywordTimer) clearTimeout(keywordTimer)
   if (liveTimer) clearTimeout(liveTimer)
 })
@@ -676,7 +717,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
           <!-- 平铺卡片视图 -->
           <div v-else-if="view === 'cards'" class="grid-cards">
             <n-card
-              v-for="product in visibleProducts"
+              v-for="product in renderedProducts"
               :key="rowKey(product)"
               size="small"
               :hoverable="!publicMode"
@@ -736,9 +777,13 @@ const columns = computed<DataTableColumns<Product>>(() => [
             :row-key="rowKey"
             :row-props="rowProps"
             :scroll-x="1140"
+            :pagination="{ pageSize: 50, showSizePicker: true, pageSizes: [50, 100, 200] }"
             size="small"
             :bordered="false"
           />
+          <div v-if="view === 'cards' && hasMore" ref="sentinel" class="more">
+            <n-text depth="3">已显示 {{ renderLimit }} / {{ visibleProducts.length }}，继续滚动加载…</n-text>
+          </div>
         </n-spin>
       </main>
     </div>
@@ -798,6 +843,12 @@ const columns = computed<DataTableColumns<Product>>(() => [
   display: flex;
   gap: 8px;
   align-items: center;
+}
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 24px;
+  font-size: 12px;
 }
 .sort-select {
   width: 168px;
