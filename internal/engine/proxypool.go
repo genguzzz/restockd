@@ -53,7 +53,7 @@ func (e *Engine) composeEgress(base egress.Settings) egress.Settings {
 		return base
 	}
 	exits, groups := e.proxyPool.Exits()
-	out := egress.Settings{Proxies: slices.Clone(base.Proxies), Default: base.Default, Groups: map[string][]string{}}
+	out := egress.Settings{Proxies: slices.Clone(base.Proxies), Default: base.Default, PollExclude: base.PollExclude, Groups: map[string][]string{}}
 	for _, exit := range exits {
 		out.Proxies = append(out.Proxies, egress.Proxy{ID: exit.ID, Name: exit.Name, URL: exit.URL, Enabled: exit.Enabled})
 	}

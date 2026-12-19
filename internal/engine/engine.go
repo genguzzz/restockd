@@ -241,6 +241,11 @@ func (e *Engine) clientFor(site domain.Site) fetch.Client {
 // 多任务并行时按 routeIndex % len(routes) 轮转主出口（代理数 >= 任务数时 1 对 1，代理少时均分），
 // 其余出口保留为有序回退链；返回客户端与分配的主出口 ID。
 func (e *Engine) clientForEgress(site domain.Site, preferred []string, routeIndex int) (fetch.Client, string) {
+	return e.buildEgressClient(site, preferred, routeIndex, false)
+}
+
+// buildEgressClient poll=true 时按 PollRoutes 选出口（剔除设置里禁止轮询的出口）。
+func (e *Engine) buildEgressClient(site domain.Site, preferred []string, routeIndex int, poll bool) (fetch.Client, string) {
 	e.mu.RLock()
 	flare := e.flare
 	e.mu.RUnlock()
@@ -249,6 +254,9 @@ func (e *Engine) clientForEgress(site domain.Site, preferred []string, routeInde
 		pool = site.Egress
 	}
 	routes, err := e.egress.Routes(site.ID, pool)
+	if poll {
+		routes, err = e.egress.PollRoutes(site.ID, pool)
+	}
 	if err != nil {
 		return errClient{err: err}, ""
 	}

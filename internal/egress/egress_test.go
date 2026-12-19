@@ -791,3 +791,43 @@ func TestAnubisChallengeSolvedOnSameRoute(t *testing.T) {
 		t.Fatal("a solved challenge must not cool the route")
 	}
 }
+
+func TestPollRoutesSkipExcludedExits(t *testing.T) {
+	registry := NewRegistry(nil, time.Second, nil)
+	registry.Apply(Settings{
+		Proxies: []Proxy{
+			{ID: "dmit", URL: "socks5://127.0.0.1:1", Enabled: true},
+			{ID: "cox-lv", URL: "socks5://127.0.0.1:2", Enabled: true},
+			{ID: "zouter", URL: "socks5://127.0.0.1:3", Enabled: true},
+		},
+		Default:     []string{"dmit", Direct},
+		PollExclude: []string{"dmit", "relayed"},
+		Groups:      map[string][]string{"relayed": {"cox-lv"}},
+	})
+	joinIDs := func(routes []Route) string {
+		out := []string{}
+		for _, route := range routes {
+			out = append(out, route.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct {
+		preferred []string
+		want      string
+	}{
+		{[]string{"dmit", "zouter"}, "zouter"},
+		{[]string{"cox-lv", "dmit"}, Direct}, // all excluded -> default minus excluded
+		{nil, Direct},
+		{[]string{"zouter", Direct}, "zouter," + Direct},
+	}
+	for _, c := range cases {
+		routes, err := registry.PollRoutes("s", c.preferred)
+		if err != nil || joinIDs(routes) != c.want {
+			t.Errorf("PollRoutes(%v) = %s, %v; want %s", c.preferred, joinIDs(routes), err, c.want)
+		}
+	}
+	// Non-poll requests (login, orders) still use the excluded exits.
+	if routes, _ := registry.Routes("s", []string{"dmit", "zouter"}); joinIDs(routes) != "dmit,zouter" {
+		t.Errorf("Routes must be unaffected: %s", joinIDs(routes))
+	}
+}

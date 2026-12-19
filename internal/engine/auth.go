@@ -38,6 +38,16 @@ func (e *Engine) prepare(ctx context.Context, site domain.Site, accountID string
 
 // prepareWithEgress 组装调用环境，并为并行任务按 routeIndex 分配对应主出口（返回主出口 ID）。
 func (e *Engine) prepareWithEgress(ctx context.Context, site domain.Site, accountID string, egressPool []string, routeIndex int) (*call, string, error) {
+	return e.prepareCall(ctx, site, accountID, egressPool, routeIndex, false)
+}
+
+// preparePoll 库存轮询用的调用环境：出口剔除设置里禁止轮询的出口（egress.poll_exclude）。
+func (e *Engine) preparePoll(ctx context.Context, site domain.Site) (*call, error) {
+	c, _, err := e.prepareCall(ctx, site, site.MonitorAccount, nil, 0, true)
+	return c, err
+}
+
+func (e *Engine) prepareCall(ctx context.Context, site domain.Site, accountID string, egressPool []string, routeIndex int, poll bool) (*call, string, error) {
 	inst, err := e.providerFor(site)
 	if err != nil {
 		return nil, "", err
@@ -51,7 +61,7 @@ func (e *Engine) prepareWithEgress(ctx context.Context, site domain.Site, accoun
 	if err != nil {
 		return nil, "", err
 	}
-	client, primaryEgress := e.clientForEgress(site, egressPool, routeIndex)
+	client, primaryEgress := e.buildEgressClient(site, egressPool, routeIndex, poll)
 	c.env.Site, c.env.Account = site, c.account
 	c.env.Client = client
 	c.env.Solver = e.currentSolver()

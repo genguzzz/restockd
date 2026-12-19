@@ -469,7 +469,8 @@ export interface Settings {
   /** 无关注站点的降频：无人访问 idle、有人访问 viewer（秒） */
   polling: { idle_interval_sec: number; viewer_interval_sec: number }
   /** 出口：登记的代理 + 未单独指定出口的站点使用的默认优先级（Go 可能返回 null，由 settingsApi 统一补齐） */
-  egress: { proxies: EgressProxy[]; default: string[] }
+  /** poll_exclude：不用于库存轮询的出口 / 组（流量贵或经它中转的）；登录、锁单不受影响 */
+  egress: { proxies: EgressProxy[]; default: string[]; poll_exclude?: string[] }
   /** 下单标记有效期（小时），同时是手动锁单的防重复窗口 */
   orders: { mark_hours: number }
   /** 账号巡检间隔（分钟），0 关闭 */

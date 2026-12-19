@@ -54,6 +54,9 @@ type Settings struct {
 	Default []string `json:"default"`
 	// Groups 出口组（代理订阅整组）：优先级里出现组 ID 时按顺序展开成组内出口。由节点池运行时注入，不保存。
 	Groups map[string][]string `json:"-"`
+	// PollExclude 不用于库存轮询的出口 / 出口组 ID（如流量贵的机器、经它中转的出口）。轮询时从站点与默认
+	// 优先级里剔除；登录、锁单等其它请求不受影响。直连不能排除。
+	PollExclude []string `json:"poll_exclude,omitempty"`
 }
 
 // Route 一个可用出口。
@@ -83,6 +86,7 @@ type Registry struct {
 	proxies       map[string]Proxy
 	groups        map[string][]string
 	defaults      []string
+	pollExclude   []string
 	clients       map[string]fetch.Client
 	chromeClients map[string]fetch.Client
 }
@@ -132,6 +136,7 @@ func (r *Registry) Apply(settings Settings) {
 	r.proxies = proxies
 	r.groups = settings.Groups
 	r.defaults = append([]string(nil), settings.Default...)
+	r.pollExclude = append([]string(nil), settings.PollExclude...)
 	clearances := r.clearances
 	r.mu.Unlock()
 	if r.health != nil {
@@ -182,6 +187,45 @@ func (r *Registry) Routes(siteID string, preferred []string) ([]Route, error) {
 		return []Route{r.directRoute()}, nil
 	}
 	return routes, nil
+}
+
+// PollRoutes 库存轮询用的出口：同 Routes，但剔除 PollExclude 里的出口（组按成员展开）。站点列表剔除后
+// 为空时退回默认列表（同样剔除），再为空则直连——轮询宁可走直连，也不走被禁止的出口。
+func (r *Registry) PollRoutes(siteID string, preferred []string) ([]Route, error) {
+	r.mu.RLock()
+	excluded := map[string]bool{}
+	for _, id := range r.expandGroups(r.pollExclude) {
+		if id != Direct {
+			excluded[id] = true
+		}
+	}
+	defaults := r.defaults
+	r.mu.RUnlock()
+	if len(excluded) == 0 {
+		return r.Routes(siteID, preferred)
+	}
+	filter := func(routes []Route) []Route {
+		kept := routes[:0:0]
+		for _, route := range routes {
+			if !excluded[route.ID] {
+				kept = append(kept, route)
+			}
+		}
+		return kept
+	}
+	for _, chain := range [][]string{preferred, defaults} {
+		if len(chain) == 0 {
+			continue
+		}
+		routes, err := r.Routes(siteID, chain)
+		if err != nil && !errors.Is(err, ErrNoEgress) {
+			return nil, err
+		}
+		if kept := filter(routes); len(kept) > 0 {
+			return kept, nil
+		}
+	}
+	return []Route{r.directRoute()}, nil
 }
 
 // expandGroups 把组 ID 按顺序展开成组内出口（调用方持读锁）；未知 ID 原样保留，由 route 判断。

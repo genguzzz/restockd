@@ -144,7 +144,7 @@ func (e *Engine) PollProduct(ctx context.Context, siteID, productID string) (Pro
 	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	started := time.Now()
-	c, err := e.prepare(pollCtx, site, site.MonitorAccount)
+	c, err := e.preparePoll(pollCtx, site)
 	if err != nil {
 		return ProductPollResult{}, err
 	}
@@ -303,7 +303,7 @@ func (e *Engine) pollSite(ctx context.Context, runner *siteRunner, prevFailures 
 		return 0, err
 	}
 	var catalog domain.Catalog
-	c, err := e.prepare(ctx, site, site.MonitorAccount)
+	c, err := e.preparePoll(ctx, site)
 	if err == nil {
 		c.env.Watched = watchedProducts(watches)
 		// 只有声明「库存需登录」的站点才在无 Cookie 时预先登录；公开库存先直接拉。

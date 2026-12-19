@@ -37,6 +37,13 @@ const { isBusy, track } = useBusy()
 const results = ref<Record<string, EgressTestResult>>({})
 // 默认优先级可选：表单里（可能未保存）的自建代理 + 订阅整组与节点
 const options = computed(() => egressOptions(mergeProxyExits(exits.value, model.value.proxies)))
+const pollOptions = options // 直连即使选上也会被服务端忽略
+const pollExclude = computed<string[]>({
+  get: () => model.value.poll_exclude ?? [],
+  set: (value) => {
+    model.value.poll_exclude = value
+  },
+})
 const groupCount = computed(() => exits.value.filter((exit) => exit.kind === 'group').length)
 
 const resultText = (result: EgressTestResult): string => {
@@ -146,6 +153,9 @@ const remove = (proxy: EgressProxy) => {
     <n-form label-placement="top" size="small" style="margin-top: 12px">
       <n-form-item label="默认出口优先级" feedback="未单独指定出口的站点使用；按选择顺序排优先级，留空即只用直连">
         <n-select v-model:value="model.default" multiple filterable :options="options" placeholder="直连" />
+      </n-form-item>
+      <n-form-item label="禁止用于轮询的出口" feedback="库存轮询一律跳过这些出口（站点优先级里有也跳过，跳完为空时用默认优先级，再空则直连）；登录、锁单照常可用。适合流量贵的机器和经它中转的出口">
+        <n-select v-model:value="pollExclude" multiple filterable :options="pollOptions" placeholder="不限制" />
       </n-form-item>
     </n-form>
 
