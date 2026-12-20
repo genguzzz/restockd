@@ -56,4 +56,25 @@ func TestExportCredentials(t *testing.T) {
 	if len(out.Accounts) != 1 || out.Accounts[0]["password"] != "pw1" || out.Accounts[0]["username"] != "u@x.org" {
 		t.Fatalf("accounts %v", out.Accounts)
 	}
+
+	// delete via export token
+	del := func(auth string) int {
+		req, _ := http.NewRequest(http.MethodDelete, server.http.URL+"/api/export/accounts/a1", nil)
+		req.Header.Set("Authorization", auth)
+		resp, err := server.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if c := del("Bearer wrong"); c != http.StatusNotFound {
+		t.Fatalf("delete with wrong token: %d", c)
+	}
+	if c := del("Bearer ex-tok"); c != http.StatusOK {
+		t.Fatalf("delete: %d", c)
+	}
+	if _, err := server.store.GetAccount(ctx, "a1"); err == nil {
+		t.Fatal("account still exists")
+	}
 }

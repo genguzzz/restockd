@@ -7,9 +7,28 @@ import (
 
 // handleExportCredentials lets mailhub mirror sites and account credentials read-only.
 // It is off unless RESTOCKD_EXPORT_TOKEN is set, and uses that token instead of the admin session.
-func (s *Server) handleExportCredentials(w http.ResponseWriter, r *http.Request) {
+func (s *Server) exportAuthorized(w http.ResponseWriter, r *http.Request) bool {
 	if s.export == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.export)) != 1 {
 		writeError(w, http.StatusNotFound, "not found")
+		return false
+	}
+	return true
+}
+
+// handleExportDeleteAccount lets mailhub remove an account whose mailbox was transferred away (same token as export).
+func (s *Server) handleExportDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.exportAuthorized(w, r) {
+		return
+	}
+	if err := s.engine.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleExportCredentials(w http.ResponseWriter, r *http.Request) {
+	if !s.exportAuthorized(w, r) {
 		return
 	}
 	sites, err := s.store.ListSites(r.Context())

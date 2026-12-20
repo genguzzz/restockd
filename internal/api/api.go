@@ -161,6 +161,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/public/sla", s.handlePublicSLA)
 	s.mux.HandleFunc("GET /api/sla", s.auth(s.handleSLA))
 	s.mux.HandleFunc("GET /api/export/credentials", s.handleExportCredentials)
+	s.mux.HandleFunc("DELETE /api/export/accounts/{id}", s.handleExportDeleteAccount)
 	s.mux.HandleFunc("GET /api/accounts", s.auth(s.handleListAccounts))
 	s.mux.HandleFunc("POST /api/accounts", s.auth(s.handleSaveAccount))
 	s.mux.HandleFunc("PUT /api/accounts/{id}", s.auth(s.handleSaveAccount))
