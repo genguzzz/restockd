@@ -39,6 +39,7 @@ type Server struct {
 	log      *slog.Logger
 	password string
 	secret   []byte
+	export   string
 	static   fs.FS
 	limiter  *loginLimiter
 	public   *publicGate
@@ -61,6 +62,8 @@ type Options struct {
 	Static fs.FS
 	// Updates 版本检查与在线升级；为 nil 时只报告当前版本。
 	Updates *updater.Manager
+	// ExportToken 非空时开放 GET /api/export/credentials（Bearer 鉴权），供 mailhub 只读同步账号凭据。
+	ExportToken string
 }
 
 // New 构造服务并注册路由。会话签名密钥持久化在 settings 表，重启后登录态不失效。
@@ -72,7 +75,7 @@ func New(ctx context.Context, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), users: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
+	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, export: options.ExportToken, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), users: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
 	server.routes()
 	return server, nil
 }
@@ -157,6 +160,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/public/stock-windows", s.handlePublicStockWindows)
 	s.mux.HandleFunc("GET /api/public/sla", s.handlePublicSLA)
 	s.mux.HandleFunc("GET /api/sla", s.auth(s.handleSLA))
+	s.mux.HandleFunc("GET /api/export/credentials", s.handleExportCredentials)
 	s.mux.HandleFunc("GET /api/accounts", s.auth(s.handleListAccounts))
 	s.mux.HandleFunc("POST /api/accounts", s.auth(s.handleSaveAccount))
 	s.mux.HandleFunc("PUT /api/accounts/{id}", s.auth(s.handleSaveAccount))

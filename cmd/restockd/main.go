@@ -137,7 +137,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	if os.Getenv("RESTOCKD_UPDATE_CHECK") != "0" {
 		go checker.Run(ctx)
 	}
-	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static, Updates: updates})
+	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static, Updates: updates, ExportToken: os.Getenv("RESTOCKD_EXPORT_TOKEN")})
 	if err != nil {
 		return err
 	}
