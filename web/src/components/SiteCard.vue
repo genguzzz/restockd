@@ -7,7 +7,7 @@ import type { ProviderMeta, Site } from '@/api/types'
 import { useSiteOps } from '@/composables/useSiteOps'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { formatInterval } from '@/utils/format'
-import { accountsLink, ordersLink, siteProductsLink, slaLink, watchesLink } from '@/utils/links'
+import { siteProductsLink } from '@/utils/links'
 import { fetchModeMeta, metaOf } from '@/utils/labels'
 import ConfirmButton from './ConfirmButton.vue'
 import QuickIntervalButtons from './QuickIntervalButtons.vue'
@@ -48,16 +48,9 @@ const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLa
       </n-space>
       <n-text v-if="egressText" depth="3" class="small">出口：{{ egressText }}</n-text>
       <div class="stats">
-        <span><n-text depth="3">商品 </n-text>{{ site.product_count }}</span>
-        <span><n-text depth="3">有货 </n-text><n-text :type="site.in_stock_count > 0 ? 'success' : 'default'" strong>{{ site.in_stock_count }}</n-text></span>
+        <router-link :to="siteProductsLink(site.id)" class="stat-link" title="查看这个站点的商品"><n-text depth="3">商品 </n-text>{{ site.product_count }}</router-link>
+        <router-link :to="siteProductsLink(site.id, 'in_stock')" class="stat-link" title="只看有货"><n-text depth="3">有货 </n-text><n-text :type="site.in_stock_count > 0 ? 'success' : 'default'" strong>{{ site.in_stock_count }}</n-text></router-link>
         <span><n-text depth="3">上次轮询 </n-text><TimeAgo :value="site.last_poll_at" /></span>
-      </div>
-      <div class="links small">
-        <router-link :to="siteProductsLink(site.id)">商品</router-link>
-        <router-link :to="watchesLink(site.id)">关注</router-link>
-        <router-link :to="ordersLink({ site: site.id })">订单</router-link>
-        <router-link :to="accountsLink(site.id)">账号</router-link>
-        <router-link :to="slaLink(site.id)">可用性</router-link>
       </div>
       <n-text v-if="site.last_error" type="error" class="small">
         <n-ellipsis :line-clamp="2" :tooltip="{ width: 'trigger' }">
@@ -95,10 +88,13 @@ const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLa
   flex-wrap: wrap;
   gap: 4px 16px;
 }
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
+.stat-link {
+  color: inherit;
+  text-decoration: none;
+}
+.stat-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .small {
   font-size: 12px;

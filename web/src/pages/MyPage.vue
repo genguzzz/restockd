@@ -1,17 +1,17 @@
 <script setup lang="ts">
 // 我的关注（普通用户）：Telegram 关联状态、推送开关、测试推送、已关注站点 / 商品列表（可取消）、退出登录。
-// 商品名跳本站商品页（单个商品落地页），旁边的图标才是商家下单页；站点名跳该站点的商品
+// 商品名是商家下单页外链，补货概况跳补货统计；关注的站点名跳该站点的商品
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NIcon, NSpace, NSpin, NSwitch, NTag, NText, useMessage } from 'naive-ui'
-import { OpenOutline } from '@vicons/ionicons5'
+import { NAlert, NButton, NCard, NEmpty, NSpace, NSpin, NSwitch, NTag, NText, useMessage } from 'naive-ui'
 import { userApi } from '@/api'
 import type { UserSiteFollow, UserSub } from '@/api/types'
 import { resetAuth, userInfo } from '@/composables/useAuth'
 import { useAction } from '@/composables/useAsync'
 import { formatDateTime } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
-import { productLink, restocksLink, siteProductsLink } from '@/utils/links'
+import ProductTitle from '@/components/ProductTitle.vue'
+import { restocksLink, siteProductsLink } from '@/utils/links'
 import StockBadge from '@/components/StockBadge.vue'
 import StockHistoryLine from '@/components/StockHistoryLine.vue'
 
@@ -126,13 +126,9 @@ async function logout(): Promise<void> {
         <n-empty v-if="!subs.length && !loading" description="还没有关注商品，去「商品」页点「关注」" />
         <div v-for="sub in subs" :key="sub.id" class="sub">
           <div class="info">
-            <router-link :to="siteProductsLink(sub.site_id)" class="site nav">{{ sub.site_name || sub.site_id }}</router-link>
+            <n-text depth="3" class="site">{{ sub.site_name || sub.site_id }}</n-text>
             <div class="name">
-              <router-link v-if="sub.product" :to="productLink(sub.site_id, sub.product_id)" class="nav">{{ sub.product.name || sub.product_id }}</router-link>
-              <span v-else>{{ sub.product_id }}</span>
-              <a v-if="sub.product?.url" :href="sub.product.url" target="_blank" rel="noopener noreferrer" class="ext" title="打开商家下单页">
-                <n-icon><OpenOutline /></n-icon>
-              </a>
+              <product-title :name="sub.product?.name || sub.product_id" :url="sub.product?.url" />
             </div>
             <n-text v-if="!sub.product" depth="3" class="hint">商品已下架或站点停用，暂不会推送</n-text>
             <stock-history-line v-else :history="sub.product.stock_history" :to="restocksLink(sub.site_id, sub.product_id)" />
@@ -157,13 +153,6 @@ async function logout(): Promise<void> {
 .nav:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-.ext {
-  margin-left: 6px;
-  color: inherit;
-  opacity: 0.55;
-  vertical-align: -1px;
-  text-decoration: none;
 }
 .page {
   max-width: 900px;
@@ -202,9 +191,6 @@ async function logout(): Promise<void> {
 .hint,
 .since {
   font-size: 12px;
-}
-.site.nav {
-  opacity: 0.6;
 }
 .name {
   font-weight: 600;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 订单页：锁单记录表格，实时推送新订单 / 状态变化；已锁单订单可直接扫码付款、跳转付款页或在站点取消。
-// URL 筛选 ?site= &product= &account= &watch=（商品 / 关注 / 账号 / 事件流跳来）；站点、账号、商品、来源规则可点击跳转
+// URL 筛选 ?site= &product= &account= &watch=（商品详情、关注规则、事件流跳来）；商品名跳到该商品
 import { computed, h, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NDataTable, NEllipsis, NIcon, NSpace, NTag, NText, type DataTableColumns } from 'naive-ui'
@@ -12,7 +12,7 @@ import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { formatDateTime } from '@/utils/format'
-import { accountsLink, ordersLink, productLink, siteProductsLink, watchesLink } from '@/utils/links'
+import { productLink } from '@/utils/links'
 import { metaOf, orderStatusMeta } from '@/utils/labels'
 import { upsertById } from '@/utils/list'
 import { isPayable, safeHttpUrl } from '@/utils/url'
@@ -85,7 +85,6 @@ onLive('order', (order) => {
   syncOrder(order)
 })
 
-const link = (to: ReturnType<typeof productLink>, text: string, title?: string) => h(RouterLink, { to, class: 'cell-link', title }, () => text)
 const ellipsis = (text: string, maxWidth: number) => h(NEllipsis, { style: `max-width: ${maxWidth}px` }, { default: () => text })
 
 const columns = computed<DataTableColumns<Order>>(() => [
@@ -94,16 +93,13 @@ const columns = computed<DataTableColumns<Order>>(() => [
     title: '站点',
     key: 'site_id',
     width: 105,
-    render: (row) => link(siteProductsLink(row.site_id), siteNames.value[row.site_id] ?? row.site_id, '这个站点的商品'),
+    render: (row) => siteNames.value[row.site_id] ?? row.site_id,
   },
   {
     title: '账号',
     key: 'account_id',
     width: 110,
-    render: (row) =>
-      row.account_id
-        ? h(RouterLink, { to: accountsLink(row.site_id), class: 'cell-link', title: '站点账号' }, () => ellipsis(accountLabels.value[row.account_id] ?? row.account_id, 105))
-        : '-',
+    render: (row) => (row.account_id ? ellipsis(accountLabels.value[row.account_id] ?? row.account_id, 105) : '-'),
   },
   {
     title: '出口',
@@ -116,16 +112,10 @@ const columns = computed<DataTableColumns<Order>>(() => [
     title: '商品',
     key: 'product_name',
     minWidth: 180,
-    render: (row) => {
-      const name = h(RouterLink, { to: productLink(row.site_id, row.product_id), class: 'cell-link', title: '在商品页查看' }, () =>
+    render: (row) =>
+      h(RouterLink, { to: productLink(row.site_id, row.product_id), class: 'cell-link', title: '查看商品' }, () =>
         ellipsis(row.product_name || row.product_id, 260),
-      )
-      const extra = [
-        filter.value.product ? null : link(ordersLink({ site: row.site_id, product: row.product_id }), '同商品订单'),
-        row.watch_id ? link(watchesLink(row.site_id, row.product_id), '关注规则') : null,
-      ].filter(Boolean)
-      return extra.length ? h('div', [name, h('div', { class: 'cell-extra' }, extra)]) : name
-    },
+      ),
   },
   {
     title: '周期 × 数量',
@@ -247,11 +237,5 @@ watch(filter, () => void run(), { immediate: true, deep: true })
 :deep(.cell-link:hover) {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-:deep(.cell-extra) {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-  opacity: 0.65;
 }
 </style>

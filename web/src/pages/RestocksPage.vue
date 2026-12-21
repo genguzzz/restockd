@@ -35,7 +35,7 @@ import { useIsMobile } from '@/composables/useIsMobile'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
 import { formatDateTime, timeAgo } from '@/utils/format'
-import { ordersLink, productLink, watchesLink } from '@/utils/links'
+import { productLink } from '@/utils/links'
 import { metaOf, stockMeta } from '@/utils/labels'
 import { durationText, formatSpan } from '@/utils/stockHistory'
 import {
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
   if (reloadTimer) clearTimeout(reloadTimer)
 })
 
-// 「站点/商品」键 → 站内商品落地页 / 关注规则 / 订单
+// 「站点/商品」键 → 站内商品落地页
 const splitKey = (key: string): [string, string] => [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)]
 const productRoute = (key: string) => productLink(...splitKey(key))
 const productName = (key: string) => infos.value.get(key)?.name || key.slice(key.indexOf('/') + 1)
@@ -665,19 +665,11 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
           <n-tag v-if="selectedInfo?.price" size="small" :bordered="false" round>{{ selectedInfo.price }}</n-tag>
           <n-text depth="3" class="meta">近 {{ RANGES.find((item) => item.key === range)?.label }}</n-text>
         </div>
-        <!-- 去这个商品的其它页面：商品详情（管理员可直接锁单 / 关注，访客可关注）、关注规则、订单 -->
+        <!-- 补货统计看完直接去下单 / 关注：跳到站内这个商品（管理员自动打开详情抽屉） -->
         <div class="drawer-actions">
           <router-link :to="productRoute(selectedKey)" custom v-slot="{ navigate }">
-            <n-button size="small" type="primary" @click="navigate">{{ visitor ? '商品详情 / 关注' : '商品详情 / 锁单' }}</n-button>
+            <n-button size="small" type="primary" secondary @click="navigate">{{ visitor ? '去关注这个商品' : '去下单 / 关注' }}</n-button>
           </router-link>
-          <template v-if="!visitor">
-            <router-link :to="watchesLink(...splitKey(selectedKey))" custom v-slot="{ navigate }">
-              <n-button size="small" secondary @click="navigate">关注规则</n-button>
-            </router-link>
-            <router-link :to="ordersLink({ site: splitKey(selectedKey)[0], product: splitKey(selectedKey)[1] })" custom v-slot="{ navigate }">
-              <n-button size="small" secondary @click="navigate">订单记录</n-button>
-            </router-link>
-          </template>
         </div>
         <n-empty v-if="!selectedProduct && selectedRecords.length === 0" description="这段时间没有补货记录" class="block" />
         <template v-else>
@@ -1056,7 +1048,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
 }
 /* 列表里的商品名：点名字去商品详情，点行其余部分看补货详情 */
 .name-link {
-  color: v-bind('vars.primaryColor');
+  color: inherit;
   text-decoration: none;
   min-width: 0;
 }

@@ -3,7 +3,7 @@
 // 区分 正常 / 降级（拿到数据但靠备用出口、重试或缺部分数据）/ 部分不可用 / 不可用 / 无数据。
 // 点站点看细粒度条带、事件、失败原因、出口分布与异常轮询明细。时间范围与选中站点同步到地址栏。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
@@ -30,7 +30,6 @@ import { useAction } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { onLive } from '@/composables/useLive'
 import { formatDateTime, formatInterval, timeAgo } from '@/utils/format'
-import { siteAdminLink, siteProductsLink } from '@/utils/links'
 import { formatSpan } from '@/utils/stockHistory'
 import {
   hasIssues,
@@ -310,10 +309,6 @@ const shortTime = (value: string) => formatDateTime(value).slice(5, 16)
               · 上次成功 {{ timeAgo(selected.last_success, now) }} · {{ selected.kind }} · {{ formatInterval(selected.interval_sec) }}一轮
             </n-text>
           </div>
-          <div class="detail-links">
-            <router-link :to="siteProductsLink(selected.site_id)">查看这个站点的商品 →</router-link>
-            <router-link v-if="!visitor" :to="siteAdminLink(selected.site_id)">站点设置</router-link>
-          </div>
 
           <div class="kpis compact">
             <div v-for="kpi in detailKpis" :key="kpi.label" class="kpi" :style="{ background: vars.cardColor, borderColor: vars.dividerColor }">
@@ -559,13 +554,6 @@ const shortTime = (value: string) => formatDateTime(value).slice(5, 16)
 }
 .detail-ticks {
   margin-top: 4px;
-}
-.detail-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 6px 0 4px;
-  font-size: 12px;
 }
 .detail-state {
   display: flex;

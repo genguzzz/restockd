@@ -15,8 +15,8 @@ export const productLink = (siteId: string, productId: string): RouteLocationRaw
   query: { site: siteId, stock: '', product: productId },
 })
 
-/** 商品页只看某站点 */
-export const siteProductsLink = (siteId: string): RouteLocationRaw => ({ name: 'products', query: { site: siteId, stock: '' } })
+/** 商品页只看某站点（可再按库存状态筛选，默认不限） */
+export const siteProductsLink = (siteId: string, stock = ''): RouteLocationRaw => ({ name: 'products', query: { site: siteId, stock } })
 
 /** 关注与锁单页：按站点，或按站点 + 商品筛选 */
 export const watchesLink = (siteId?: string, productId?: string): RouteLocationRaw => ({

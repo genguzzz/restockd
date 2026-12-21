@@ -5,7 +5,6 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
-  NAlert,
   NButton,
   NCard,
   NDrawer,
@@ -19,15 +18,16 @@ import {
   NTag,
   NText,
   useMessage,
+  useThemeVars,
 } from 'naive-ui'
-import { FlashOutline, LayersOutline, Star, StarOutline } from '@vicons/ionicons5'
+import { ChevronForward, FlashOutline, LayersOutline, ReceiptOutline, Star, StarOutline } from '@vicons/ionicons5'
 import { accountsApi, productsApi, settingsApi, watchesApi } from '@/api'
 import type { Account, Order, Product, ProductOrderInput, Watch, WatchInput } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
 import { assignEgressPreview } from '@/utils/egress'
-import { accountsLink, ordersLink, restocksLink, watchesLink } from '@/utils/links'
+import { ordersLink, watchesLink } from '@/utils/links'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { cycleLabel, formatMoney, yuanToCents } from '@/utils/format'
 import { upsertById } from '@/utils/list'
@@ -44,6 +44,7 @@ import {
 import LastOrderTag from './LastOrderTag.vue'
 import OrderResultModal from './OrderResultModal.vue'
 import OrderSpecForm from './OrderSpecForm.vue'
+import ProductTitle from './ProductTitle.vue'
 import RefreshIconButton from './RefreshIconButton.vue'
 import SpecLine from './SpecLine.vue'
 import StockHistoryList from './StockHistoryList.vue'
@@ -63,6 +64,7 @@ const emit = defineEmits<{
 }>()
 
 const message = useMessage()
+const themeVars = useThemeVars()
 const act = useAction()
 const place = useOrderPlacer()
 const { isBusy, track } = useBusy()
@@ -261,35 +263,37 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
 
 <template>
   <n-drawer :show="show" width="min(540px, 100vw)" @update:show="(value: boolean) => emit('update:show', value)">
-    <n-drawer-content v-if="product" :title="product.name" closable :native-scrollbar="false">
+    <n-drawer-content v-if="product" closable :native-scrollbar="false">
+      <template #header>
+        <ProductTitle :name="product.name" :url="product.url" />
+      </template>
       <n-space vertical :size="8" class="head">
         <n-space :size="8" align="center" wrap>
           <StockBadge :stock="product.stock" />
           <RefreshIconButton :loading="Boolean(refreshing)" :title="refreshTitle" @click="emit('refresh', product)" />
           <n-text depth="3">{{ siteNames[product.site_id] ?? product.site_id }}</n-text>
-          <router-link v-if="product.watched" :to="watchesLink(product.site_id, product.id)" title="查看这个商品的关注规则">
-            <n-tag size="tiny" type="warning" :bordered="false" class="link-tag">已关注 →</n-tag>
-          </router-link>
           <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
           <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>
-          <a v-if="product.url" :href="product.url" target="_blank" rel="noopener noreferrer">商品页</a>
           <n-button v-if="!product.hidden" text size="tiny" @click="hideProduct(product)">屏蔽</n-button>
         </n-space>
         <SpecLine :specs="product.specs" />
-        <!-- 相关页面：这个商品的关注规则 / 订单记录 / 补货统计，以及站点账号 -->
-        <div class="related">
-          <router-link :to="watchesLink(product.site_id, product.id)">关注规则</router-link>
-          <router-link :to="ordersLink({ site: product.site_id, product: product.id })">订单记录</router-link>
-          <router-link :to="restocksLink(product.site_id, product.id)">补货统计</router-link>
-          <router-link :to="accountsLink(product.site_id)">站点账号</router-link>
+        <!-- 这个商品已有的关注 / 下单：每行右侧进入对应列表（没有就不显示） -->
+        <div v-if="product.watched || product.last_order" class="context" :style="{ borderColor: themeVars.dividerColor }">
+          <router-link v-if="product.watched" :to="watchesLink(product.site_id, product.id)" class="context-row">
+            <n-icon class="context-icon" :color="themeVars.warningColor"><Star /></n-icon>
+            <span class="context-main">已在关注，补货时按规则提醒或自动锁单</span>
+            <span class="context-go">管理规则<n-icon><ChevronForward /></n-icon></span>
+          </router-link>
+          <div v-if="product.last_order" class="context-row">
+            <n-icon class="context-icon" :color="themeVars.textColor3"><ReceiptOutline /></n-icon>
+            <span class="context-main">
+              <n-text depth="2">最近下单</n-text>
+              <LastOrderTag :order="product.last_order" @updated="(value) => emit('ordered', value)" />
+            </span>
+            <router-link :to="ordersLink({ site: product.site_id, product: product.id })" class="context-go">全部订单<n-icon><ChevronForward /></n-icon></router-link>
+          </div>
+          <n-text v-if="product.last_order?.error" type="error" class="error context-error">{{ product.last_order.error }}</n-text>
         </div>
-        <n-alert v-if="product.last_order" :type="product.last_order.status === 'placed' ? 'warning' : 'default'" :show-icon="false">
-          <n-space :size="6" align="center">
-            <n-text>最近一次下单：</n-text>
-            <LastOrderTag :order="product.last_order" @updated="(value) => emit('ordered', value)" />
-          </n-space>
-          <n-text v-if="product.last_order.error" type="error" class="error">{{ product.last_order.error }}</n-text>
-        </n-alert>
       </n-space>
 
       <n-form label-placement="top">
@@ -436,14 +440,56 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
   font-size: 12px;
   margin-bottom: 12px;
 }
-.related {
+.context {
+  border: 1px solid;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.context-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.context-row + .context-row {
+  border-top: 1px solid v-bind('themeVars.dividerColor');
+}
+a.context-row:hover {
+  background: v-bind('themeVars.hoverColor');
+  text-decoration: none;
+}
+.context-icon {
+  flex: none;
+  font-size: 16px;
+}
+.context-main {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 12px;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
 }
-.link-tag {
-  cursor: pointer;
+.context-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  font-size: 12px;
+  color: v-bind('themeVars.textColor3');
+  text-decoration: none;
+}
+a.context-row:hover .context-go,
+.context-go:hover {
+  color: v-bind('themeVars.primaryColor');
+  text-decoration: none;
+}
+.context-error {
+  display: block;
+  padding: 0 12px 8px 36px;
 }
 .parallel-grid {
   display: grid;

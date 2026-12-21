@@ -1,13 +1,11 @@
 <script setup lang="ts">
 // 单个托管账号：状态、登录凭据、余额、Cookie，以及登录 / 校验 / 删除操作
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
 import { NButton, NEllipsis, NSpace, NTag, NText, useMessage, useThemeVars } from 'naive-ui'
 import { accountsApi } from '@/api'
 import type { Account } from '@/api/types'
 import { useAction, useBusy } from '@/composables/useAsync'
 import { hasTime } from '@/utils/format'
-import { ordersLink } from '@/utils/links'
 import { accountStatusMeta, metaOf } from '@/utils/labels'
 import ConfirmButton from './ConfirmButton.vue'
 import MoneyText from './MoneyText.vue'
@@ -78,7 +76,6 @@ const remove = async () => {
       <n-tag v-else-if="poolRank" size="small" :bordered="false">号池 #{{ poolRank }}</n-tag>
       <n-tag v-else-if="poolRank === null" type="error" size="small" :bordered="false">已移出号池</n-tag>
       <n-text v-if="account.identity" depth="2" class="wrap">{{ account.identity }}</n-text>
-      <router-link :to="ordersLink({ account: account.id })" class="orders-link">订单记录 →</router-link>
     </div>
     <div class="fields">
       <div v-if="canLogin" class="field">
@@ -136,10 +133,6 @@ const remove = async () => {
   border: 1px solid v-bind('themeVars.borderColor');
   border-radius: 6px;
   min-width: 0;
-}
-.orders-link {
-  margin-left: auto;
-  font-size: 12px;
 }
 .head {
   display: flex;
