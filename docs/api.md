@@ -247,7 +247,7 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
 
 ## Order（锁单记录）
 
-`GET /api/orders?limit=100` → `Order[]`
+`GET /api/orders?limit=100` → `Order[]`；可选筛选 `site_id`、`product_id`、`account_id`、`watch_id`（同时给出时取交集）
 ```json
 {
   "id": "o1",

@@ -75,13 +75,14 @@ describe('taxonomy', () => {
       ...overrides,
     })
     expect(eventTarget(mkEvent({}))).toEqual({
-      path: '/products',
+      name: 'products',
       query: { site: 'blossom', stock: '', product: 'isp-texas-xxs' },
     })
-    expect(eventTarget(mkEvent({ type: 'order' }))).toBe('/orders')
-    expect(eventTarget(mkEvent({ type: 'challenge' }))).toBe('/challenges')
-    expect(eventTarget(mkEvent({ type: 'account' }))).toBe('/accounts')
-    expect(eventTarget(mkEvent({ type: 'poll_error' }))).toBe('/sites')
+    expect(eventTarget(mkEvent({ type: 'order' }))).toEqual({ name: 'orders', query: { site: 'blossom', product: 'isp-texas-xxs' } })
+    expect(eventTarget(mkEvent({ type: 'watch' }))).toEqual({ name: 'watches', query: { site: 'blossom', product: 'isp-texas-xxs' } })
+    expect(eventTarget(mkEvent({ type: 'challenge' }))).toEqual({ name: 'challenges' })
+    expect(eventTarget(mkEvent({ type: 'account', product_id: undefined }))).toEqual({ name: 'accounts', query: { site: 'blossom' } })
+    expect(eventTarget(mkEvent({ type: 'poll_error', product_id: undefined }))).toEqual({ name: 'sites', query: { q: 'blossom' } })
   })
 
   it('normalizes monthly price across cycles and currencies', () => {

@@ -167,7 +167,9 @@ export const watchesApi = {
 }
 
 export const ordersApi = {
-  list: (limit = 100) => http.get<Order[]>('/api/orders', { limit }),
+  /** 筛选参数为空时不过滤；同时给出时取交集 */
+  list: (limit = 100, filter: { site_id?: string; product_id?: string; account_id?: string; watch_id?: string } = {}) =>
+    http.get<Order[]>('/api/orders', { limit, ...filter }),
   cancel: (id: string) => http.post<Order>(`/api/orders/${encodeURIComponent(id)}/cancel`),
   refreshPayQR: (id: string, gateway?: string) =>
     http.post<Order>(`/api/orders/${encodeURIComponent(id)}/pay-qr`, gateway ? { gateway } : {}),

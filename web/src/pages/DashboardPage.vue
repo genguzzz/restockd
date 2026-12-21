@@ -41,7 +41,7 @@ const statCards = computed<StatCard[]>(() => {
   return [
     { key: 'sites', label: '站点', value: value?.sites ?? '-', to: '/sites' },
     { key: 'products', label: '商品', value: value?.products ?? '-', to: '/products' },
-    { key: 'in_stock', label: '有货', value: value?.in_stock ?? '-', to: '/products' },
+    { key: 'in_stock', label: '有货', value: value?.in_stock ?? '-', to: '/products?stock=in_stock' },
     { key: 'watches', label: '关注 / 自动锁单', value: value ? `${value.watches} / ${value.auto_watches}` : '-', to: '/watches' },
     { key: 'orders_24h', label: '24h 锁单', value: value?.orders_24h ?? '-', to: '/orders' },
     { key: 'pending', label: '待人工验证', value: value ? pending : '-', warn: pending > 0, to: '/challenges' },

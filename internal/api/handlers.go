@@ -616,7 +616,9 @@ func writeOrderBatch(w http.ResponseWriter, orders []domain.Order, err error) {
 // ---- orders / events ----
 
 func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
-	orders, err := s.store.ListOrders(r.Context(), queryInt(r, "limit", 100))
+	q := r.URL.Query()
+	filter := store.OrderFilter{SiteID: q.Get("site_id"), ProductID: q.Get("product_id"), AccountID: q.Get("account_id"), WatchID: q.Get("watch_id")}
+	orders, err := s.store.ListOrdersFiltered(r.Context(), filter, queryInt(r, "limit", 100))
 	if err != nil {
 		writeErr(w, err)
 		return

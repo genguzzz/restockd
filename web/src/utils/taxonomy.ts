@@ -3,6 +3,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { AppEvent, BillingCycle, Product, StockStatus } from '@/api/types'
 import type { FilterOption } from '@/components/FilterGroup.vue'
 import { hasTime } from './format'
+import { accountsLink, ordersLink, productLink, siteAdminLink, siteProductsLink, watchesLink } from './links'
 import { cycleMonths } from './orderSpec'
 
 const ORDERABLE: ReadonlySet<StockStatus> = new Set(['in_stock', 'preorder'])
@@ -255,29 +256,29 @@ export function groupProducts(products: Product[], siteNames: Record<string, str
   })
 }
 
-/** 解析事件行点击后的跳转路由 */
+/** 解析事件行点击后的跳转路由：商品类事件定位到商品，其余带上站点 / 商品筛选跳到对应页 */
 export function eventTarget(event: AppEvent): RouteLocationRaw | null {
+  const site = event.site_id || undefined
+  const product = event.product_id || undefined
   switch (event.type) {
     case 'restock':
     case 'sold_out':
     case 'new_product':
     case 'price_change':
-      if (event.site_id && event.product_id) {
-        return { path: '/products', query: { site: event.site_id, stock: '', product: event.product_id } }
-      }
-      return event.site_id ? { path: '/products', query: { site: event.site_id, stock: '' } } : '/products'
+      if (site && product) return productLink(site, product)
+      return site ? siteProductsLink(site) : { name: 'products' }
     case 'order':
-      return '/orders'
+      return ordersLink({ site, product })
     case 'challenge':
-      return '/challenges'
+      return { name: 'challenges' }
     case 'account':
-      return '/accounts'
+      return accountsLink(site)
     case 'watch':
-      return '/watches'
+      return watchesLink(site, product)
     case 'poll_error':
     case 'poll_recovered':
-      return '/sites'
+      return site ? siteAdminLink(site) : { name: 'sites' }
     default:
-      return event.site_id ? { path: '/products', query: { site: event.site_id, stock: '' } } : null
+      return site ? siteProductsLink(site) : null
   }
 }

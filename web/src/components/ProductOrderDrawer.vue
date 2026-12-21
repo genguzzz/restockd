@@ -3,6 +3,7 @@
 // - 单账号：支持「关注」（带当前规格打开关注表单）、「试下单」、「锁单」
 // - 多账号（≥2 个）：切换为「并发关注锁单」交互，展示并行度、出口代理分配预览、内联并发关注参数，并支持一键并发关注锁单 / 并发试下单 / 并发锁单
 import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -26,6 +27,7 @@ import { useAction, useBusy } from '@/composables/useAsync'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
 import { assignEgressPreview } from '@/utils/egress'
+import { accountsLink, ordersLink, restocksLink, watchesLink } from '@/utils/links'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { cycleLabel, formatMoney, yuanToCents } from '@/utils/format'
 import { upsertById } from '@/utils/list'
@@ -265,13 +267,22 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
           <StockBadge :stock="product.stock" />
           <RefreshIconButton :loading="Boolean(refreshing)" :title="refreshTitle" @click="emit('refresh', product)" />
           <n-text depth="3">{{ siteNames[product.site_id] ?? product.site_id }}</n-text>
-          <n-tag v-if="product.watched" size="tiny" type="warning" :bordered="false">已关注</n-tag>
+          <router-link v-if="product.watched" :to="watchesLink(product.site_id, product.id)" title="查看这个商品的关注规则">
+            <n-tag size="tiny" type="warning" :bordered="false" class="link-tag">已关注 →</n-tag>
+          </router-link>
           <n-tag v-if="product.region" size="tiny" :bordered="false">{{ product.region }}</n-tag>
           <n-tag v-if="product.line" size="tiny" type="info" :bordered="false">{{ product.line }}</n-tag>
           <a v-if="product.url" :href="product.url" target="_blank" rel="noopener noreferrer">商品页</a>
           <n-button v-if="!product.hidden" text size="tiny" @click="hideProduct(product)">屏蔽</n-button>
         </n-space>
         <SpecLine :specs="product.specs" />
+        <!-- 相关页面：这个商品的关注规则 / 订单记录 / 补货统计，以及站点账号 -->
+        <div class="related">
+          <router-link :to="watchesLink(product.site_id, product.id)">关注规则</router-link>
+          <router-link :to="ordersLink({ site: product.site_id, product: product.id })">订单记录</router-link>
+          <router-link :to="restocksLink(product.site_id, product.id)">补货统计</router-link>
+          <router-link :to="accountsLink(product.site_id)">站点账号</router-link>
+        </div>
         <n-alert v-if="product.last_order" :type="product.last_order.status === 'placed' ? 'warning' : 'default'" :show-icon="false">
           <n-space :size="6" align="center">
             <n-text>最近一次下单：</n-text>
@@ -424,6 +435,15 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
   display: block;
   font-size: 12px;
   margin-bottom: 12px;
+}
+.related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+.link-tag {
+  cursor: pointer;
 }
 .parallel-grid {
   display: grid;

@@ -2,7 +2,7 @@
 // 站点页：卡片 / 列表两种视图，按关键词、商家标签（任一 / 全部）、类型、状态、抓取方式筛选并排序；
 // 筛选与视图同步到地址栏，视图另记在本机。站点列表全局共享并由 SSE 实时更新。
 import { computed, h, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
@@ -35,6 +35,7 @@ import { renderTagChip, renderTagOption } from '@/utils/siteTagRender'
 import ConfirmButton from '@/components/ConfirmButton.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SiteCard from '@/components/SiteCard.vue'
+import { siteProductsLink } from '@/utils/links'
 import SiteFormDrawer from '@/components/SiteFormDrawer.vue'
 import SiteTags from '@/components/SiteTags.vue'
 import TimeAgo from '@/components/TimeAgo.vue'
@@ -234,7 +235,7 @@ const columns = computed<DataTableColumns<Site>>(() => [
     width: 100,
     align: 'right',
     render: (site) =>
-      h('span', { class: 'num' }, [
+      h(RouterLink, { to: siteProductsLink(site.id), class: 'num', title: '查看这个站点的商品' }, () => [
         `${site.product_count} / `,
         h(NText, { type: site.in_stock_count > 0 ? 'success' : 'default', strong: true }, { default: () => site.in_stock_count }),
       ]),

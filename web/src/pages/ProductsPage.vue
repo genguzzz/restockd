@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 商品页：站点 / 地区 / 线路 / 库存多选筛选（窄屏芯片、宽屏侧栏，状态存在 URL）+ 单站点层级分类导航 + 可折叠分组展示。
-// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）；支持 ?product=<id> 直达商品抽屉（事件流点击跳转）。
+// 标题是商品页外链；卡片 / 行其余区域点击打开详情（下单）。?site=<站点>&product=<id> 是单个商品的落地页：只显示这个商品
+// （访客也可用），管理员同时自动打开一次详情抽屉；事件流、关注页、订单页、我的关注等处的商品链接都跳到这里。
 // 访客与普通用户复用同一页面（publicMode）：数据来自脱敏的 /api/public/products，没有锁单 / 关注规则 / 屏蔽 / 刷新 /
 // 详情抽屉，操作区换成「关注」（普通用户补货时 Telegram 推送；访客点了去登录）。
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -227,6 +228,13 @@ const hiddenOptions = computed<FilterOption[]>(() => [
 ])
 // 普通用户「只看已关注」：?followed=1
 const followedOnly = computed(() => publicMode && route.query.followed === '1')
+// 单个商品落地页（?product=<id>，通常带 site）：忽略其它筛选，只显示这一个
+const focusId = computed(() => (typeof route.query.product === 'string' ? route.query.product : ''))
+const isFocused = (item: Product): boolean => {
+  const siteSet = new Set(siteFilter.value)
+  return item.id === focusId.value && (siteSet.size === 0 || siteSet.has(item.site_id))
+}
+const clearFocus = () => setQuery({ product: undefined })
 const followedToggle = computed<string[]>({
   get: () => (followedOnly.value ? ['followed'] : []),
   set: (value) => setQuery({ followed: value.includes('followed') ? '1' : undefined }),
@@ -235,8 +243,9 @@ const followedOptions = computed<FilterOption[]>(() => [{ value: 'followed', lab
 const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const appliedKeyword = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 
+// 改任何筛选都退出单个商品落地页（否则新筛选被 product 盖住，看起来没反应）
 function setQuery(patch: Record<string, string | undefined>): void {
-  void router.replace({ query: { ...route.query, ...patch } })
+  void router.replace({ query: { ...route.query, product: undefined, ...patch } })
 }
 
 function resetFilters(): void {
@@ -306,6 +315,7 @@ const visibleProducts = computed<Product[]>(() => {
   const lineSet = new Set(lineFilter.value)
   const stockSet = new Set(hiddenOnly.value ? [] : stockFilter.value)
   const catPath = siteFilter.value.length === 1 ? categoryFilter.value : []
+  if (focusId.value) return products.value.filter(isFocused)
   const filtered = siteScopedProducts.value
     .filter((item) => stockSet.size === 0 || stockSet.has(item.stock.status))
     .filter((item) => regionSet.size === 0 || (item.region ? regionSet.has(item.region) : false))
@@ -394,23 +404,18 @@ const toggleSection = (key: string) => {
   collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
 }
 
-// ---------- 直达商品抽屉（事件流点击 ?product=<id> 跳转） ----------
+// ---------- 单个商品落地页：管理员自动打开一次详情抽屉（同一 product 参数只开一次，实时刷新不会重新弹出） ----------
+let autoOpenedFor = ''
 function tryOpenLinkedProduct(): void {
-  const targetId = typeof route.query.product === 'string' ? route.query.product : ''
-  if (!targetId || products.value.length === 0) return
-  const siteSet = new Set(siteFilter.value)
-  const found = products.value.find((item) => item.id === targetId && (siteSet.size === 0 || siteSet.has(item.site_id)))
+  if (publicMode || !focusId.value || autoOpenedFor === route.fullPath || products.value.length === 0) return
+  const found = products.value.find(isFocused)
   if (found) {
+    autoOpenedFor = route.fullPath
     orderProduct.value = found
     orderShow.value = true
   }
 }
 
-watch(orderShow, (visible) => {
-  if (!visible && route.query.product) {
-    setQuery({ product: undefined })
-  }
-})
 watch(
   () => route.query.product,
   () => tryOpenLinkedProduct(),
@@ -714,8 +719,13 @@ const columns = computed<DataTableColumns<Product>>(() => [
           </span>
         </div>
 
+        <div v-if="focusId" class="focus-bar">
+          <n-text depth="2">正在查看单个商品</n-text>
+          <n-button size="small" secondary @click="clearFocus">显示{{ siteFilter.length === 1 ? ` ${siteNames[siteFilter[0]] ?? siteFilter[0]} ` : '' }}全部商品</n-button>
+        </div>
+
         <CategoryBar
-          v-if="categoryTree.length > 0"
+          v-if="!focusId && categoryTree.length > 0"
           v-model:value="categoryFilter"
           :tree="categoryTree"
           :total-count="categoryTotalCount"
@@ -723,7 +733,12 @@ const columns = computed<DataTableColumns<Product>>(() => [
         />
 
         <n-spin :show="loading">
-          <n-empty v-if="loaded && visibleProducts.length === 0" class="empty" :description="hasFilter ? '没有符合条件的商品' : '暂无商品'">
+          <n-empty v-if="loaded && visibleProducts.length === 0 && focusId" class="empty" description="这个商品已下架、被屏蔽，或所在站点已停用">
+            <template #extra>
+              <n-button size="small" secondary @click="clearFocus">查看同站点其它商品</n-button>
+            </template>
+          </n-empty>
+          <n-empty v-else-if="loaded && visibleProducts.length === 0" class="empty" :description="hasFilter ? '没有符合条件的商品' : '暂无商品'">
             <template v-if="hasFilter" #extra>
               <n-button size="small" secondary @click="resetFilters">查看全部商品</n-button>
             </template>
@@ -914,6 +929,13 @@ const columns = computed<DataTableColumns<Product>>(() => [
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-bottom: 12px;
+}
+.focus-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 .toolbar {

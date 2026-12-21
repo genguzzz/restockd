@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// 事件流列表：类型标签 + 标题（仅标题文字可点击跳转）+ 描述文本（不可点击，方便复制）+ 时间
+// 事件流列表：类型标签 + 标题（标题文字用链接色，点击跳到对应商品 / 订单 / 关注 / 账号 / 站点）+ 描述文本（不可点击，方便复制）+ 时间
 import { RouterLink } from 'vue-router'
-import { NEmpty, NTag, NText } from 'naive-ui'
+import { NEmpty, NTag, NText, useThemeVars } from 'naive-ui'
 import type { AppEvent } from '@/api/types'
 import { eventMeta, metaOf } from '@/utils/labels'
 import { eventTarget } from '@/utils/taxonomy'
 import TimeAgo from './TimeAgo.vue'
 
 defineProps<{ events: AppEvent[]; siteNames?: Record<string, string> }>()
+const themeVars = useThemeVars()
 </script>
 
 <template>
@@ -48,12 +49,10 @@ defineProps<{ events: AppEvent[]; siteNames?: Record<string, string> }>()
   word-break: break-word;
 }
 .title-link {
-  color: inherit;
+  color: v-bind('themeVars.primaryColor');
   text-decoration: none;
-  transition: color 0.15s ease;
 }
 .title-link:hover {
-  color: var(--n-primary-color, #18a058);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

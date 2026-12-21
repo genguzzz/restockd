@@ -509,7 +509,38 @@ func (s *Store) LatestOrders(ctx context.Context, siteID string) (map[ProductKey
 
 // ListOrders 最新在前。
 func (s *Store) ListOrders(ctx context.Context, limit int) ([]domain.Order, error) {
-	return listJSON[domain.Order](ctx, s.db, `SELECT data FROM orders ORDER BY created_at DESC LIMIT ?`, clampLimit(limit))
+	return s.ListOrdersFiltered(ctx, OrderFilter{}, limit)
+}
+
+// OrderFilter 订单列表筛选；空字段不过滤。
+type OrderFilter struct {
+	SiteID    string
+	ProductID string
+	AccountID string
+	WatchID   string
+}
+
+// ListOrdersFiltered 按站点 / 商品 / 账号 / 关注规则筛选订单，最新在前。
+func (s *Store) ListOrdersFiltered(ctx context.Context, filter OrderFilter, limit int) ([]domain.Order, error) {
+	query := `SELECT data FROM orders`
+	var where []string
+	var args []any
+	for _, cond := range []struct{ col, value string }{
+		{"site_id", filter.SiteID},
+		{"product_id", filter.ProductID},
+		{"account_id", filter.AccountID},
+		{"watch_id", filter.WatchID},
+	} {
+		if cond.value != "" {
+			where = append(where, cond.col+"=?")
+			args = append(args, cond.value)
+		}
+	}
+	if len(where) > 0 {
+		query += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	args = append(args, clampLimit(limit))
+	return listJSON[domain.Order](ctx, s.db, query+` ORDER BY created_at DESC LIMIT ?`, args...)
 }
 
 // CountPlacedSince 统计成功锁单数（不含试下单与失败）。

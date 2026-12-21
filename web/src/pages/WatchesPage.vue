@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// 关注与锁单页：站点多选筛选、关键词搜索、排序（下拉预设 + 表头点击）、内联开关、算价 / 试下单 / 立即锁单（防重复）/ 编辑 / 删除
+// 关注与锁单页：站点多选筛选、关键词搜索、排序（下拉预设 + 表头点击）、内联开关、算价 / 试下单 / 立即锁单（防重复）/ 编辑 / 删除。
+// ?site=&product= 只看某个商品的规则（商品页「已关注」跳来）；商品名跳商品页，「已锁」次数跳这条规则的订单
 import { useIsMobile } from '@/composables/useIsMobile'
 import { computed, h, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
@@ -31,6 +32,7 @@ import { onLive } from '@/composables/useLive'
 import { priorOfProduct, useOrderPlacer } from '@/composables/useOrderPlacer'
 import { useSites } from '@/composables/useSites'
 import { useEgressExits } from '@/composables/useEgressExits'
+import { productLink, ordersLink } from '@/utils/links'
 import { removeById, upsertById } from '@/utils/list'
 import { cycleMonths, unwrapOrders } from '@/utils/orderSpec'
 import {
@@ -92,8 +94,11 @@ const setQuery = (patch: Record<string, string | undefined>): void => {
 
 const siteFilter = computed<string[]>({
   get: () => listParam(route.query.site),
-  set: (value) => setQuery({ site: value.length ? value.join(',') : undefined }),
+  set: (value) => setQuery({ site: value.length ? value.join(',') : undefined, product: undefined }),
 })
+// 只看某个商品的规则（需同时带 site）
+const productFilter = computed(() => (typeof route.query.product === 'string' && siteFilter.value.length === 1 ? route.query.product : ''))
+const clearProductFilter = () => setQuery({ product: undefined })
 const keyword = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const sortBy = ref<WatchSortKey>(readSort(route.query.sort))
 
@@ -116,6 +121,8 @@ function resetFilters(): void {
   keyword.value = ''
   siteFilter.value = []
 }
+// 只看单个商品的规则时，若还没有规则，「新建关注」直接带上这个商品
+const focusedProduct = computed(() => (productFilter.value ? productMap.value.get(`${siteFilter.value[0]}/${productFilter.value}`) : undefined))
 
 const accountLabels = computed<Record<string, string>>(() => ({
   ...Object.fromEntries(accounts.value.map((item) => [item.id, item.label])),
@@ -124,10 +131,11 @@ const accountLabels = computed<Record<string, string>>(() => ({
 const productMap = computed<Map<string, Product>>(() => new Map(products.value.map((item) => [`${item.site_id}/${item.id}`, item])))
 
 const siteOptions = computed(() => buildWatchSiteOptions(watches.value, sites.value, siteFilter.value))
-const hasFilter = computed(() => siteFilter.value.length > 0 || keyword.value.trim().length > 0)
+const hasFilter = computed(() => siteFilter.value.length > 0 || keyword.value.trim().length > 0 || Boolean(productFilter.value))
 const visibleWatches = computed<Watch[]>(() => {
   const lookup = { siteNames: siteNames.value, accountLabels: accountLabels.value, productMap: productMap.value }
-  const filtered = filterWatches(watches.value, { sites: siteFilter.value, keyword: keyword.value }, lookup)
+  const scoped = productFilter.value ? watches.value.filter((item) => item.product_id === productFilter.value) : watches.value
+  const filtered = filterWatches(scoped, { sites: siteFilter.value, keyword: keyword.value }, lookup)
   return sortWatches(filtered, sortBy.value, lookup)
 })
 
@@ -235,7 +243,7 @@ const columns = computed<DataTableColumns<Watch>>(() => [
         row.auto_paused ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, () => '冷门停用') : null,
       ].filter(Boolean)
       return h('div', [
-        h('div', { style: 'word-break: break-word' }, name),
+        h(RouterLink, { to: productLink(row.site_id, row.product_id), class: 'product-link', title: '在商品页查看' }, () => name),
         h(NSpace, { size: 4, align: 'center' }, () => [
           h(NText, { depth: 3, style: 'font-size: 12px' }, () => siteNames.value[row.site_id] ?? row.site_id),
           ...badges,
@@ -330,7 +338,10 @@ const columns = computed<DataTableColumns<Watch>>(() => [
     key: 'orders',
     width: 110,
     sorter: (a, b) => a.orders_placed - b.orders_placed || (a.max_orders || Number.MAX_SAFE_INTEGER) - (b.max_orders || Number.MAX_SAFE_INTEGER),
-    render: (row) => `${row.orders_placed} / ${row.max_orders > 0 ? row.max_orders : '∞'}`,
+    render: (row) => {
+      const text = `${row.orders_placed} / ${row.max_orders > 0 ? row.max_orders : '∞'}`
+      return row.orders_placed > 0 ? h(RouterLink, { to: ordersLink({ watch: row.id }), class: 'product-link', title: '这条规则的订单' }, () => text) : text
+    },
   },
   {
     title: '价格上限',
@@ -414,6 +425,14 @@ const columns = computed<DataTableColumns<Watch>>(() => [
         </span>
         <n-text depth="3" class="meta-text">显示 {{ visibleWatches.length }} / {{ watches.length }} 条</n-text>
       </div>
+      <div v-if="productFilter" class="focus-bar">
+        <n-text depth="2">
+          只看商品
+          <router-link :to="productLink(siteFilter[0], productFilter)" class="product-link">{{ focusedProduct?.name ?? productFilter }}</router-link>
+          的关注规则
+        </n-text>
+        <n-button size="small" secondary @click="clearProductFilter">显示站点全部规则</n-button>
+      </div>
     </div>
 
     <n-card size="small" :content-style="{ padding: 0 }">
@@ -442,7 +461,7 @@ const columns = computed<DataTableColumns<Watch>>(() => [
       </n-data-table>
     </n-card>
 
-    <watch-form-drawer v-model:show="drawerShow" :watch="editing" @saved="onSaved" />
+    <watch-form-drawer v-model:show="drawerShow" :watch="editing" :product="editing ? null : focusedProduct ?? null" @saved="onSaved" />
 
     <n-modal :show="quote !== null" preset="card" title="算价结果" style="width: min(420px, 94vw)" @update:show="(value: boolean) => !value && (quote = null)">
       <n-descriptions v-if="quote" :column="1" label-placement="left" bordered size="small">
@@ -469,6 +488,21 @@ const columns = computed<DataTableColumns<Watch>>(() => [
 </template>
 
 <style scoped>
+.focus-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+:deep(.product-link) {
+  color: inherit;
+  text-decoration: none;
+  word-break: break-word;
+}
+:deep(.product-link:hover) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .toolbar {
   display: flex;
   flex-direction: column;

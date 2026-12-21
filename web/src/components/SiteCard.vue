@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // 单个站点卡片：标签、启停、轮询间隔快捷设置、出口、轮询状态、立即轮询 / 编辑 / 删除
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { NButton, NCard, NEllipsis, NSpace, NSwitch, NTag, NText } from 'naive-ui'
 import type { ProviderMeta, Site } from '@/api/types'
 import { useSiteOps } from '@/composables/useSiteOps'
 import { useEgressExits } from '@/composables/useEgressExits'
 import { formatInterval } from '@/utils/format'
+import { accountsLink, ordersLink, siteProductsLink, slaLink, watchesLink } from '@/utils/links'
 import { fetchModeMeta, metaOf } from '@/utils/labels'
 import ConfirmButton from './ConfirmButton.vue'
 import QuickIntervalButtons from './QuickIntervalButtons.vue'
@@ -50,6 +52,13 @@ const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLa
         <span><n-text depth="3">有货 </n-text><n-text :type="site.in_stock_count > 0 ? 'success' : 'default'" strong>{{ site.in_stock_count }}</n-text></span>
         <span><n-text depth="3">上次轮询 </n-text><TimeAgo :value="site.last_poll_at" /></span>
       </div>
+      <div class="links small">
+        <router-link :to="siteProductsLink(site.id)">商品</router-link>
+        <router-link :to="watchesLink(site.id)">关注</router-link>
+        <router-link :to="ordersLink({ site: site.id })">订单</router-link>
+        <router-link :to="accountsLink(site.id)">账号</router-link>
+        <router-link :to="slaLink(site.id)">可用性</router-link>
+      </div>
       <n-text v-if="site.last_error" type="error" class="small">
         <n-ellipsis :line-clamp="2" :tooltip="{ width: 'trigger' }">
           {{ site.consecutive_fail > 1 ? `连续失败 ${site.consecutive_fail} 次：` : '' }}{{ site.last_error }}
@@ -85,6 +94,11 @@ const egressText = computed(() => (props.site.egress ?? []).map((id) => egressLa
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 .small {
   font-size: 12px;

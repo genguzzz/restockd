@@ -175,6 +175,40 @@ func TestPruneOrders(t *testing.T) {
 	}
 }
 
+func TestListOrdersFiltered(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	_ = st.SaveOrder(ctx, domain.Order{ID: "a", SiteID: "s1", ProductID: "p1", AccountID: "acc1", WatchID: "w1", CreatedAt: now})
+	_ = st.SaveOrder(ctx, domain.Order{ID: "b", SiteID: "s1", ProductID: "p2", AccountID: "acc1", CreatedAt: now.Add(time.Second)})
+	_ = st.SaveOrder(ctx, domain.Order{ID: "c", SiteID: "s2", ProductID: "p1", AccountID: "acc2", CreatedAt: now.Add(2 * time.Second)})
+	cases := []struct {
+		filter OrderFilter
+		want   string
+	}{
+		{OrderFilter{}, "cba"},
+		{OrderFilter{SiteID: "s1"}, "ba"},
+		{OrderFilter{SiteID: "s1", ProductID: "p1"}, "a"},
+		{OrderFilter{ProductID: "p1"}, "ca"},
+		{OrderFilter{AccountID: "acc1"}, "ba"},
+		{OrderFilter{WatchID: "w1"}, "a"},
+		{OrderFilter{WatchID: "nope"}, ""},
+	}
+	for _, tc := range cases {
+		orders, err := st.ListOrdersFiltered(ctx, tc.filter, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, order := range orders {
+			got += order.ID
+		}
+		if got != tc.want {
+			t.Errorf("%+v: got %q, want %q", tc.filter, got, tc.want)
+		}
+	}
+}
+
 func TestLatestOrdersPerProduct(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()

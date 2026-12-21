@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// 账号页：按站点分组展示托管账号，实时同步状态；登录 / 校验 / 编辑等操作在 AccountCard 与 AccountFormDrawer 里
+// 账号页：按站点分组展示托管账号，实时同步状态；登录 / 校验 / 编辑等操作在 AccountCard 与 AccountFormDrawer 里。
+// ?site= 只看某站点（商品详情、订单、事件流跳来）；组标题旁可跳该站点的商品 / 关注 / 订单
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NIcon, NSpin, useMessage } from 'naive-ui'
 import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
 import { accountsApi } from '@/api'
@@ -8,6 +10,7 @@ import type { Account } from '@/api/types'
 import { useAction, useAsync, useBusy } from '@/composables/useAsync'
 import { onLive } from '@/composables/useLive'
 import { useProviders, useSites } from '@/composables/useSites'
+import { ordersLink, siteProductsLink, watchesLink } from '@/utils/links'
 import { removeById, upsertById } from '@/utils/list'
 import { poolSorted, poolUsable } from '@/utils/pool'
 import PageHeader from '@/components/PageHeader.vue'
@@ -28,6 +31,9 @@ const { isBusy, track } = useBusy()
 const { sites, siteNames } = useSites()
 const { providerOf } = useProviders()
 const accounts = ref<Account[]>([])
+const route = useRoute()
+const router = useRouter()
+const siteFilter = computed(() => (typeof route.query.site === 'string' ? route.query.site : ''))
 
 const { loading, run } = useAsync(async () => {
   accounts.value = await accountsApi.list()
@@ -51,6 +57,7 @@ const groups = computed<SiteGroup[]>(() => {
   for (const account of accounts.value) map.set(account.site_id, [...(map.get(account.site_id) ?? []), account])
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : Number.MAX_SAFE_INTEGER)
   return [...map.keys()]
+    .filter((siteId) => !siteFilter.value || siteId === siteFilter.value)
     .sort((a, b) => rank(a) - rank(b))
     .map((siteId) => ({ siteId, siteName: siteNames.value[siteId] ?? siteId, canLogin: canLoginSite(siteId), accounts: poolSorted(map.get(siteId) ?? []) }))
 })
@@ -115,11 +122,22 @@ onMounted(() => {
     </n-alert>
 
     <n-spin :show="loading && accounts.length === 0">
+      <div v-if="siteFilter" class="filter-bar">
+        <n-text depth="2">只看 {{ siteNames[siteFilter] ?? siteFilter }} 的账号</n-text>
+        <n-button size="small" secondary @click="router.replace({ query: {} })">查看全部账号</n-button>
+      </div>
       <n-card v-if="groups.length === 0" size="small">
-        <n-empty :description="sites.length === 0 ? '请先添加站点' : '还没有账号'" style="padding: 32px 0" />
+        <n-empty :description="sites.length === 0 ? '请先添加站点' : siteFilter ? '这个站点还没有账号' : '还没有账号'" style="padding: 32px 0" />
       </n-card>
       <div v-else class="groups">
         <n-card v-for="group in groups" :key="group.siteId" :title="group.siteName" size="small">
+          <template #header-extra>
+            <span class="group-links">
+              <router-link :to="siteProductsLink(group.siteId)">商品</router-link>
+              <router-link :to="watchesLink(group.siteId)">关注</router-link>
+              <router-link :to="ordersLink({ site: group.siteId })">订单</router-link>
+            </span>
+          </template>
           <div class="accounts">
             <AccountCard
               v-for="account in group.accounts"
@@ -151,6 +169,18 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.group-links {
+  display: inline-flex;
+  gap: 12px;
+  font-size: 12px;
+}
 .notice {
   margin-bottom: 14px;
 }

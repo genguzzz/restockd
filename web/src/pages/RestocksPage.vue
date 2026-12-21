@@ -2,7 +2,7 @@
 // 补货统计：按站点 / 关键词 / 时间范围查看历史补货，KPI、补货时段（小时 + 星期×小时热力图）、趋势、
 // 在售时长分布、在售时间轴、商品排行与补货记录；点商品看单品详情。筛选条件同步到地址栏，便于分享与回退。
 import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -35,6 +35,7 @@ import { useIsMobile } from '@/composables/useIsMobile'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
 import { formatDateTime, timeAgo } from '@/utils/format'
+import { productLink, watchesLink } from '@/utils/links'
 import { metaOf, stockMeta } from '@/utils/labels'
 import { durationText, formatSpan } from '@/utils/stockHistory'
 import {
@@ -654,6 +655,10 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
           <n-tag size="small" :type="statusTag(selectedKey).type" :bordered="false" round>{{ statusTag(selectedKey).label }}</n-tag>
           <n-tag v-if="selectedInfo?.price" size="small" :bordered="false" round>{{ selectedInfo.price }}</n-tag>
           <n-text depth="3" class="meta">近 {{ RANGES.find((item) => item.key === range)?.label }}</n-text>
+          <span class="drawer-links">
+            <router-link v-if="selectedInfo" :to="productLink(selectedSiteId, selectedKey.slice(selectedKey.indexOf('/') + 1))">在商品页查看 →</router-link>
+            <router-link v-if="!visitor" :to="watchesLink(selectedSiteId, selectedKey.slice(selectedKey.indexOf('/') + 1))">关注规则</router-link>
+          </span>
         </div>
         <n-empty v-if="!selectedProduct && selectedRecords.length === 0" description="这段时间没有补货记录" class="block" />
         <template v-else>
@@ -1012,6 +1017,12 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.drawer-links {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 12px;
 }
 .drawer-tags {
   display: flex;
