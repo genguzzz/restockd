@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -56,8 +58,8 @@ func TestCatalogLoginQuoteAndOrder(t *testing.T) {
 					"product_group_name_first": "云服务器", "product_group_name_second": "德国",
 					"event_promotions": []map[string]any{{
 						"id": 5, "name": "DE 40% OFF", "type": "percent", "value": "40.00",
-						"start_time": time.Now().Add(-time.Hour).Unix(),
-						"end_time":   time.Now().Add(time.Hour).Unix(),
+						"start_time":  time.Now().Add(-time.Hour).Unix(),
+						"end_time":    time.Now().Add(time.Hour).Unix(),
 						"cycle_limit": 1, "cycle": []string{"monthly", "annually"},
 					}},
 				},
@@ -252,5 +254,60 @@ func TestCatalogRereadsStockAfterSlowDetailRefresh(t *testing.T) {
 				t.Fatalf("products=%+v lists=%d, want status %s lists %d", cat.Products, lists.Load(), tc.wantStatus, tc.wantLists)
 			}
 		})
+	}
+}
+
+// 详情缓存同时过期时不能一轮重拉全部商品（请求成串会触发 Cloudflare）：每轮只重拉 detailRefreshPerPoll 个，其余用旧详情。
+func TestCatalogSpreadsStaleDetailRefresh(t *testing.T) {
+	var detailCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		writeOK := func(data any) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": 200, "msg": "ok", "data": data})
+		}
+		switch {
+		case r.URL.Path == "/console/v1/common":
+			writeOK(map[string]any{"currency_code": "USD"})
+		case r.URL.Path == "/console/v1/product":
+			list := []map[string]any{}
+			for id := 1; id <= 5; id++ {
+				list = append(list, map[string]any{"id": id, "name": fmt.Sprintf("P%d", id), "module": "mf_cloud", "price": "4.99", "stock_control": 1, "qty": 1})
+			}
+			writeOK(map[string]any{"list": list})
+		case strings.HasSuffix(r.URL.Path, "/mf_cloud/order_page"):
+			detailCalls.Add(1)
+			writeOK(map[string]any{"data_center": []map[string]any{}})
+		default:
+			writeOK(map[string]any{"list": []map[string]any{}})
+		}
+	}))
+	defer srv.Close()
+	site := domain.Site{ID: "shandun", Kind: Kind, Name: "ShanDun", BaseURL: srv.URL}
+	inst, err := New(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _ := fetch.NewHTTPClient(5*time.Second, "")
+	sess, _ := fetch.NewSession(srv.URL, nil, "")
+	env := provider.Env{Site: site, Client: client, Session: sess}
+	if _, err := inst.Catalog(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if got := detailCalls.Load(); got != 5 {
+		t.Fatalf("first poll must load every missing detail, got %d", got)
+	}
+	p := inst.(*Provider)
+	p.mu.Lock()
+	for _, detail := range p.detailCache {
+		detail.fetchedAt = time.Now().Add(-2 * metaCacheTTL)
+	}
+	p.mu.Unlock()
+	detailCalls.Store(0)
+	cat, err := inst.Catalog(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := detailCalls.Load(); got != detailRefreshPerPoll || len(cat.Products) != 5 {
+		t.Fatalf("stale poll refreshed %d details (want %d), products=%d", got, detailRefreshPerPoll, len(cat.Products))
 	}
 }

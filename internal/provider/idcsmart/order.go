@@ -193,12 +193,12 @@ func (p *Provider) quoteSelection(ctx context.Context, env provider.Env, sel ord
 		cfg["event_promotion"] = sel.eventPromo.ID
 	}
 	var resp struct {
-		Price          json.RawMessage `json:"price"`
-		PriceTotal     json.RawMessage `json:"price_total"`
-		PromoDiscount  json.RawMessage `json:"price_promo_code_discount"`
-		EventDiscount  json.RawMessage `json:"price_event_promotion_discount"`
-		LevelDiscount  json.RawMessage `json:"price_client_level_discount"`
-		BillingCycle   string          `json:"billing_cycle_name"`
+		Price         json.RawMessage `json:"price"`
+		PriceTotal    json.RawMessage `json:"price_total"`
+		PromoDiscount json.RawMessage `json:"price_promo_code_discount"`
+		EventDiscount json.RawMessage `json:"price_event_promotion_discount"`
+		LevelDiscount json.RawMessage `json:"price_client_level_discount"`
+		BillingCycle  string          `json:"billing_cycle_name"`
 	}
 	path := fmt.Sprintf("/console/v1/product/%d/config_option", sel.pid)
 	if err := p.call(ctx, env, http.MethodPost, path, map[string]any{"config_options": cfg, "qty": sel.qty}, &resp, sessionJWT(env.Session) != ""); err != nil {

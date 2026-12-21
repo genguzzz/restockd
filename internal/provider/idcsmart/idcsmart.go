@@ -39,6 +39,9 @@ const (
 	configCurrency   = "currency"
 	defaultCurrency  = "USD"
 	metaCacheTTL     = 10 * time.Minute
+	// detailRefreshPerPoll 每轮最多重拉几个过期详情。详情缓存同时过期时一轮重拉全部商品（每个约 4 个请求）
+	// 会触发 Cloudflare 质询 / 拦截（ShanDun 每 10 分钟一次）；分摊到多轮，15 秒间隔下几分钟内全部轮完。
+	detailRefreshPerPoll = 2
 )
 
 func init() {
@@ -214,11 +217,17 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	out.Gateways = p.ensureGateways(ctx, env)
 	listedAt := time.Now()
 	details := map[int]*productDetail{}
+	refreshBudget := detailRefreshPerPoll
 	for _, raw := range allRaw {
 		if !p.monitored(raw) {
 			continue
 		}
-		detail, err := p.loadDetail(ctx, env, raw.ID, raw.EventPromotions)
+		refresh := true
+		if p.detailState(raw.ID) == detailStale {
+			refresh = refreshBudget > 0
+			refreshBudget--
+		}
+		detail, err := p.loadDetailOpt(ctx, env, raw.ID, raw.EventPromotions, refresh)
 		if err != nil {
 			env.Logger().Warn("idcsmart: load product detail failed", "product_id", raw.ID, "err", err)
 		}
@@ -410,10 +419,37 @@ func (p *Provider) baseProduct(raw rawProduct, detail *productDetail, stock doma
 	}
 }
 
+type detailCacheState int
+
+const (
+	detailMissing detailCacheState = iota
+	detailFresh
+	detailStale
+)
+
+func (p *Provider) detailState(pid int) detailCacheState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cached := p.detailCache[pid]
+	switch {
+	case cached == nil:
+		return detailMissing
+	case time.Since(cached.fetchedAt) < metaCacheTTL:
+		return detailFresh
+	default:
+		return detailStale
+	}
+}
+
 func (p *Provider) loadDetail(ctx context.Context, env provider.Env, pid int, listPromos []rawEventPromotion) (*productDetail, error) {
+	return p.loadDetailOpt(ctx, env, pid, listPromos, true)
+}
+
+// loadDetailOpt refresh=false 时过期缓存照用（本轮不重拉）；重拉失败时也退回过期缓存，商品不会丢规格和价格。
+func (p *Provider) loadDetailOpt(ctx context.Context, env provider.Env, pid int, listPromos []rawEventPromotion, refresh bool) (*productDetail, error) {
 	p.mu.Lock()
 	cached := p.detailCache[pid]
-	if cached != nil && time.Since(cached.fetchedAt) < metaCacheTTL {
+	if cached != nil && (!refresh || time.Since(cached.fetchedAt) < metaCacheTTL) {
 		if len(listPromos) > 0 {
 			copied := *cached
 			copied.promotions = append([]rawEventPromotion(nil), listPromos...)
@@ -437,7 +473,7 @@ func (p *Provider) loadDetail(ctx context.Context, env provider.Env, pid int, li
 		} `json:"config"`
 	}
 	if err := p.call(ctx, env, http.MethodGet, fmt.Sprintf("/console/v1/product/%d/mf_cloud/order_page?billing_cycle=recurring_prepayment&scene=recommend", pid), nil, &orderPage, false); err != nil {
-		return nil, err
+		return cached, err
 	}
 	detail := &productDetail{
 		fetchedAt:   time.Now(),
