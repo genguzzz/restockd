@@ -26,7 +26,7 @@ import {
   useThemeVars,
   type SelectOption,
 } from 'naive-ui'
-import { InformationCircleOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
+import { InformationCircleOutline, OpenOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
 import { publicApi, stockApi } from '@/api'
 import { authed } from '@/composables/useAuth'
 import type { StockProductInfo, StockWindow } from '@/api/types'
@@ -35,7 +35,7 @@ import { useIsMobile } from '@/composables/useIsMobile'
 import { onLive } from '@/composables/useLive'
 import { useSites } from '@/composables/useSites'
 import { formatDateTime, timeAgo } from '@/utils/format'
-import { productLink, watchesLink } from '@/utils/links'
+import { ordersLink, productLink, watchesLink } from '@/utils/links'
 import { metaOf, stockMeta } from '@/utils/labels'
 import { durationText, formatSpan } from '@/utils/stockHistory'
 import {
@@ -55,7 +55,6 @@ import BarChart from '@/components/charts/BarChart.vue'
 import HeatmapGrid from '@/components/charts/HeatmapGrid.vue'
 import TimelineChart, { type TimelineRow } from '@/components/charts/TimelineChart.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import ProductTitle from '@/components/ProductTitle.vue'
 import { parts, weekdayOf } from '@/utils/tz'
 
 const RANGES = [
@@ -160,6 +159,9 @@ onBeforeUnmount(() => {
   if (reloadTimer) clearTimeout(reloadTimer)
 })
 
+// 「站点/商品」键 → 站内商品落地页 / 关注规则 / 订单
+const splitKey = (key: string): [string, string] => [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)]
+const productRoute = (key: string) => productLink(...splitKey(key))
 const productName = (key: string) => infos.value.get(key)?.name || key.slice(key.indexOf('/') + 1)
 const siteName = (siteId: string) => siteNames.value[siteId] ?? siteId
 
@@ -556,17 +558,19 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
                 <div v-if="!isMobile" class="rank-row rank-head" :style="{ color: vars.textColor3, borderColor: vars.dividerColor }">
                   <span>商品</span><n-tooltip><template #trigger><span class="help">热度</span></template>{{ HEAT_HELP }}</n-tooltip><span>补货次数</span><span>中位间隔</span><span>中位在售</span><span>常见时段</span><span>上次补货</span>
                 </div>
-                <button
+                <div
                   v-for="product in visibleRanking"
                   :key="product.key"
-                  type="button"
+                  role="button"
+                  tabindex="0"
                   class="rank-row"
                   :style="{ borderColor: vars.dividerColor }"
                   @click="openProduct(product.key)"
+                  @keydown.enter="openProduct(product.key)"
                 >
                   <span class="rank-name">
                     <span class="name-line">
-                      <b>{{ product.name }}</b>
+                      <router-link :to="productRoute(product.key)" class="name-link" title="打开商品详情" @click.stop><b>{{ product.name }}</b></router-link>
                       <n-tag v-if="product.inStock" size="tiny" type="success" :bordered="false" round>在售</n-tag>
                     </span>
                     <n-text depth="3" class="meta">{{ siteName(product.siteId) }}<template v-if="product.info?.region"> · {{ product.info.region }}</template><template v-if="product.info?.line"> · {{ product.info.line }}</template></n-text>
@@ -590,7 +594,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
                     <small :style="{ color: vars.textColor3 }"><template v-if="isMobile">高峰 </template>{{ pad(product.peakHour) }} 时</small>
                   </span>
                   <span class="cell-stat" :title="formatDateTime(iso(product.lastRestockAt))">{{ timeAgo(iso(product.lastRestockAt), now) }}</span>
-                </button>
+                </div>
                 <n-button v-if="ranking.length > 15" text size="small" class="more" @click="rankExpanded = !rankExpanded">
                   {{ rankExpanded ? '收起' : `显示全部 ${ranking.length} 个` }}
                 </n-button>
@@ -603,20 +607,22 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
               <template #header-extra><n-text depth="3" class="extra">{{ stats.restocks.length }} 条 · 最新在前</n-text></template>
               <n-empty v-if="stats.restocks.length === 0" size="small" description="没有补货" />
               <div v-else class="records">
-                <button
+                <div
                   v-for="window in pagedRecords"
                   :key="window.id"
-                  type="button"
+                  role="button"
+                  tabindex="0"
                   class="record"
                   :style="{ borderColor: vars.dividerColor }"
                   @click="openProduct(windowKey(window))"
+                  @keydown.enter="openProduct(windowKey(window))"
                 >
                   <span class="rec-time">
                     <b>{{ short(window.started_at) }}</b>
                     <n-text depth="3">{{ WEEKDAYS[weekdayOf(window.started_at)] }}</n-text>
                   </span>
                   <span class="rec-name">
-                    <span class="ellipsis">{{ productName(windowKey(window)) }}</span>
+                    <router-link :to="productRoute(windowKey(window))" class="ellipsis name-link" title="打开商品详情" @click.stop>{{ productName(windowKey(window)) }}</router-link>
                     <n-text depth="3" class="meta">{{ siteName(window.site_id) }}<template v-if="window.price"> · {{ window.price }}</template><template v-if="window.qty != null"> · {{ window.qty }} 台</template></n-text>
                   </span>
                   <span class="rec-duration">
@@ -624,7 +630,7 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
                     <n-tag v-else-if="window.baseline" size="tiny" :bordered="false">初始</n-tag>
                     <span :title="window.ended_at ? `售罄于 ${formatDateTime(window.ended_at)}` : ''">{{ durationText(window, now) }}</span>
                   </span>
-                </button>
+                </div>
                 <n-pagination
                   v-if="stats.restocks.length > RECORDS_PAGE_SIZE"
                   v-model:page="recordPage"
@@ -645,7 +651,10 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
       <n-drawer-content closable :native-scrollbar="false" body-content-style="padding: 16px 20px 32px">
         <template #header>
           <div class="drawer-title">
-            <product-title :name="selectedInfo?.name || productName(selectedKey)" :url="selectedInfo?.url" />
+            <span class="drawer-name">
+              <router-link :to="productRoute(selectedKey)" class="name-link" title="打开商品详情">{{ selectedInfo?.name || productName(selectedKey) }}</router-link>
+              <a v-if="selectedInfo?.url" :href="selectedInfo.url" target="_blank" rel="noopener noreferrer" class="ext" title="打开商家下单页"><n-icon :component="OpenOutline" /></a>
+            </span>
             <n-text depth="3" class="meta">
               {{ siteName(selectedSiteId) }}<template v-if="selectedInfo?.region"> · {{ selectedInfo.region }}</template><template v-if="selectedInfo?.line"> · {{ selectedInfo.line }}</template>
             </n-text>
@@ -655,10 +664,20 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
           <n-tag size="small" :type="statusTag(selectedKey).type" :bordered="false" round>{{ statusTag(selectedKey).label }}</n-tag>
           <n-tag v-if="selectedInfo?.price" size="small" :bordered="false" round>{{ selectedInfo.price }}</n-tag>
           <n-text depth="3" class="meta">近 {{ RANGES.find((item) => item.key === range)?.label }}</n-text>
-          <span class="drawer-links">
-            <router-link v-if="selectedInfo" :to="productLink(selectedSiteId, selectedKey.slice(selectedKey.indexOf('/') + 1))">在商品页查看 →</router-link>
-            <router-link v-if="!visitor" :to="watchesLink(selectedSiteId, selectedKey.slice(selectedKey.indexOf('/') + 1))">关注规则</router-link>
-          </span>
+        </div>
+        <!-- 去这个商品的其它页面：商品详情（管理员可直接锁单 / 关注，访客可关注）、关注规则、订单 -->
+        <div class="drawer-actions">
+          <router-link :to="productRoute(selectedKey)" custom v-slot="{ navigate }">
+            <n-button size="small" type="primary" @click="navigate">{{ visitor ? '商品详情 / 关注' : '商品详情 / 锁单' }}</n-button>
+          </router-link>
+          <template v-if="!visitor">
+            <router-link :to="watchesLink(...splitKey(selectedKey))" custom v-slot="{ navigate }">
+              <n-button size="small" secondary @click="navigate">关注规则</n-button>
+            </router-link>
+            <router-link :to="ordersLink({ site: splitKey(selectedKey)[0], product: splitKey(selectedKey)[1] })" custom v-slot="{ navigate }">
+              <n-button size="small" secondary @click="navigate">订单记录</n-button>
+            </router-link>
+          </template>
         </div>
         <n-empty v-if="!selectedProduct && selectedRecords.length === 0" description="这段时间没有补货记录" class="block" />
         <template v-else>
@@ -1018,11 +1037,43 @@ const short = (value?: string) => formatDateTime(value).slice(5, 16)
   gap: 2px;
   min-width: 0;
 }
-.drawer-links {
-  display: inline-flex;
-  gap: 12px;
-  margin-left: auto;
-  font-size: 12px;
+.drawer-name {
+  font-size: 16px;
+  font-weight: 500;
+  word-break: break-word;
+}
+.ext {
+  margin-left: 6px;
+  color: inherit;
+  opacity: 0.55;
+  vertical-align: -2px;
+}
+.drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+/* 列表里的商品名：点名字去商品详情，点行其余部分看补货详情 */
+.name-link {
+  color: v-bind('vars.primaryColor');
+  text-decoration: none;
+  min-width: 0;
+}
+.name-line .name-link,
+.rec-name .name-link {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rank-row:focus-visible,
+.record:focus-visible {
+  outline: 2px solid v-bind('vars.primaryColor');
 }
 .drawer-tags {
   display: flex;

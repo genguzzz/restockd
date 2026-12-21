@@ -46,6 +46,7 @@ import {
   sortProducts,
   type ProductSortKey,
 } from '@/utils/taxonomy'
+import { restocksLink } from '@/utils/links'
 import CategoryBar from '@/components/CategoryBar.vue'
 import CycleLabel from '@/components/CycleLabel.vue'
 import FilterGroup, { type FilterOption } from '@/components/FilterGroup.vue'
@@ -653,7 +654,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
     render: (row) =>
       h('div', { style: 'display: flex; flex-direction: column; gap: 2px; align-items: flex-start' }, [
         h(StockBadge, { stock: row.stock }),
-        h(StockHistoryLine, { history: row.stock_history }),
+        h(StockHistoryLine, { history: row.stock_history, to: restocksLink(row.site_id, row.id) }),
       ]),
   },
   { title: '规格', key: 'specs', minWidth: 190, render: (row) => h(SpecLine, { specs: row.specs }) },
@@ -784,7 +785,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                       <n-tag v-if="product.no_discount" size="tiny" type="warning" :bordered="false">优惠不可用</n-tag>
                     </n-space>
                     <spec-line :specs="product.specs" />
-                    <StockHistoryLine :history="product.stock_history" />
+                    <StockHistoryLine :history="product.stock_history" :to="restocksLink(product.site_id, product.id)" />
                     <div class="price-list">
                       <div v-for="price in product.prices ?? []" :key="price.cycle" class="price-row">
                         <n-text depth="3"><cycle-label :cycle="price.cycle" /></n-text>
@@ -842,7 +843,7 @@ const columns = computed<DataTableColumns<Product>>(() => [
                   <n-tag v-if="product.no_discount" size="tiny" type="warning" :bordered="false">优惠不可用</n-tag>
                 </n-space>
                 <spec-line :specs="product.specs" />
-                <StockHistoryLine :history="product.stock_history" />
+                <StockHistoryLine :history="product.stock_history" :to="restocksLink(product.site_id, product.id)" />
                 <div class="price-list">
                   <div v-for="price in product.prices ?? []" :key="price.cycle" class="price-row">
                     <n-text depth="3"><cycle-label :cycle="price.cycle" /></n-text>

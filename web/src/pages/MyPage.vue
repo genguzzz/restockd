@@ -133,10 +133,9 @@ async function logout(): Promise<void> {
               <a v-if="sub.product?.url" :href="sub.product.url" target="_blank" rel="noopener noreferrer" class="ext" title="打开商家下单页">
                 <n-icon><OpenOutline /></n-icon>
               </a>
-              <router-link v-if="sub.product?.stock_history" :to="restocksLink(sub.site_id, sub.product_id)" class="ext small">补货统计</router-link>
             </div>
             <n-text v-if="!sub.product" depth="3" class="hint">商品已下架或站点停用，暂不会推送</n-text>
-            <stock-history-line v-else :history="sub.product.stock_history" />
+            <stock-history-line v-else :history="sub.product.stock_history" :to="restocksLink(sub.site_id, sub.product_id)" />
           </div>
           <div class="actions">
             <stock-badge v-if="sub.product" :stock="sub.product.stock" />
@@ -165,9 +164,6 @@ async function logout(): Promise<void> {
   opacity: 0.55;
   vertical-align: -1px;
   text-decoration: none;
-}
-.ext.small {
-  font-size: 12px;
 }
 .page {
   max-width: 900px;
