@@ -262,7 +262,7 @@ const busyAny = computed(() => isBusy('dry') || isBusy('order') || isBusy('watch
 </script>
 
 <template>
-  <n-drawer :show="show" width="min(540px, 100vw)" @update:show="(value: boolean) => emit('update:show', value)">
+  <n-drawer :show="show" width="min(540px, 100vw)" :auto-focus="false" @update:show="(value: boolean) => emit('update:show', value)">
     <n-drawer-content v-if="product" closable :native-scrollbar="false">
       <template #header>
         <ProductTitle :name="product.name" :url="product.url" />
