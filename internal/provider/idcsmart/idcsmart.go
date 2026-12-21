@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -74,6 +75,10 @@ type Provider struct {
 	siteCurrency string
 	gateways     []string
 	detailCache  map[int]*productDetail
+	// cfFront 站点在 Cloudflare 后面（拿到过 cf_clearance 或被它拦过）。ShanDun 只有商品列表给可解的质询，
+	// 其它接口（/common、详情、登录）没有 cf_clearance 时直接 403「Attention Required」硬拦，解不了还会让出口冷却；
+	// 所以会话里没有 cf_clearance 时先用商品列表过质询（见 warmClearance）。
+	cfFront atomic.Bool
 }
 
 var (
@@ -208,11 +213,12 @@ type productDetail struct {
 
 // Catalog 实现 provider.Provider。
 func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalog, error) {
-	currency := p.ensureCurrency(ctx, env)
+	// 先拉商品列表：Cloudflare 站点上只有它给可解的质询，过了才有 cf_clearance 去请求币种等其它接口
 	allRaw, err := p.listProducts(ctx, env)
 	if err != nil {
 		return domain.Catalog{}, err
 	}
+	currency := p.ensureCurrency(ctx, env)
 	var out domain.Catalog
 	out.Gateways = p.ensureGateways(ctx, env)
 	listedAt := time.Now()
@@ -590,7 +596,28 @@ func (p *Provider) ensureGateways(ctx context.Context, env provider.Env) []strin
 // ---- transport ----
 
 // call 调 /console/v1 JSON 接口；withAuth=true 时附加 Bearer JWT。
+const listPathPrefix = "/console/v1/product?"
+
+// warmClearance 站点在 Cloudflare 后面、会话还没有 cf_clearance 时，先请求一次商品列表（唯一给可解质询的接口），
+// 由出口层过质询并把 cf_clearance 写进会话与共享缓存，后续接口才不会被硬拦。
+func (p *Provider) warmClearance(ctx context.Context, env provider.Env, path string) {
+	if !p.cfFront.Load() || strings.HasPrefix(path, listPathPrefix) || env.Session == nil || env.Session.Cookie(cfClearanceCookie) != "" {
+		return
+	}
+	_ = p.call(ctx, env, http.MethodGet, listPathPrefix+"page=1&limit=1", nil, nil, false)
+}
+
+// noteCloudflare 记下站点在 Cloudflare 后面：会话里有了 cf_clearance，或请求被 Cloudflare 质询 / 拦截。
+func (p *Provider) noteCloudflare(env provider.Env, resp *fetch.Response, err error) {
+	if (env.Session != nil && env.Session.Cookie(cfClearanceCookie) != "") || fetch.IsChallenge(err) || fetch.IsCloudflareBlock(resp) {
+		p.cfFront.Store(true)
+	}
+}
+
+const cfClearanceCookie = "cf_clearance"
+
 func (p *Provider) call(ctx context.Context, env provider.Env, method, path string, body any, out any, withAuth bool) error {
+	p.warmClearance(ctx, env, path)
 	header := http.Header{
 		"Accept":   {"application/json"},
 		"Language": {"zh-cn"},
@@ -613,6 +640,7 @@ func (p *Provider) call(ctx context.Context, env provider.Env, method, path stri
 		req.JSON = encoded
 	}
 	resp, err := env.Client.Do(ctx, env.Session, req)
+	p.noteCloudflare(env, resp, err)
 	if err != nil {
 		return err
 	}
