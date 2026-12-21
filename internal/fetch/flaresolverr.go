@@ -27,6 +27,8 @@ type FlareSolverrClient struct {
 	// slots 限制并发：每个请求在共享的 FlareSolverr 容器里开一个 Chrome 标签页，
 	// 多个 Cloudflare 站点的 cf_clearance 同时过期时曾把标签页挤崩。
 	slots chan struct{}
+	// relay 让容器里的 FlareSolverr 能用宿主 127.0.0.1 上的代理（见 loopbackRelay）
+	relay *loopbackRelay
 }
 
 // flareConcurrency FlareSolverr 同时处理的请求数上限。
@@ -39,6 +41,7 @@ func NewFlareSolverrClient(endpoint string, maxTimeout time.Duration) *FlareSolv
 		httpClient: &http.Client{Timeout: maxTimeout + 15*time.Second},
 		maxTimeout: maxTimeout,
 		slots:      make(chan struct{}, flareConcurrency),
+		relay:      newLoopbackRelay(endpoint),
 	}
 }
 
@@ -138,7 +141,7 @@ func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Requ
 		// FlareSolverr 构造表单提交时不把 '+' 还原为空格，须用 %20（如 SSH 公钥含空格）。
 		payload.PostData = strings.ReplaceAll(req.Form.Encode(), "+", "%20")
 	}
-	proxy, err := toFlareProxy(proxyURL)
+	proxy, err := toFlareProxy(c.relay.rewrite(proxyURL))
 	if err != nil {
 		return nil, err
 	}

@@ -104,6 +104,11 @@
 - WHMCS：旧版 standard_cart 卡片 id 是序号（product1、product2…）时，商品 ID 改取下单按钮里的 `pid`，多个商品组不再撞 ID、锁单不再加错商品
   （此类站点已有商品的 ID 会变）；识别 `.plan-name` / `.plan-price` / `.plan-specs` 套餐卡片和「vRAM 2GB」写法。
 
+### 修复
+- **FlareSolverr 经本机代理出口过盾一直超时**：代理池节点与 xray 本地出口只监听 127.0.0.1，Docker 里的 FlareSolverr 访问不到，
+  经这类出口过 Cloudflare 质询每次卡满 120 秒（ShanDun 走牛马云节点时轮询反复报失败）。FlareSolverr 地址是本机网桥地址时，
+  restockd 自动在该地址上为这些代理开转发并改写代理地址。
+
 ## v0.9.1 - 2026-12-17
 
 ### 改进
