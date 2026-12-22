@@ -29,6 +29,9 @@
 - **Backwaves**（whmcs Lagom2，7 个 VPS 组，HKD，60 秒，直连）。
 - **Bocchi**（whmcs，东京 / 达拉斯两组，USD，60 秒，Cloudflare 托管质询，fetch_mode flaresolverr）。
 
+### 修复（站点改版）
+- **SixtyNet**：站点换成自研前台（`/plans/<组>`），WHMCS 适配器识别新卡片，商品 ID、关注与商品组配置不变；登录与锁单还没适配新客户区（`/account/`）。
+
 ### 过盾
 - **Cloudflare 质询先换出口再过盾**：GET 被质询时先试站点的其它出口，全部被质询才开浏览器，被质询的出口 30 分钟内排在后面。
   过盾失败会退避（2 分钟起，至多 1 小时）并换出口；所有站点连续失败 6 次后每 5 分钟只试探一次，成功即恢复，不再把 FlareSolverr 拖垮。

@@ -300,6 +300,9 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 	if len(products) == 0 && hasLegacyCart(doc) {
 		products = p.parseLegacyGroup(doc, group, pageURL, now)
 	}
+	if len(products) == 0 {
+		products = p.parsePortalGroup(doc, group, pageURL, now)
+	}
 	if len(products) == 0 && doc.Find("form#frmProductDomain, #order-standard_cart, .products, .packages").Length() == 0 {
 		return nil, fmt.Errorf("no products found on page")
 	}
