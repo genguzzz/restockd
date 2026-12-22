@@ -690,7 +690,8 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		return resp, nil
 	}
 	var paused *SolvePausedError
-	if !errors.As(err, &paused) {
+	var busy *fetch.BrowserBusyError
+	if !errors.As(err, &paused) && !errors.As(err, &busy) {
 		cooler.fallbackReason(ctx, req, route, resp, err)
 	}
 	return resp, err
@@ -832,8 +833,9 @@ func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req
 		}
 		fetch.NoteChallenge(ctx)
 		resp, bErr := c.Browser.Do(ctx, session, browserReq, route.Proxy)
-		// 调用方主动取消不说明浏览器过不了盾，不计入。
-		if !errors.Is(ctx.Err(), context.Canceled) {
+		// 调用方主动取消、没排上浏览器名额都不说明浏览器过不了盾，不计入。
+		var busy *fetch.BrowserBusyError
+		if !errors.Is(ctx.Err(), context.Canceled) && !errors.As(bErr, &busy) {
 			c.Clearances.endSolve(route.ID, host, bErr == nil)
 		}
 		if bErr != nil {

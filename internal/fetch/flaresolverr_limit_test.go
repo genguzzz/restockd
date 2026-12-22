@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,5 +64,24 @@ func TestFlareSolverrLimitHonorsContext(t *testing.T) {
 	session, _ := NewSession("https://example.com", nil, "")
 	if _, err := client.Do(ctx, session, &Request{Method: http.MethodGet, URL: "https://example.com/"}, ""); err == nil {
 		t.Fatal("expected context error while all slots are busy")
+	}
+}
+
+func TestFlareSolverrBusyAndTimeoutClip(t *testing.T) {
+	c := NewFlareSolverrClient("http://127.0.0.1:1", 120*time.Second)
+	for range flareConcurrency {
+		c.slots <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), minSolveTime+50*time.Millisecond)
+	defer cancel()
+	var busy *BrowserBusyError
+	if err := c.acquire(ctx); !errors.As(err, &busy) {
+		t.Fatalf("want BrowserBusyError, got %v", err)
+	}
+	if got := c.solveTimeout(ctx); got > minSolveTime {
+		t.Fatalf("solve timeout must fit the caller's deadline, got %s", got)
+	}
+	if got := c.solveTimeout(context.Background()); got != 120*time.Second {
+		t.Fatalf("no deadline: want the configured timeout, got %s", got)
 	}
 }

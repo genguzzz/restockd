@@ -481,6 +481,10 @@ func isTransientPollError(err error) bool {
 	if errors.As(err, &crash) {
 		return true
 	}
+	var busy *fetch.BrowserBusyError
+	if errors.As(err, &busy) {
+		return true
+	}
 	var blocked *fetch.BlockedError
 	if errors.As(err, &blocked) {
 		return true

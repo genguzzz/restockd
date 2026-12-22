@@ -68,6 +68,28 @@ func TestFailedSolveMovesToNextExitThenPauses(t *testing.T) {
 	}
 }
 
+type busyBrowser struct{ calls int }
+
+func (b *busyBrowser) Do(context.Context, *fetch.Session, *fetch.Request, string) (*fetch.Response, error) {
+	b.calls++
+	return nil, &fetch.BrowserBusyError{}
+}
+
+// 没排上浏览器名额不是过盾失败：不退避，更不能累计成「整体失效」。
+func TestBusyBrowserIsNotASolveFailure(t *testing.T) {
+	a, _ := challengedRoute("a")
+	browser := &busyBrowser{}
+	client := newClient(a)
+	client.Browser, client.Clearances = browser, NewClearanceCache()
+	session, _ := fetch.NewSession("https://shop.test", nil, "")
+	for range solveOutageAfter + 1 {
+		_, _ = client.Do(context.Background(), session, &fetch.Request{URL: "https://shop.test/store"})
+	}
+	if browser.calls != solveOutageAfter+1 {
+		t.Fatalf("busy must not pause solving: %d calls", browser.calls)
+	}
+}
+
 func TestPostSolvesInPlace(t *testing.T) {
 	a, _ := challengedRoute("a")
 	b := &stubClient{result: func(*fetch.Request) (*fetch.Response, error) { return ok() }}

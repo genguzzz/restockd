@@ -32,7 +32,10 @@ type FlareSolverrClient struct {
 }
 
 // flareConcurrency FlareSolverr 同时处理的请求数上限。
-const flareConcurrency = 3
+const flareConcurrency = 2
+
+// minSolveTime 排队轮到时至少要剩这么多时间才值得开浏览器；不够就按没排上处理。
+const minSolveTime = 30 * time.Second
 
 // NewFlareSolverrClient endpoint 形如 http://127.0.0.1:8191。
 func NewFlareSolverrClient(endpoint string, maxTimeout time.Duration) *FlareSolverrClient {
@@ -121,6 +124,45 @@ type BrowserCrashError struct{ Message string }
 
 func (e *BrowserCrashError) Error() string { return "flaresolverr: " + e.Message }
 
+// BrowserBusyError 浏览器名额一直被占，调用方的时限内没排上。请求没有发出，不说明质询解不开。
+type BrowserBusyError struct{ Waited time.Duration }
+
+func (e *BrowserBusyError) Error() string {
+	return fmt.Sprintf("flaresolverr: busy, no browser slot within %s", e.Waited.Round(time.Second))
+}
+
+// acquire 占一个浏览器名额；有空位立即拿到，否则最多等到 ctx 截止前 minSolveTime。
+func (c *FlareSolverrClient) acquire(ctx context.Context) error {
+	select {
+	case c.slots <- struct{}{}:
+		return nil
+	default:
+	}
+	started := time.Now()
+	var expired <-chan time.Time
+	if deadline, ok := ctx.Deadline(); ok {
+		timer := time.NewTimer(time.Until(deadline) - minSolveTime)
+		defer timer.Stop()
+		expired = timer.C
+	}
+	select {
+	case c.slots <- struct{}{}:
+		return nil
+	case <-expired:
+		return &BrowserBusyError{Waited: time.Since(started)}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// solveTimeout 交给 FlareSolverr 的时限：不超过调用方剩余时间，否则这边放弃后浏览器还在空跑、占着资源。
+func (c *FlareSolverrClient) solveTimeout(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		return max(time.Second, min(c.maxTimeout, time.Until(deadline)-2*time.Second))
+	}
+	return c.maxTimeout
+}
+
 // isBrowserCrash 判断 FlareSolverr 的报错是否来自浏览器进程崩溃 / 断开。
 func isBrowserCrash(message string) bool {
 	for _, mark := range []string{"invalid session id", "tab crashed", "Unable to receive message from renderer", "chrome not reachable", "disconnected: not connected to DevTools"} {
@@ -135,7 +177,7 @@ func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Requ
 	if req.JSON != nil {
 		return nil, fmt.Errorf("flaresolverr: json body not supported")
 	}
-	payload := flareRequest{Cmd: "request.get", URL: req.URL, MaxTimeout: c.maxTimeout.Milliseconds()}
+	payload := flareRequest{Cmd: "request.get", URL: req.URL}
 	if req.Method == http.MethodPost {
 		payload.Cmd = "request.post"
 		// FlareSolverr 构造表单提交时不把 '+' 还原为空格，须用 %20（如 SSH 公钥含空格）。
@@ -146,12 +188,11 @@ func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Requ
 		return nil, err
 	}
 	payload.Proxy = proxy
-	select {
-	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := c.acquire(ctx); err != nil {
+		return nil, err
 	}
+	defer func() { <-c.slots }()
+	payload.MaxTimeout = c.solveTimeout(ctx).Milliseconds()
 	for _, cookie := range session.Cookies() {
 		payload.Cookies = append(payload.Cookies, flareCookie{Name: cookie.Name, Value: cookie.Value})
 	}
