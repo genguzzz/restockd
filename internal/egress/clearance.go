@@ -43,6 +43,7 @@ type ClearanceCache struct {
 	entries  map[clearanceKey]Clearance
 	inflight map[clearanceKey]*clearanceFlight
 	now      func() time.Time
+	gate     solveGate
 }
 
 // NewClearanceCache 创建 Cloudflare 放行凭证缓存。
@@ -51,6 +52,7 @@ func NewClearanceCache() *ClearanceCache {
 		entries:  map[clearanceKey]Clearance{},
 		inflight: map[clearanceKey]*clearanceFlight{},
 		now:      time.Now,
+		gate:     newSolveGate(),
 	}
 }
 

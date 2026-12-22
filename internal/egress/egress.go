@@ -4,7 +4,8 @@
 //     将来的代理池只需实现同一接口。
 //   - Client：实现 fetch.Client，按顺序尝试出口；连接失败、站点限流时换下一个，并把出了问题的出口
 //     暂时冷却（Health）。非幂等请求（POST 等）只在连接都没建立时回退，避免重复下单。
-//     配置了 Browser 时，遇到 Cloudflare 质询在同一出口上用真实浏览器过质询（cf_clearance 绑定出口 IP）。
+//     遇到 Cloudflare 质询先换下一个出口；全部出口都被质询且配置了 Browser 时，才用真实浏览器在其中一个
+//     出口上过质询（cf_clearance 绑定出口 IP）。
 package egress
 
 import (
@@ -558,7 +559,7 @@ type Client struct {
 	// Clearances 跨会话共享的 Cloudflare 放行凭证缓存与单飞锁（可为 nil）。
 	Clearances *ClearanceCache
 	Log        *slog.Logger
-	// Browser 非空时遇到质询在同一出口上用浏览器重试；为空则把质询错误原样返回。
+	// Browser 非空时，所有出口都被质询后在其中一个出口上用浏览器过质询；为空则把质询错误原样返回。
 	Browser Browser
 	// PreferChrome 为 true 时（站点设为 flaresolverr）始终优先用 Chrome TLS/H2 指纹客户端；
 	// 为 false（direct）时普通请求走标准客户端，命中缓存或过完质询拿到 cf_clearance 后自动切换 Chrome 客户端。
@@ -569,6 +570,22 @@ type Client struct {
 	RetryDelay time.Duration
 }
 
+// orderedRoutes 最近被质询、又没有放行凭证的出口排到后面，免得每次都先撞一次质询；其余保持原顺序。
+// 同一客户端的读取、提交与验证码求解共用这个顺序，落在同一出口上。
+func (c *Client) orderedRoutes(rawURL string) []Route {
+	host := hostOf(rawURL)
+	clean := make([]Route, 0, len(c.Routes))
+	var challenged []Route
+	for _, route := range c.Routes {
+		if c.Clearances.needsSolve(route.ID, host) {
+			challenged = append(challenged, route)
+			continue
+		}
+		clean = append(clean, route)
+	}
+	return append(clean, challenged...)
+}
+
 // Do 实现 fetch.Client。
 func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Request) (*fetch.Response, error) {
 	if len(c.Routes) == 0 {
@@ -577,7 +594,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	candidates := make([]Route, 0, len(c.Routes))
 	var soonest time.Duration
 	var skipped []string
-	for _, route := range c.Routes {
+	for _, route := range c.orderedRoutes(req.URL) {
 		wait := c.Health.Cooling(c.SiteID, route.ID, req.URL)
 		if wait <= 0 {
 			candidates = append(candidates, route)
@@ -611,8 +628,19 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 	}
 	var resp *fetch.Response
 	var err error
+	// 过一次质询要开浏览器、耗时十几秒到两分钟，而不少站点只质询部分出口：GET 先把出口都试一遍，都被质询才过。
+	// POST 不为质询换出口（表单、验证码 token 可能绑定 IP），原地过。
+	deferSolve := c.Browser != nil && !req.NoFallback && idempotent(req.Method)
+	var challenged []Route
+	var challengeErr error
 	for i, route := range candidates {
-		resp, err = c.attempt(ctx, session, req, route)
+		resp, err = c.attempt(ctx, session, req, route, !deferSolve)
+		if deferSolve && fetch.IsChallenge(err) {
+			c.Clearances.markChallenged(route.ID, hostOf(req.URL))
+			challenged = append(challenged, route)
+			challengeErr = err
+			continue
+		}
 		if err == nil && !fetch.IsCloudflareBlock(resp) && !(idempotent(req.Method) && (isTransientGateway(resp) || fetch.IsEmptyPage(resp))) {
 			fetch.NoteRoute(ctx, route.ID)
 			cooler.Health.succeed(c.SiteID, route.ID)
@@ -626,6 +654,9 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 			return resp, err
 		}
 		if i == len(candidates)-1 {
+			if len(challenged) > 0 {
+				break
+			}
 			// 只有一条可用出口时，对幂等请求的瞬时超时/断连或网关 5xx 原线快速重试一次，避免单次网络抖动直接判失败。
 			if len(candidates) == 1 && canSingleRouteRetry(ctx, req, resp, err) {
 				delay := cmp.Or(c.RetryDelay, defaultRetryDelay)
@@ -634,7 +665,7 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 				}
 				fetch.NoteDegraded(ctx, "出口 "+route.ID+" 重试（"+reason+"）")
 				if sleepContext(ctx, delay) {
-					resp, err = c.attempt(ctx, session, req, route)
+					resp, err = c.attempt(ctx, session, req, route, true)
 				}
 				if err == nil && resp != nil && !fetch.IsCloudflareBlock(resp) && !isTransientGateway(resp) {
 					fetch.NoteRoute(ctx, route.ID)
@@ -648,7 +679,32 @@ func (c *Client) Do(ctx context.Context, session *fetch.Session, req *fetch.Requ
 		}
 		fetch.NoteDegraded(ctx, "出口 "+route.ID+" "+reason+"，改走 "+candidates[i+1].ID)
 	}
+	if len(challenged) == 0 {
+		return resp, err
+	}
+	route := c.pickSolveRoute(challenged, hostOf(req.URL))
+	resp, err = c.solveChallenge(ctx, session, req, route, hostOf(req.URL), challengeErr)
+	if err == nil && !fetch.IsCloudflareBlock(resp) {
+		fetch.NoteRoute(ctx, route.ID)
+		cooler.Health.succeed(c.SiteID, route.ID)
+		return resp, nil
+	}
+	var paused *SolvePausedError
+	if !errors.As(err, &paused) {
+		cooler.fallbackReason(ctx, req, route, resp, err)
+	}
 	return resp, err
+}
+
+// pickSolveRoute 在被质询的出口里选一个过质询：取退避剩余时间最短的，相同时按优先级。
+func (c *Client) pickSolveRoute(routes []Route, host string) Route {
+	best, bestWait := routes[0], c.Clearances.solveWait(routes[0].ID, host)
+	for _, route := range routes[1:] {
+		if wait := c.Clearances.solveWait(route.ID, host); wait < bestWait {
+			best, bestWait = route, wait
+		}
+	}
+	return best
 }
 
 // ProxyFor 对 rawURL 的请求接下来会用的出口代理（第一个未冷却的出口；直连为空串）。
@@ -659,7 +715,7 @@ func (c *Client) ProxyFor(rawURL string) (string, error) {
 		return "", ErrNoEgress
 	}
 	var soonest time.Duration
-	for _, route := range c.Routes {
+	for _, route := range c.orderedRoutes(rawURL) {
 		wait := c.Health.Cooling(c.SiteID, route.ID, rawURL)
 		if wait <= 0 {
 			return route.Proxy, nil
@@ -694,9 +750,9 @@ func canDirectBrowser(req *fetch.Request) bool {
 	return req.Method == "" || req.Method == http.MethodGet || req.Method == http.MethodPost
 }
 
-// attempt 用一个出口发请求；遇到 Cloudflare 质询且配置了 Browser 时自动在同一出口过质询、
-// 缓存 (cf_clearance, UA) 供同出口同域名所有会话复用，并用 Chrome 指纹客户端重放原始请求。
-func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route) (*fetch.Response, error) {
+// attempt 用一个出口发请求。solve 为 true 且配置了 Browser 时，遇到 Cloudflare 质询在同一出口过质询、
+// 缓存 (cf_clearance, UA) 供同出口同域名所有会话复用，并用 Chrome 指纹客户端重放原始请求；否则返回质询错误。
+func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route, solve bool) (*fetch.Response, error) {
 	host := hostOf(req.URL)
 	if c.Clearances != nil && session != nil && session.Cookie(cfClearance) == "" {
 		if cached, ok := c.Clearances.Get(route.ID, host); ok {
@@ -722,10 +778,10 @@ func (c *Client) attempt(ctx context.Context, session *fetch.Session, req *fetch
 		}
 	}
 	resp, err = c.passAnubis(ctx, httpClient, session, req, route, resp, err)
-	if c.Browser == nil || !fetch.IsChallenge(err) {
+	if !solve || c.Browser == nil || !fetch.IsChallenge(err) {
 		return resp, err
 	}
-	return c.solveChallenge(ctx, session, req, route, host)
+	return c.solveChallenge(ctx, session, req, route, host, err)
 }
 
 // anubisAttempts 一次请求里解 Anubis 质询的次数上限：站点多实例时答案偶尔落到不认识该质询的实例上被拒。
@@ -758,7 +814,8 @@ func (c *Client) passAnubis(ctx context.Context, httpClient fetch.Client, sessio
 
 // solveChallenge 经由 Browser 过 Cloudflare 质询（同 route+host 单飞去重），并把拿到的
 // cf_clearance + UA 写入共享缓存与当前会话，再按请求形态返回结果或用 Chrome 客户端重放原始请求。
-func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route, host string) (*fetch.Response, error) {
+// 该出口近期屡次失败时不开浏览器，返回包着 challenge（站点给出的质询错误）的 SolvePausedError。
+func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req *fetch.Request, route Route, host string, challenge error) (*fetch.Response, error) {
 	directBrowser := canDirectBrowser(req)
 	var browserResp *fetch.Response
 
@@ -767,11 +824,18 @@ func (c *Client) solveChallenge(ctx context.Context, session *fetch.Session, req
 		if !directBrowser {
 			browserReq = &fetch.Request{Method: http.MethodGet, URL: req.URL}
 		}
+		if wait := c.Clearances.beginSolve(route.ID, host); wait > 0 {
+			return Clearance{}, &SolvePausedError{RetryAfter: wait, Err: challenge}
+		}
 		if c.Log != nil {
 			c.Log.Info("cloudflare challenge solving", "site", c.SiteID, "route", route.ID, "host", host, "url", browserReq.URL)
 		}
 		fetch.NoteChallenge(ctx)
 		resp, bErr := c.Browser.Do(ctx, session, browserReq, route.Proxy)
+		// 调用方主动取消不说明浏览器过不了盾，不计入。
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			c.Clearances.endSolve(route.ID, host, bErr == nil)
+		}
 		if bErr != nil {
 			return Clearance{}, bErr
 		}
