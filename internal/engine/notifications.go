@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -149,7 +150,37 @@ func orderNotice(site domain.Site, order domain.Order) (domain.Event, *notify.Me
 			cmp.Or(order.Result.OrderID, "-"), cmp.Or(order.Result.InvoiceID, "-"), todo)
 		qrs = renderNotifyQRs(site, order)
 	}
-	return event, &notify.Message{Title: event.Title, Body: body, URL: order.Result.PayURL, QRs: qrs}
+	return event, &notify.Message{Title: event.Title, Body: body, URL: noticePayURL(order), QRs: qrs}
+}
+
+// addAccountToNotice 在通知正文最前面写明是哪个账号，并附账号管理页链接（设置了 accounts.link_template 时）。
+func (e *Engine) addAccountToNotice(ctx context.Context, accountID string, message *notify.Message) {
+	if accountID == "" {
+		return
+	}
+	account, err := e.store.GetAccount(ctx, accountID)
+	if err != nil {
+		e.log.Warn("load account for order notice", "account", accountID, "err", err)
+		return
+	}
+	username := cmp.Or(account.Credentials.Username, account.Identity)
+	line := "账号 " + cmp.Or(username, account.Label, account.ID)
+	message.Body = strings.TrimRight(line+"\n"+message.Body, "\n")
+	if link := e.Settings().Accounts.accountLink(username); link != "" {
+		message.Links = append(message.Links, notify.Link{Label: "打开账号页（密码 / 登录）", URL: link})
+	}
+}
+
+// noticePayURL 通知里「打开付款链接」的地址：有可直接打开的收银台时用它（免登录），否则用站内账单页。
+func noticePayURL(order domain.Order) string {
+	if !order.Result.Paid {
+		for _, qr := range order.Result.PayQRs {
+			if qr.Native && strings.HasPrefix(qr.DeepLink, "https://") {
+				return qr.DeepLink
+			}
+		}
+	}
+	return order.Result.PayURL
 }
 
 // renderNotifyQRs 把订单的支付二维码渲染成随通知发送的 PNG；已付清的订单不附。

@@ -33,6 +33,8 @@ var (
 	// 支付宝原生扫码串：剔除引号、括号、逗号、分号、方括号与空白，避免吞并压缩 JS 相邻字符。
 	alipayQRURLPattern  = regexp.MustCompile(`https?://qr\.alipay\.com/[A-Za-z0-9._~:/?#@!$&*+=%-]+`)
 	alipaySchemePattern = regexp.MustCompile(`alipays://[A-Za-z0-9._~:/?#@!$&*+=%-]+`)
+	// 支付宝+（Alipay+）动态付款码：扫码内容就是这串文本，不是网址（如 281666040090czES6Ig…）。
+	alipayPlusCodePattern = regexp.MustCompile(`^28[0-9]{6}[0-9A-Za-z]{20,56}$`)
 	// 微信支付原生扫码串：weixin://wxpay/... 或 weixin://wap/pay?...
 	wechatSchemePattern = regexp.MustCompile(`weixin://(?:wxpay|wap/pay)[A-Za-z0-9._~:/?#@!$&*+=%-]+`)
 	// JS 中明确的二维码字段/渲染调用
@@ -84,6 +86,9 @@ func EncodePNG(content string, size int) ([]byte, error) {
 
 // SanitizeContent 清洗并校验二维码内容：只接受合法的支付/网页协议且不含控制字符（仅做一次 HTML 反转义）。
 func SanitizeContent(raw string) (string, bool) {
+	if code := strings.TrimSpace(raw); alipayPlusCodePattern.MatchString(code) {
+		return code, true
+	}
 	s, ok := cleanPayURL(raw)
 	if !ok || len(s) > maxContentBytes {
 		return "", false
@@ -708,6 +713,34 @@ func buildNativeAlipay(raw, gateway string, now time.Time) (domain.PayQR, bool) 
 		Note:      note,
 		FetchedAt: now,
 		ExpiresAt: expires,
+	}, true
+}
+
+// alipayPlusTTL 支付宝+ 收银台页面从发起支付起 10 分钟过期。
+const alipayPlusTTL = 10 * time.Minute
+
+// FromAlipayPlusCheckout 从支付宝+ 收银台链接（…alipayplus.com/…/checkout.htm?codeValue=…）取出扫码内容，
+// 与收银台页面上显示的二维码相同；DeepLink 是收银台链接，方便在手机上直接打开付款。
+func FromAlipayPlusCheckout(checkoutURL, gateway string, now time.Time) (domain.PayQR, bool) {
+	cleaned := SanitizeHTTPURL(checkoutURL)
+	parsed, err := url.Parse(cleaned)
+	if cleaned == "" || err != nil || !hostMatchesDomain(strings.ToLower(parsed.Hostname()), "alipayplus.com") {
+		return domain.PayQR{}, false
+	}
+	code := parsed.Query().Get("codeValue")
+	if !alipayPlusCodePattern.MatchString(code) {
+		return domain.PayQR{}, false
+	}
+	return domain.PayQR{
+		Kind:      domain.PayQRAlipay,
+		Label:     "支付宝扫码",
+		Gateway:   gateway,
+		Content:   code,
+		DeepLink:  cleaned,
+		Native:    true,
+		Note:      "支付宝扫一扫直接付款，约 10 分钟有效，只能扫一次",
+		FetchedAt: now,
+		ExpiresAt: now.Add(alipayPlusTTL),
 	}, true
 }
 

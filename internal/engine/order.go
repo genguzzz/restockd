@@ -533,6 +533,9 @@ func (e *Engine) notifyOrder(site domain.Site, order domain.Order, invoiceClosed
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.rootCtx), 10*time.Second)
 	defer cancel()
 	event, message := orderNotice(site, order)
+	if message != nil {
+		e.addAccountToNotice(ctx, order.AccountID, message)
+	}
 	if invoiceClosed && message != nil {
 		message.Body = strings.Replace(message.Body, "请尽快支付", "站点显示账单已取消或退款，请登录核对", 1)
 		message.QRs = nil

@@ -195,6 +195,19 @@ func (a AutoWatchSettings) coldUnsold() time.Duration {
 type AccountSettings struct {
 	// CheckIntervalMin 定期校验登录状态的间隔（分钟），0 关闭。会话失效时自动登录，密码被拒则移出号池并告警。
 	CheckIntervalMin int `json:"check_interval_min"`
+	// LinkTemplate 锁单通知里「打开账号页」的地址，{username} 换成账号用户名（如 https://desk.example.com/admin/m/{username}）；空则不附。
+	LinkTemplate string `json:"link_template"`
+}
+
+const usernamePlaceholder = "{username}"
+
+// accountLink 账号管理页地址；未配置模板或账号没有用户名时为空。
+func (a AccountSettings) accountLink(username string) string {
+	template := strings.TrimSpace(a.LinkTemplate)
+	if template == "" || username == "" {
+		return ""
+	}
+	return strings.ReplaceAll(template, usernamePlaceholder, url.PathEscape(username))
 }
 
 func (a AccountSettings) checkInterval() time.Duration {
@@ -262,6 +275,12 @@ func (s Settings) Validate() error {
 		parsed, err := url.Parse(raw)
 		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 			return invalidf("public_bot.site_url must be an http(s) URL like https://restock.example.com")
+		}
+	}
+	if raw := strings.TrimSpace(s.Accounts.LinkTemplate); raw != "" {
+		parsed, err := url.Parse(strings.ReplaceAll(raw, usernamePlaceholder, "user"))
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || !strings.Contains(raw, usernamePlaceholder) {
+			return invalidf("accounts.link_template must be an http(s) URL containing %s", usernamePlaceholder)
 		}
 	}
 	seen := map[string]bool{}

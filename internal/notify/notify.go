@@ -51,6 +51,36 @@ type Message struct {
 	Event string
 	// QRs 可选支付二维码图片列表（Telegram 发图/相册、Email 内嵌图片）。
 	QRs []QRCode
+	// Links 付款链接以外的附加链接（如账号管理页）。
+	Links []Link
+}
+
+// Link 通知里的附加链接。
+type Link struct {
+	Label string
+	URL   string
+}
+
+// telegramLinks 附加链接，每行一个。
+func telegramLinks(links []Link) string {
+	var lines []string
+	for _, link := range links {
+		if isHTTPURL(link.URL) {
+			lines = append(lines, `<a href="`+html.EscapeString(link.URL)+`">`+html.EscapeString(link.Label)+`</a>`)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// plainLinks 纯文本通道的附加链接。
+func plainLinks(links []Link) string {
+	var b strings.Builder
+	for _, link := range links {
+		if isHTTPURL(link.URL) {
+			b.WriteString("\n" + link.Label + ": " + link.URL)
+		}
+	}
+	return b.String()
 }
 
 // Notifier 统一通知接口。
@@ -175,7 +205,7 @@ func (b *Bark) Send(ctx context.Context, message Message) error {
 	if len(targets) == 0 {
 		return errors.New("bark: no device url")
 	}
-	payload := barkPayload{Title: message.Title, Body: message.Body, Group: b.Config.Group, URL: message.URL, Level: "active", Sound: b.Config.Sound, Icon: b.Config.Icon}
+	payload := barkPayload{Title: message.Title, Body: message.Body + plainLinks(message.Links), Group: b.Config.Group, URL: message.URL, Level: "active", Sound: b.Config.Sound, Icon: b.Config.Icon}
 	if payload.Group == "" {
 		payload.Group = "restockd"
 	}
@@ -293,7 +323,7 @@ func (t *Telegram) sendPhoto(ctx context.Context, base string, message Message, 
 	_ = writer.WriteField("parse_mode", "HTML")
 	caption := formatTelegramCaption(message, qr)
 	_ = writer.WriteField("caption", caption)
-	if markup := telegramPayButtons(message.URL); markup != "" {
+	if markup := telegramButtons(message); markup != "" {
 		_ = writer.WriteField("reply_markup", markup)
 	}
 	part, err := writer.CreateFormFile("photo", "qrcode.png")
@@ -395,6 +425,9 @@ func formatTelegramText(message Message) string {
 	if message.URL != "" {
 		text += "\n" + html.EscapeString(message.URL)
 	}
+	if links := telegramLinks(message.Links); links != "" {
+		text += "\n" + links
+	}
 	return text
 }
 
@@ -430,6 +463,9 @@ func formatTelegramCaption(message Message, qrs ...QRCode) string {
 		parts = append(parts, qrLine)
 		if linkLine != "" {
 			parts = append(parts, linkLine)
+		}
+		if links := telegramLinks(message.Links); links != "" {
+			parts = append(parts, links)
 		}
 		return strings.Join(parts, "\n")
 	}
@@ -477,16 +513,18 @@ func truncateUTF16(s string, maxUnits int) string {
 	return b.String()
 }
 
-// telegramPayButtons Telegram InlineKeyboardButton.url 仅支持 http(s)/tg 协议，绝不放入 alipays:// 以免 API 报 400。
-func telegramPayButtons(rawURL string) string {
-	if !isHTTPURL(rawURL) {
+// telegramButtons 付款链接和附加链接的按钮。Telegram InlineKeyboardButton.url 仅支持 http(s)/tg 协议，绝不放入 alipays:// 以免 API 报 400。
+func telegramButtons(message Message) string {
+	var rows [][]map[string]string
+	for _, link := range append([]Link{{Label: "打开付款链接", URL: message.URL}}, message.Links...) {
+		if isHTTPURL(link.URL) {
+			rows = append(rows, []map[string]string{{"text": link.Label, "url": link.URL}})
+		}
+	}
+	if len(rows) == 0 {
 		return ""
 	}
-	raw, err := json.Marshal(map[string]any{
-		"inline_keyboard": [][]map[string]string{
-			{{"text": "打开付款链接", "url": rawURL}},
-		},
-	})
+	raw, err := json.Marshal(map[string]any{"inline_keyboard": rows})
 	if err != nil {
 		return ""
 	}
@@ -616,6 +654,7 @@ func buildPlainMIME(from string, to []string, message Message) []byte {
 	if message.URL != "" {
 		body += "\n\n" + message.URL
 	}
+	body += plainLinks(message.Links)
 	cleanTo := make([]string, 0, len(to))
 	for _, r := range to {
 		cleanTo = append(cleanTo, sanitizeHeaderValue(r))
@@ -651,6 +690,7 @@ func buildHTMLWithQRMIME(from string, to []string, message Message, photos []QRC
 	if message.URL != "" {
 		plain += "\n\n付款链接: " + message.URL
 	}
+	plain += plainLinks(message.Links)
 	fmt.Fprintf(&buf, "--%s\r\n", altBoundary)
 	// 正文用 base64：HTML 是很长的单行，8bit 会超过 SMTP 每行 998 字节的上限。
 	buf.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
@@ -707,6 +747,11 @@ func buildEmailHTML(message Message, photos []QRCode) string {
 	}
 	if isHTTPURL(message.URL) {
 		b.WriteString(`<div style="text-align:center;margin-top:16px"><a href="` + html.EscapeString(message.URL) + `" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#18a058;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">打开付款链接</a></div>`)
+	}
+	for _, link := range message.Links {
+		if isHTTPURL(link.URL) {
+			b.WriteString(`<div style="text-align:center;margin-top:12px;font-size:14px"><a href="` + html.EscapeString(link.URL) + `">` + html.EscapeString(link.Label) + `</a></div>`)
+		}
 	}
 	b.WriteString(`</div></body></html>`)
 	return b.String()

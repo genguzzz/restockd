@@ -529,3 +529,36 @@ func TestPayQRDoesNotHoldWatchLock(t *testing.T) {
 	f.notice(t)
 	f.eng.payQRWG.Wait()
 }
+
+func TestOrderNoticeNamesAccount(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	eng, err := New(Options{Store: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveAccount(ctx, domain.Account{ID: "a1", SiteID: "s", Label: "main", Identity: "u+1@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	msg := notify.Message{Body: "应付 3.00 USD"}
+	eng.addAccountToNotice(ctx, "a1", &msg)
+	if msg.Body != "账号 u+1@example.com\n应付 3.00 USD" || len(msg.Links) != 0 {
+		t.Fatalf("unexpected notice without a template: %+v", msg)
+	}
+	accounts := AccountSettings{LinkTemplate: "https://desk.example.com/admin/m/{username}"}
+	if got := accounts.accountLink("u+1@example.com"); got != "https://desk.example.com/admin/m/u+1@example.com" {
+		t.Fatalf("unexpected link %q", got)
+	}
+	if err := (Settings{Accounts: accounts}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"javascript:{username}", "https://desk.example.com/"} {
+		if err := (Settings{Accounts: AccountSettings{LinkTemplate: bad}}).Validate(); err == nil {
+			t.Errorf("%q must be rejected", bad)
+		}
+	}
+}

@@ -475,7 +475,7 @@ export interface Settings {
   /** 下单标记有效期（小时），同时是手动锁单的防重复窗口 */
   orders: { mark_hours: number }
   /** 账号巡检间隔（分钟），0 关闭 */
-  accounts: { check_interval_min: number }
+  accounts: { check_interval_min: number; link_template?: string }
   /** smshub：站点要求短信验证手机号时收码；url 为空不启用 */
   sms: { url: string; token: string; timeout_sec: number }
   /** mailhub：站点登录要邮件验证码（如搬瓦工新设备验证）时收码；url 为空不启用 */

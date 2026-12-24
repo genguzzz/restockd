@@ -54,7 +54,7 @@ func meta() provider.Meta {
 		Kind:            Kind,
 		Name:            "智简魔方 (IDCsmart v10)",
 		Description:     "智简魔方 v10（mf_cloud 魔方云，如 ShanDun）：直连 /console/v1 JSON 接口监控推荐套餐与实时库存，支持自动登录、自动套活动促销与自动锁单",
-		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, ProductRefresh: true, StatelessOrders: true},
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, PayQR: true, ProductRefresh: true, StatelessOrders: true},
 		Captcha:         []solver.Kind{solver.KindImage},
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
