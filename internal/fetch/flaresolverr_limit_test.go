@@ -85,3 +85,19 @@ func TestFlareSolverrBusyAndTimeoutClip(t *testing.T) {
 		t.Fatalf("no deadline: want the configured timeout, got %s", got)
 	}
 }
+
+// 浏览器池排不上队按「没排上」处理，不算质询解不开。
+func TestFlareSolverrPoolBusy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"status":"error","message":"Error: Error solving the challenge. FlareSolverr busy: no browser free within 100 s"}`)
+	}))
+	defer srv.Close()
+	client := NewFlareSolverrClient(srv.URL, 10*time.Second)
+	session, _ := NewSession("https://example.com", nil, "")
+	_, err := client.Do(context.Background(), session, &Request{Method: http.MethodGet, URL: "https://example.com/"}, "")
+	var busy *BrowserBusyError
+	if !errors.As(err, &busy) {
+		t.Fatalf("want BrowserBusyError, got %v", err)
+	}
+}

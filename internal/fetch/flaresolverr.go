@@ -31,8 +31,11 @@ type FlareSolverrClient struct {
 	relay *loopbackRelay
 }
 
-// flareConcurrency FlareSolverr 同时处理的请求数上限。
-const flareConcurrency = 2
+// flareConcurrency 本进程同时交给 FlareSolverr 的请求数上限。
+const flareConcurrency = 8
+
+// flareBusyMark FlareSolverr 前面的浏览器池排不上队时的报错：请求没有发出。
+const flareBusyMark = "FlareSolverr busy"
 
 // minSolveTime 排队轮到时至少要剩这么多时间才值得开浏览器；不够就按没排上处理。
 const minSolveTime = 30 * time.Second
@@ -205,6 +208,7 @@ func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Requ
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	sent := time.Now()
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("flaresolverr: %v", err)
@@ -217,6 +221,9 @@ func (c *FlareSolverrClient) do(ctx context.Context, session *Session, req *Requ
 	var parsed flareResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, fmt.Errorf("flaresolverr: decode: %w", err)
+	}
+	if parsed.Status != "ok" && strings.Contains(parsed.Message, flareBusyMark) {
+		return nil, &BrowserBusyError{Waited: time.Since(sent)}
 	}
 	if parsed.Status != "ok" && isBrowserCrash(parsed.Message) {
 		return nil, &BrowserCrashError{Message: firstLine(parsed.Message)}
