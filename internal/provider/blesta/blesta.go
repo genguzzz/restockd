@@ -77,6 +77,8 @@ type Provider struct {
 	mu sync.Mutex
 	// groupByPricing pricing_id → group_id：下单要带 group_id，Catalog 时记下。
 	groupByPricing map[string]string
+	// idByName remembers "<group>/<name>" → product ID for templates that only show the ID while a plan is in stock.
+	idByName map[string]string
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -119,7 +121,7 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	seen := map[string]bool{}
 	add := func(items []domain.Product) {
 		for _, item := range items {
-			if !seen[item.ID] {
+			if item = p.identify(item); item.ID != "" && !seen[item.ID] {
 				seen[item.ID] = true
 				products = append(products, item)
 			}
@@ -163,6 +165,26 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	return domain.Catalog{Products: products}, nil
 }
 
+// identify completes a sold-out product that came without an ID, or remembers the ID of one that has it. An ID that was
+// never seen stays empty: the product is left out until it is back in stock.
+func (p *Provider) identify(product domain.Product) domain.Product {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := product.Group + "/" + product.Name
+	if product.ID != "" {
+		if p.idByName == nil {
+			p.idByName = map[string]string{}
+		}
+		p.idByName[key] = product.ID
+		return product
+	}
+	product.ID = p.idByName[key]
+	for i := range product.Prices {
+		product.Prices[i].RefID = product.ID
+	}
+	return product
+}
+
 func (p *Provider) fetchHTML(ctx context.Context, env provider.Env, pageURL string) ([]byte, string, error) {
 	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
 	if err != nil {
@@ -201,10 +223,19 @@ func ParsePackages(body []byte, pageURL, currency string) (PackagesPage, error) 
 	page.Title = htmlutil.CleanText(doc.Find(".title h3, .section-title h3").First().Text())
 	form := formLabel(pageURL)
 	cards := doc.Find(".package-boxes .package")
-	if cards.Length() == 0 {
+	if plans := doc.Find("ul.vt-plans"); plans.Length() > 0 {
+		cards = plans.Find("li.vt-plan")
+		page.Title = htmlutil.CleanText(doc.Find("h1").First().Text())
+	} else if cards.Length() == 0 {
 		return PackagesPage{}, fmt.Errorf("no package cards")
 	}
 	cards.Each(func(_ int, card *goquery.Selection) {
+		if card.Is("li.vt-plan") {
+			if product, ok := parsePlan(card, page, pageURL, currency); ok {
+				page.Products = append(page.Products, product)
+			}
+			return
+		}
 		if product, ok := parsePackage(card, page, pageURL, form, currency); ok {
 			page.Products = append(page.Products, product)
 		}
@@ -274,6 +305,43 @@ func parsePackage(card *goquery.Selection, page PackagesPage, pageURL, form, cur
 		Stock:    stock,
 		Region:   region(specs.Location),
 		Category: nonEmpty(page.Title),
+	}
+	return product, true
+}
+
+var (
+	pricingIDPattern = regexp.MustCompile(`[?&]pricing_id=(\d+)`)
+	leftPattern      = regexp.MustCompile(`\d+`)
+)
+
+// parsePlan reads a card of VPS.Taxi's own template (since 2026-12): one price per card, the pricing ID only in the
+// order link, and no link when sold out. Such a product comes back without an ID; Catalog fills in the one it
+// remembers.
+func parsePlan(card *goquery.Selection, page PackagesPage, pageURL, currency string) (domain.Product, bool) {
+	name := htmlutil.CleanText(card.Find("h2, h3").First().Text())
+	if name == "" {
+		return domain.Product{}, false
+	}
+	specs := parseSpecs(card)
+	product := domain.Product{Group: page.GroupID, Name: name, Specs: specs, Region: region(specs.Location), Category: nonEmpty(page.Title), URL: pageURL}
+	if link := card.Find(`a[href*="pricing_id="]`).First(); link.Length() > 0 {
+		href := link.AttrOr("href", "")
+		product.ID = pricingIDPattern.FindStringSubmatch(href + "&pricing_id=0")[1]
+		product.URL = htmlutil.Resolve(pageURL, href)
+	}
+	product.Stock = domain.Stock{Status: domain.StockIn}
+	if card.HasClass("is-out") || product.ID == "" {
+		zero := 0
+		product.Stock = domain.Stock{Status: domain.StockOut, Qty: &zero}
+	} else if qty, err := strconv.Atoi(leftPattern.FindString(card.Find(".vt-stock").Text())); err == nil {
+		product.Stock.Qty = &qty
+	}
+	price := htmlutil.CleanText(card.Find(".vt-plan-price").Text())
+	amount, period, _ := strings.Cut(price, "/")
+	if money, ok := htmlutil.ParseMoney(amount, currency); ok {
+		if cycle := parseCycle("/" + period); cycle != "" {
+			product.Prices = []domain.Price{{Cycle: cycle, Amount: money, RefID: product.ID}}
+		}
 	}
 	return product, true
 }

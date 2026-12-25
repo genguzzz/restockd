@@ -131,26 +131,35 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 
 // prepareCart 清空购物车、在分步商店选中套餐与系统，再在购物车里改周期 / 数量、应用优惠码。
 func (p *Provider) prepareCart(ctx context.Context, env provider.Env, spec domain.OrderSpec) (*cartState, domain.Quote, error) {
-	path, err := p.locate(ctx, env, spec.ProductID)
+	path, listed, err := p.locate(ctx, env, spec.ProductID)
 	if err != nil {
 		return nil, domain.Quote{}, err
 	}
 	if err := p.clearCart(ctx, env); err != nil {
 		return nil, domain.Quote{}, fmt.Errorf("clear cart: %w", err)
 	}
-	if err := p.selectPlan(ctx, env, spec, path); err != nil {
+	if listed != "" {
+		err = p.addListed(ctx, env, spec, listed)
+	} else {
+		err = p.selectPlan(ctx, env, spec, path)
+	}
+	if err != nil {
 		return nil, domain.Quote{}, err
 	}
 	cart, err := p.loadCart(ctx, env)
 	if err != nil {
 		return nil, domain.Quote{}, err
 	}
-	if len(cartItemIDs(cart.data)) != 1 {
-		return nil, domain.Quote{}, fmt.Errorf("%w: cart holds %d items after selecting product %s", provider.ErrOrderRejected, len(cartItemIDs(cart.data)), spec.ProductID)
+	items := cart.itemIDs()
+	if len(items) != 1 {
+		return nil, domain.Quote{}, fmt.Errorf("%w: cart holds %d items after selecting product %s", provider.ErrOrderRejected, len(items), spec.ProductID)
 	}
-	cart.itemID = cartItemIDs(cart.data)[0]
+	cart.itemID = items[0]
 	plans := billingPlans(cart.html, cart.itemID)
 	cart.cycle = selectedCycle(plans)
+	if listed != "" && len(plans) == 0 {
+		cart.cycle = spec.Cycle // chosen on the product page; this cart cannot change it
+	}
 	if spec.Cycle != "" && spec.Cycle != cart.cycle {
 		idx := slices.IndexFunc(plans, func(plan billingPlan) bool { return plan.cycle == spec.Cycle })
 		if idx < 0 {
@@ -160,6 +169,9 @@ func (p *Provider) prepareCart(ctx context.Context, env provider.Env, spec domai
 			return nil, domain.Quote{}, fmt.Errorf("update billing cycle: %w", err)
 		}
 		cart.cycle = spec.Cycle
+	}
+	if spec.Qty > 1 && cart.data["quantities"] == nil {
+		return nil, domain.Quote{}, fmt.Errorf("%w: this shop orders one server at a time", provider.ErrOrderRejected)
 	}
 	if spec.Qty > 1 {
 		if err := cart.apply(ctx, nil, livewireCall{Method: "updateQuantity", Params: []any{atoiOr(cart.itemID), spec.Qty}}); err != nil {
@@ -199,18 +211,77 @@ func (p *Provider) prepareCart(ctx context.Context, env provider.Env, spec domai
 	return cart, quote, nil
 }
 
-// locate 商品在分步商店里的位置；未记录时先拉一次目录。
-func (p *Provider) locate(ctx context.Context, env provider.Env, productID string) (storePath, error) {
-	if path, ok := p.pathOf(productID); ok {
-		return path, nil
+// locate 商品在分步商店里的位置，或普通商店里的分类（listed，非空即普通商品）；未记录时先拉一次目录。
+func (p *Provider) locate(ctx context.Context, env provider.Env, productID string) (path storePath, listed string, err error) {
+	for attempt := range 2 {
+		if path, ok := p.pathOf(productID); ok {
+			return path, "", nil
+		}
+		if category, ok := p.categoryOf(productID); ok {
+			return storePath{}, category, nil
+		}
+		if attempt == 0 {
+			if _, err := p.Catalog(ctx, env); err != nil {
+				return storePath{}, "", fmt.Errorf("load catalog: %w", err)
+			}
+		}
 	}
-	if _, err := p.Catalog(ctx, env); err != nil {
-		return storePath{}, fmt.Errorf("load catalog: %w", err)
+	return storePath{}, "", fmt.Errorf("%w: product %s is no longer listed", provider.ErrOrderRejected, productID)
+}
+
+// addListed puts a product of an ordinary shop into the cart: /products/<category>/<slug>/checkout is the component
+// products.checkout, whose checkout() stores the selection and redirects to /cart. Sold-out products have no such page.
+func (p *Provider) addListed(ctx context.Context, env provider.Env, spec domain.OrderSpec, category string) error {
+	path := "/products/" + category + "/" + spec.ProductID + "/checkout"
+	loaded, err := p.getPage(ctx, env, path)
+	if err != nil {
+		return fmt.Errorf("product page: %w", err)
 	}
-	if path, ok := p.pathOf(productID); ok {
-		return path, nil
+	snapshot := componentSnapshot(loaded.doc, "products.checkout")
+	if snapshot == "" {
+		return fmt.Errorf("%w: %s has no order form", provider.ErrOutOfStock, spec.ProductID)
 	}
-	return storePath{}, fmt.Errorf("%w: product %s not found in a step store (ordering supports the step-by-step store only)", provider.ErrOrderRejected, productID)
+	updates := map[string]any{}
+	options := loaded.doc.Find(`select[name="plan_id"] option`)
+	if spec.Cycle != "" && options.Length() > 0 {
+		option := options.FilterFunction(func(_ int, option *goquery.Selection) bool { return htmlutil.ParseCycle(option.Text()) == spec.Cycle }).First()
+		if option.Length() == 0 {
+			return fmt.Errorf("%w: cycle %s not offered for %s", provider.ErrOrderRejected, spec.Cycle, spec.ProductID)
+		}
+		updates["plan_id"] = atoiOr(option.AttrOr("value", ""))
+	}
+	for key, value := range spec.Options {
+		updates[key] = value
+	}
+	lp := p.livewirePageOf(env, loaded.doc, loaded.resp.Body, loaded.resp.URL)
+	result, err := lp.update(ctx, snapshot, updates, []livewireCall{{Method: "checkout", Params: []any{}}})
+	if err != nil {
+		return fmt.Errorf("add to cart: %w", err)
+	}
+	if message := result.errorText(); message != "" || result.redirect == "" {
+		message = cmp.Or(message, "no redirect to the cart")
+		if orderSoldOutPattern.MatchString(message) {
+			return fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+		}
+		return fmt.Errorf("%w: add to cart: %s", provider.ErrOrderRejected, message)
+	}
+	return nil
+}
+
+var removePattern = regexp.MustCompile(`removeProduct\((\d+)\)`)
+
+// itemIDs lists the cart items; versions without the quantities property only name them in the remove buttons.
+func (c *cartState) itemIDs() []string {
+	if _, ok := c.data["quantities"]; ok {
+		return cartItemIDs(c.data)
+	}
+	var ids []string
+	for _, match := range removePattern.FindAllStringSubmatch(c.html, -1) {
+		if !slices.Contains(ids, match[1]) {
+			ids = append(ids, match[1])
+		}
+	}
+	return ids
 }
 
 // clearCart 删除购物车里的全部条目（含打开商店时自动加入的默认套餐）。
@@ -219,7 +290,7 @@ func (p *Provider) clearCart(ctx context.Context, env provider.Env) error {
 	if err != nil {
 		return err
 	}
-	items := cartItemIDs(cart.data)
+	items := cart.itemIDs()
 	if len(items) == 0 {
 		return nil
 	}

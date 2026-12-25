@@ -39,6 +39,8 @@ import (
 //     比结算前大才算成功（缺货时同样落到第 5 步但不生成账单）。
 //     其它站点跳到账单 / 订单完成页时从地址或页面取账单号。
 
+// ZgoCloud uses HostBill's multi-step wizard instead of steps 3–6: see addThroughWizard.
+
 var _ provider.Orderer = (*Provider)(nil)
 
 var (
@@ -92,7 +94,7 @@ func parseCartReply(body []byte) (cartReply, error) {
 func (p *Provider) cartXHR(ctx context.Context, env provider.Env, query, referer string, values url.Values) (cartReply, error) {
 	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{
 		Method: http.MethodPost,
-		URL:    p.baseURL + "/?cmd=cart" + query,
+		URL:    htmlutil.Resolve(p.baseURL+"/", "?cmd=cart"+query),
 		Form:   values,
 		Header: http.Header{"X-Requested-With": {"XMLHttpRequest"}, "Referer": {referer}},
 	})
@@ -191,7 +193,7 @@ func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain
 			return domain.OrderResult{}, fmt.Errorf("%w: checkout reached cart step 5 but no new invoice appeared (latest #%d)", provider.ErrOutOfStock, latest)
 		}
 		id := strconv.Itoa(latest)
-		return domain.OrderResult{Total: quote.Total, InvoiceID: id, PayURL: p.baseURL + "/clientarea/invoice/" + id + "/", Message: "order placed: invoice #" + id}, nil
+		return domain.OrderResult{Total: quote.Total, InvoiceID: id, PayURL: p.siteURL("/clientarea/invoice/" + id + "/"), Message: "order placed: invoice #" + id}, nil
 	}
 	out := domain.OrderResult{Total: quote.Total, PayURL: result.url()}
 	text := htmlutil.CleanText(result.doc.Find(".section-main, body").First().Text())
@@ -259,6 +261,9 @@ func (p *Provider) fillCart(ctx context.Context, env provider.Env, spec domain.O
 // addProduct 选商品、按默认值（叠加 spec）配置、套优惠码并 make=order 加入购物车，返回汇总页。
 func (p *Provider) addProduct(ctx context.Context, env provider.Env, category *page, spec domain.OrderSpec) (*page, error) {
 	referer := category.url()
+	if card := wizardCard(category.doc, spec.ProductID); card != nil {
+		return p.addThroughWizard(ctx, env, category, card, spec)
+	}
 	selected, err := p.cartXHR(ctx, env, "", referer, url.Values{"id": {spec.ProductID}})
 	if err != nil {
 		return nil, fmt.Errorf("select product: %w", err)
@@ -308,6 +313,90 @@ func (p *Provider) addProduct(ctx context.Context, env provider.Env, category *p
 		return nil, fmt.Errorf("%w: add to cart: %s", provider.ErrOrderRejected, message)
 	}
 	return cart, nil
+}
+
+// wizardCard finds the product's own form on the category page of the multi-step order wizard (ZgoCloud): each card
+// posts action=add, id and cycle. The one-step order page has no such forms.
+func wizardCard(doc *goquery.Document, productID string) *goquery.Selection {
+	var card *goquery.Selection
+	doc.Find("form").EachWithBreak(func(_ int, form *goquery.Selection) bool {
+		if form.Find(`input[name="action"][value="add"]`).Length() > 0 && form.Find(`input[name="id"]`).AttrOr("value", "") == productID {
+			card = form
+			return false
+		}
+		return true
+	})
+	return card
+}
+
+// addThroughWizard adds a product through the multi-step wizard: the card form leads to step 3 (form#cart3 with cycle,
+// hostname and options, posted as action=addconfig), then to the same summary page as the one-step order page.
+// Products without options skip step 3.
+func (p *Provider) addThroughWizard(ctx context.Context, env provider.Env, category *page, card *goquery.Selection, spec domain.OrderSpec) (*page, error) {
+	refused := func(step string, pg *page) error {
+		message := cmp.Or(strings.Join(pageErrors(pg.resp.Body), "; "), fmt.Sprintf("landed on %s (title %q)", pg.url(), htmlutil.Title(pg.resp.Body)))
+		if outOfStockMessage.MatchString(message) {
+			return fmt.Errorf("%w: %s", provider.ErrOutOfStock, message)
+		}
+		return fmt.Errorf("%w: %s: %s", provider.ErrOrderRejected, step, message)
+	}
+	withToken := func(values url.Values, pg *page) url.Values {
+		if values.Get("security_token") == "" {
+			values.Set("security_token", securityToken(pg.doc))
+		}
+		return values
+	}
+	cycle, err := cycleCode(goquery.NewDocumentFromNode(card.Get(0)), spec.Cycle)
+	if err != nil {
+		return nil, err
+	}
+	values := htmlutil.FormValues(card)
+	values.Set("cycle", cycle)
+	current, err := p.post(ctx, env, category.url(), category.url(), withToken(values, category))
+	if err != nil {
+		return nil, fmt.Errorf("select product: %w", err)
+	}
+	if form := current.doc.Find("form#cart3").First(); form.Length() > 0 {
+		values, notes := configValues(form, spec)
+		for _, note := range notes {
+			env.Logger().Warn("hostbill: "+note, "product", spec.ProductID)
+		}
+		if spec.OS != "" {
+			// Options are rows of <dt>label</dt><dd>control</dd> here.
+			form.Find("dt").Each(func(_ int, term *goquery.Selection) {
+				if sel := term.Next().Find("select").First(); sel.Length() > 0 && osLabelPattern.MatchString(term.Text()) {
+					if value := matchOption(sel, spec.OS); value != "" {
+						values.Set(sel.AttrOr("name", ""), value)
+					}
+				}
+			})
+		}
+		values.Set("cycle", cycle)
+		next, err := p.post(ctx, env, current.url(), current.url(), withToken(values, current))
+		if err != nil {
+			return nil, fmt.Errorf("configure: %w", err)
+		}
+		if next.doc.Find("form#cart3").Length() > 0 {
+			return nil, refused("configure", next)
+		}
+		current = next
+	}
+	if spec.Coupon != "" {
+		applied, err := p.cartXHR(ctx, env, "&addcoupon=true", current.url(), withToken(url.Values{"promocode": {spec.Coupon}}, current))
+		if err != nil {
+			return nil, fmt.Errorf("apply coupon: %w", err)
+		}
+		if len(applied.Errors) > 0 {
+			return nil, fmt.Errorf("%w: %s", provider.ErrCouponInvalid, strings.Join(applied.Errors, "; "))
+		}
+		if current, err = p.get(ctx, env, "?cmd=cart&step=4"); err != nil {
+			return nil, fmt.Errorf("reload cart: %w", err)
+		}
+	}
+	if checkoutForm(current.doc) == nil {
+		return nil, refused("add to cart", current)
+	}
+	return current, nil
 }
 
 // replyError 配置片段 ERROR 非空：无货单独归类，其余按站点拒单处理。

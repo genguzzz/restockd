@@ -37,6 +37,8 @@ const loginCaptchaAttempts = 3
 
 var (
 	captchaErrorPattern = regexp.MustCompile(`(?i)captcha|verification code|验证码`)
+	// turnstileKeyPattern: a plugin swaps the image captcha for Turnstile in reCAPTCHA-compatible mode (ZgoCloud).
+	turnstileKeyPattern = regexp.MustCompile(`"sitekey"\s*:\s*"(0x4[\w-]+)"`)
 	hcaptchaKeyPattern  = regexp.MustCompile(`sitekey\s*:\s*['"]([0-9a-f-]{20,})['"]`)
 	pageErrorsPattern   = regexp.MustCompile(`var\s+errors\s*=\s*(\[.*?\]);`)
 )
@@ -89,7 +91,15 @@ func (p *Provider) do(ctx context.Context, env provider.Env, req *fetch.Request)
 }
 
 func (p *Provider) get(ctx context.Context, env provider.Env, path string) (*page, error) {
-	return p.do(ctx, env, &fetch.Request{Method: http.MethodGet, URL: htmlutil.Resolve(p.baseURL+"/", path)})
+	return p.do(ctx, env, &fetch.Request{Method: http.MethodGet, URL: p.pageURL(path)})
+}
+
+// pageURL resolves "?cmd=…" and "clientarea/…"; sites without rewritten URLs keep the path behind index.php?.
+func (p *Provider) pageURL(path string) string {
+	if strings.HasPrefix(path, "?") || strings.Contains(path, "://") {
+		return htmlutil.Resolve(p.baseURL+"/", path)
+	}
+	return p.siteURL("/" + strings.TrimPrefix(path, "/"))
 }
 
 func (p *Provider) post(ctx context.Context, env provider.Env, target, referer string, values url.Values) (*page, error) {
@@ -193,6 +203,10 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 			return p.CheckSession(ctx, env)
 		}
 		values.Set(field, solution.Token)
+		if kind == solver.KindTurnstile {
+			values.Set(htmlutil.CaptchaField(solver.KindRecaptchaV2), solution.Token)
+			values.Del("captcha")
+		}
 		solvedBy = solution.SolvedBy
 	}
 	// 表单 action 为空（提交回 ?cmd=login）；侧栏另一个登录表单的 action 是 login/default，同样可用，统一走 ?cmd=login。
@@ -251,6 +265,9 @@ func loginCaptcha(doc *goquery.Document, form *goquery.Selection, body []byte) (
 	if form.Find(`img[src*="action=captcha"], [style*="action=captcha"]`).Length() > 0 {
 		if m := hcaptchaKeyPattern.FindSubmatch(body); m != nil {
 			return solver.KindHCaptcha, string(m[1]), true
+		}
+		if m := turnstileKeyPattern.FindSubmatch(body); m != nil {
+			return solver.KindTurnstile, string(m[1]), true
 		}
 		return solver.KindImage, "", true
 	}

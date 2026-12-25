@@ -34,7 +34,7 @@ const (
 var phoneVerificationPattern = regexp.MustCompile(`(?i)verify\b.{0,40}\bphone|phone\b.{0,40}\bverif|验证手机|驗證手機|手机号.{0,10}验证`)
 
 // captchaMessagePattern 登录或结算页的验证码报错（如 WHMCS「Complete the captcha and try again.」「驗證碼驗證失敗」）。
-var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|人机验证|人機驗證`)
+var captchaMessagePattern = regexp.MustCompile(`(?i)captcha|验证码|驗證碼|人机验证|人機驗證|match the displayed image|显示的影像不符|顯示的影像不符`)
 
 // captchaRejection 站点拒收了验证码：只有自动求解（外部服务）才值得重试；没识别出验证码或人工给的 token 重试也没用。
 type captchaRejection struct {
@@ -113,9 +113,10 @@ func detectFormCaptcha(form *goquery.Selection, doc *goquery.Document, body []by
 }
 
 // scriptTurnstilePattern Turnstile 控件写在脚本字符串里、由 JS 插进表单（如 Hybula whmcs-turnstile：
-// turnstileDiv.innerHTML = '<div class="cf-turnstile" data-sitekey="...">'），HTML 解析看不到控件。
+// turnstileDiv.innerHTML = '<div class="cf-turnstile" data-sitekey="...">'；Bocchi 的 megabre 插件用
+// jQuery(...).before('<div class="cf-turnstile" ...>')），HTML 解析看不到控件。
 // 插件只在受保护的页面输出这段脚本，所以出现即表示本页表单要验证码。
-var scriptTurnstilePattern = regexp.MustCompile(`innerHTML\s*=\s*'<div class="cf-turnstile" data-sitekey="([^"]+)"`)
+var scriptTurnstilePattern = regexp.MustCompile(`(?:innerHTML\s*=\s*|\.(?:before|after|append|prepend|html)\(\s*)'<div class="cf-turnstile" data-sitekey="([^"]+)"`)
 
 func scriptTurnstile(body []byte) (pageCaptcha, bool) {
 	match := scriptTurnstilePattern.FindSubmatch(body)

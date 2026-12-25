@@ -34,6 +34,9 @@ var (
 // 很多商家不允许客户取消待开通服务（取消页直接跳回服务详情），未付款订单由商家按规则自动作废——
 // 这种情况返回包装了 ErrNotSupported 的错误。
 func (p *Provider) CancelOrder(ctx context.Context, env provider.Env, result domain.OrderResult) error {
+	if p.usesPortal(ctx, env) {
+		return fmt.Errorf("%w: 站点不提供自助取消，未付款账单到期后自动作废", provider.ErrNotSupported)
+	}
 	invoiceID := result.InvoiceID
 	if match := viewInvoiceIDPattern.FindStringSubmatch(result.PayURL); invoiceID == "" && match != nil {
 		invoiceID = match[1]

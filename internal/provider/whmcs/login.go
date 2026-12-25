@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -30,6 +31,9 @@ var errCaptchaRejected = errors.New("login captcha not accepted")
 
 // Login 实现 provider.Authenticator：提交 WHMCS 登录表单，验证码交给 Solver，成功后以 CheckSession 确认。
 func (p *Provider) Login(ctx context.Context, env provider.Env, creds domain.Credentials) (provider.SessionInfo, error) {
+	if p.usesPortal(ctx, env) {
+		return p.portalLogin(ctx, env, creds)
+	}
 	var lastErr error
 	for range captchaAttempts {
 		info, err := p.loginOnce(ctx, env, creds)
@@ -87,6 +91,11 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 	submittedAt := time.Now()
 	submitted, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodPost, URL: action, Form: values})
 	if err != nil {
+		// Login succeeded but WHMCS redirected to a relative "clientarea.php" that does not exist under /index.php/.
+		var httpErr *fetch.HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound && strings.HasSuffix(httpErr.URL, "/index.php/clientarea.php") {
+			return p.CheckSession(ctx, env)
+		}
 		return provider.SessionInfo{}, err
 	}
 	result := submitted.doc
@@ -101,6 +110,10 @@ func (p *Provider) loginOnce(ctx context.Context, env provider.Env, creds domain
 		message := errorMessage(result)
 		if message == "" {
 			message = "still on login page"
+			if solvedBy != "" {
+				// WHMCS always explains a wrong password; captcha add-ons may just show the form again.
+				return provider.SessionInfo{}, &captchaRejection{base: errCaptchaRejected, solvedBy: solvedBy, message: message}
+			}
 		}
 		if captchaMessagePattern.MatchString(message) {
 			// 验证码没通过不代表密码错：不能按 ErrLoginFailed 处理（那会标记凭据被拒、停掉自动登录）。

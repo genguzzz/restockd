@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -179,18 +180,19 @@ func loginCaptcha(doc *goquery.Document, body []byte) (solver.Kind, string, bool
 	if kind, siteKey, ok := htmlutil.DetectCaptcha(doc); ok {
 		return kind, siteKey, true
 	}
-	m := scriptSiteKeyPattern.FindSubmatch(body)
+	// Newer versions keep the script inside a wire:effects attribute, so its quotes are HTML-escaped.
+	m := scriptSiteKeyPattern.FindStringSubmatch(html.UnescapeString(string(body)))
 	if m == nil {
 		return "", "", false
 	}
 	lower := strings.ToLower(string(body))
 	switch {
 	case strings.Contains(lower, "turnstile"):
-		return solver.KindTurnstile, string(m[1]), true
+		return solver.KindTurnstile, m[1], true
 	case strings.Contains(lower, "hcaptcha"):
-		return solver.KindHCaptcha, string(m[1]), true
+		return solver.KindHCaptcha, m[1], true
 	case strings.Contains(lower, "recaptcha"):
-		return solver.KindRecaptchaV2, string(m[1]), true
+		return solver.KindRecaptchaV2, m[1], true
 	}
 	return "", "", false
 }

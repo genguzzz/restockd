@@ -6,7 +6,7 @@
 //     每个请求都基于 GET 拿到的初始 snapshot，互不依赖。
 //   - 普通 Paymenter 分类页：按 /products/<分类>/<商品> 链接识别商品卡片，读取名称、价格与缺货提示。
 //   - 登录（auth.go）：Livewire 组件 auth.login，登录页带 Turnstile（交 Solver 求解）。
-//   - 下单（order.go）：仅分步商店；清空购物车 → 选中套餐与系统 → 购物车改周期 / 优惠码 → checkout 生成未支付账单。
+//   - 下单（order.go）：普通商品页直接加购；分步商店清空购物车 → 选中套餐与系统 → 购物车改周期 / 优惠码 → checkout 生成未支付账单。
 //     打开分步商店时站点会把默认套餐放进当前会话的购物车（匿名轮询不影响任何账号）。
 package paymenter
 
@@ -50,7 +50,7 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "Paymenter",
-		Description:     "Paymenter（Laravel/Livewire）商店分类页：支持分步选购商店（商品组 → 国家 → 区域 → 套餐，如 AetherCloud）与普通商品列表，监控库存与月付价格；分步商店支持登录与锁单",
+		Description:     "Paymenter（Laravel/Livewire）商店分类页：支持分步选购商店（商品组 → 国家 → 区域 → 套餐，如 AetherCloud）与普通商品列表，监控库存与月付价格；均支持登录与锁单",
 		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true},
 		Captcha:         []solver.Kind{solver.KindTurnstile},
 		DefaultInterval: 60 * time.Second,
@@ -71,6 +71,8 @@ type Provider struct {
 	mu sync.Mutex
 	// paths 分步商店里每个套餐所在的 商品组 / 国家 / 区域（Catalog 时记录，下单时据此选中套餐）。
 	paths map[string]storePath
+	// listed is the category of each product found on an ordinary category page.
+	listed map[string]string
 }
 
 // storePath 分步商店里一个套餐的位置；ID 为空表示该层只有一个选项（无需选择）。
@@ -92,6 +94,22 @@ func (p *Provider) pathOf(productID string) (storePath, bool) {
 	defer p.mu.Unlock()
 	path, ok := p.paths[productID]
 	return path, ok
+}
+
+func (p *Provider) rememberListed(productID, category string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.listed == nil {
+		p.listed = map[string]string{}
+	}
+	p.listed[productID] = category
+}
+
+func (p *Provider) categoryOf(productID string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	category, ok := p.listed[productID]
+	return category, ok
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -640,6 +658,7 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 				prod.Prices = []domain.Price{{Cycle: cycle, Amount: money, Setup: domain.Money{Currency: money.Currency}}}
 			}
 		}
+		p.rememberListed(slug, category)
 		out = append(out, prod)
 	})
 	if len(checkout) > 0 {

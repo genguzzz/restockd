@@ -214,3 +214,29 @@ func TestRegion(t *testing.T) {
 		}
 	}
 }
+
+// VPS.Taxi's own template: the ID is only in the order link, so a sold-out plan keeps the ID seen earlier.
+func TestPlanCardsRememberIDs(t *testing.T) {
+	card := func(name, stock, link string) string {
+		return `<li class="vt-plan"><h2>` + name + `</h2><span class="vt-stock">` + stock + `</span><p class="vt-plan-price"><strong>$6.00</strong>/3 months</p>` + link + `</li>`
+	}
+	link := `<a href="/order/config/index/vps/?group_id=4&amp;pricing_id=63">Select</a>`
+	parse := func(body string) domain.Product {
+		page, err := ParsePackages([]byte(`<h1>LA</h1><ul class="vt-plans">`+body+`</ul>`), "https://my.vps.taxi/order/main/packages/vps/?group_id=4", "USD")
+		if err != nil || len(page.Products) != 1 {
+			t.Fatalf("page: %+v %v", page, err)
+		}
+		return page.Products[0]
+	}
+	p := &Provider{}
+	if unknown := p.identify(parse(card("A", "Sold out", ""))); unknown.ID != "" {
+		t.Fatalf("unknown: %+v", unknown)
+	}
+	in := p.identify(parse(card("A", "4 left", link)))
+	if in.ID != "63" || in.Stock.Status != domain.StockIn || *in.Stock.Qty != 4 || len(in.Prices) != 1 || in.Prices[0].Cycle != domain.CycleQuarterly {
+		t.Fatalf("in stock: %+v", in)
+	}
+	if out := p.identify(parse(card("A", "Sold out", ""))); out.ID != "63" || out.Stock.Status != domain.StockOut {
+		t.Fatalf("sold out: %+v", out)
+	}
+}

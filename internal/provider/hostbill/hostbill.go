@@ -127,6 +127,11 @@ func (p *Provider) CategoryURL(slug string) string {
 	if slug != "" {
 		path += url.PathEscape(slug) + "/"
 	}
+	return p.siteURL(path)
+}
+
+// siteURL applies the site's URL style to an absolute path.
+func (p *Provider) siteURL(path string) string {
 	p.mu.Lock()
 	routeParam := p.routeParam
 	p.mu.Unlock()

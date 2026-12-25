@@ -75,6 +75,8 @@ type Provider struct {
 	lastProbe map[string]probeResult
 	// loginPath 最近一次找到登录表单的路径，避免未开短网址的站点每次登录与重试都先吃一次 /login 404。
 	loginPath string
+	// portal tells whether the site runs its own front end instead of the WHMCS pages (see portal_order.go).
+	portal portalState
 }
 
 // New 构造实例。
@@ -171,7 +173,21 @@ func (p *Provider) RefreshProduct(ctx context.Context, env provider.Env, current
 	return domain.Product{}, provider.ErrNotSupported
 }
 
+// fetchGroup reads one group page. With stock probing on, an order button without a quantity proves nothing: such
+// themes (AkkoCloud) show it on sold-out products too, so those products go through the probe.
 func (p *Provider) fetchGroup(ctx context.Context, env provider.Env, group string) ([]domain.Product, error) {
+	products, err := p.loadGroup(ctx, env, group)
+	if p.probe.enabled {
+		for i := range products {
+			if stock := products[i].Stock; stock.Status == domain.StockIn && stock.Qty == nil {
+				products[i].Stock = domain.Stock{Status: domain.StockUnknown, Reason: "not probed"}
+			}
+		}
+	}
+	return products, err
+}
+
+func (p *Provider) loadGroup(ctx context.Context, env provider.Env, group string) ([]domain.Product, error) {
 	pageURL := p.GroupURL(group)
 	session := env.Session
 	resp, err := env.Client.Do(ctx, session, &fetch.Request{Method: http.MethodGet, URL: pageURL})
@@ -300,6 +316,7 @@ func (p *Provider) ParseGroup(body []byte, group, pageURL string) ([]domain.Prod
 	if len(products) == 0 && hasLegacyCart(doc) {
 		products = p.parseLegacyGroup(doc, group, pageURL, now)
 	}
+	p.notePortal(len(products) == 0 && doc.Find(portalBadge).Length() > 0)
 	if len(products) == 0 {
 		products = p.parsePortalGroup(doc, group, pageURL, now)
 	}

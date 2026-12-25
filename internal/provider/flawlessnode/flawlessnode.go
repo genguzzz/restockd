@@ -1,5 +1,5 @@
 // Package flawlessnode 适配 FlawlessNode（panel.flawlessnode.com）：Paymenter 面板 + 自研 quick-deploy 选购页
-// （/deploy：区域 → 网络 → 类型 → 规格），只做库存与价格监控。
+// （/deploy：区域 → 网络 → 类型 → 规格），监控库存与价格，并可自动锁单。
 //
 //   - 目录：GET /deploy.md，站点给 AI 代理准备的 Markdown 版选购页（约 8 KB，一次请求拿全部套餐）。
 //     「## 区域名 (`region=LAX1`)」下每个「### 网络 · 类型 (`net=…`, `type=…`)」一张表，
@@ -9,7 +9,7 @@
 //   - 价格：「$10.00 per month; $30.00 every 3 months; $100.00 per year」，按周期拆开。
 //   - 商品 ID 用规格 slug（如 LAX-Bandwidth-Basic-M），缺货时也在，补货前后不变。
 //   - 文末 Bundles（独享定制整单）不是公开套餐，忽略。
-//   - 下单走 Paymenter 结算（登录页带 Turnstile），暂未接入。
+//   - 登录复用 paymenter.Panel（登录页带 Turnstile），下单见 order.go。
 package flawlessnode
 
 import (
@@ -21,12 +21,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
 	"github.com/genguzzz/restockd/internal/fetch"
 	"github.com/genguzzz/restockd/internal/provider"
 	"github.com/genguzzz/restockd/internal/provider/htmlutil"
+	"github.com/genguzzz/restockd/internal/provider/paymenter"
+	"github.com/genguzzz/restockd/internal/solver"
 )
 
 // Kind 注册名。
@@ -47,8 +50,9 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "FlawlessNode",
-		Description:     "FlawlessNode（Paymenter + quick-deploy 选购页）：读站点的 /deploy.md 一次拿到全部区域 / 网络 / 规格的库存与各周期价格",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "FlawlessNode（Paymenter + quick-deploy 选购页）：读站点的 /deploy.md 一次拿到全部区域 / 网络 / 规格的库存与各周期价格，支持自动锁单",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, StatelessOrders: true},
+		Captcha:         []solver.Kind{solver.KindTurnstile},
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{
@@ -61,16 +65,20 @@ func meta() provider.Meta {
 type Provider struct {
 	baseURL  string
 	currency string
+	panel    paymenter.Panel
+
+	mu sync.Mutex
+	// products is the last catalog by plan slug: ordering needs the plan's page.
+	products map[string]domain.Product
 }
 
 var _ provider.Provider = (*Provider)(nil)
 
 // New 构造实例。
 func New(site domain.Site) (provider.Provider, error) {
-	return &Provider{
-		baseURL:  cmp.Or(strings.TrimRight(strings.TrimSpace(site.BaseURL), "/"), defaultBaseURL),
-		currency: strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency)),
-	}, nil
+	baseURL := cmp.Or(strings.TrimRight(strings.TrimSpace(site.BaseURL), "/"), defaultBaseURL)
+	currency := strings.ToUpper(cmp.Or(strings.TrimSpace(site.Config[configCurrency]), defaultCurrency))
+	return &Provider{baseURL: baseURL, currency: currency, panel: paymenter.NewPanel(baseURL, currency)}, nil
 }
 
 // Meta 实现 provider.Provider。
@@ -90,6 +98,13 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	if err != nil {
 		return domain.Catalog{}, err
 	}
+	byID := make(map[string]domain.Product, len(products))
+	for _, product := range products {
+		byID[product.ID] = product
+	}
+	p.mu.Lock()
+	p.products = byID
+	p.mu.Unlock()
 	return domain.Catalog{Products: products}, nil
 }
 

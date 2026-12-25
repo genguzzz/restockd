@@ -136,6 +136,9 @@ func isLoginPage(doc *goquery.Document, finalURL string) bool {
 // （部分站点 clientarea.php 会强制跳登录页，所以它只能补充、不能单独否定）。
 // 余额与身份尽力从客户中心读取，读不到不影响结论。
 func (p *Provider) CheckSession(ctx context.Context, env provider.Env) (provider.SessionInfo, error) {
+	if p.usesPortal(ctx, env) {
+		return p.portalSession(ctx, env)
+	}
 	group, err := fetchPage(ctx, env, &fetch.Request{Method: http.MethodGet, URL: p.GroupURL(p.groups[0])})
 	var httpErr *fetch.HTTPError
 	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound && p.useRouteParam(p.groups[0]) {
@@ -182,12 +185,19 @@ func loggedInPage(area *page, err error) bool {
 
 // Quote 走完 加购 → 配置 → 优惠码 → 结算页，读取应付金额，不提交订单。
 func (p *Provider) Quote(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.Quote, error) {
+	if p.usesPortal(ctx, env) {
+		_, _, quote, err := p.portalCheckout(ctx, env, spec)
+		return quote, err
+	}
 	_, quote, _, err := p.prepareCheckout(ctx, env, spec)
 	return quote, err
 }
 
 // PlaceOrder 锁单：提交结算表单，生成未支付订单与账单（不付款）。
 func (p *Provider) PlaceOrder(ctx context.Context, env provider.Env, spec domain.OrderSpec) (domain.OrderResult, error) {
+	if p.usesPortal(ctx, env) {
+		return p.portalPlaceOrder(ctx, env, spec)
+	}
 	timings := provider.NewTimings()
 	purpose := fmt.Sprintf("%s 锁单 pid=%s", env.Site.Name, spec.ProductID)
 	checkoutURL := p.baseURL + "/cart.php?a=checkout"
@@ -561,11 +571,13 @@ func applyServerFields(values url.Values, spec domain.OrderSpec) {
 }
 
 // acknowledgeRequired 勾选配置页上必填的自定义字段复选框：这类字段是「我已知晓 IPv6 Only」之类的确认项
-// （如 Ciallo 的 customfield[56]），不勾 AJAX 校验会报「… is required」。非必填的不动。
+// （如 Ciallo 的 customfield[56]），不勾 AJAX 校验会报「… is required」。qq.pw 自己加的确认框不是自定义字段，
+// 用 data-required-message 标出必勾。非必填的不动。
 func acknowledgeRequired(form *goquery.Selection, values url.Values) {
-	form.Find(`input[type="checkbox"][name^="customfield"]`).Each(func(_ int, box *goquery.Selection) {
+	form.Find(`input[type="checkbox"][name^="customfield"], input[type="checkbox"][name][data-required-message]`).Each(func(_ int, box *goquery.Selection) {
 		name := box.AttrOr("name", "")
-		if values.Get(name) != "" || !requiredField(form, box) {
+		_, marked := box.Attr("data-required-message")
+		if values.Get(name) != "" || !marked && !requiredField(form, box) {
 			return
 		}
 		values.Set(name, box.AttrOr("value", "on"))
@@ -786,6 +798,9 @@ func checkoutFormNode(doc *goquery.Document) *goquery.Selection {
 	return forms.First()
 }
 
+// scriptAckPattern: a confirmation that a script adds to the checkout form (qq.pw: delivered servers are not refundable).
+var scriptAckPattern = regexp.MustCompile(`'<input type="checkbox" name="(\w+_ack)" value="([^"]*)"`)
+
 // checkoutForm 组装结算表单：已登录用户 custtype=existing，选择支付方式，同意条款，处理验证码，返回表单与求解者名称。
 func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout *page, spec domain.OrderSpec, pre *provider.Prefetch, purpose string) (url.Values, string, error) {
 	form := checkoutFormNode(checkout.doc)
@@ -793,6 +808,9 @@ func (p *Provider) checkoutForm(ctx context.Context, env provider.Env, checkout 
 	values.Set("submit", "true")
 	values.Set("custtype", "existing")
 	values.Set("accepttos", "on")
+	for _, match := range scriptAckPattern.FindAllSubmatch(checkout.resp.Body, -1) {
+		values.Set(string(match[1]), string(match[2]))
+	}
 	if values.Get("token") == "" {
 		values.Set("token", htmlutil.CSRFToken(checkout.doc, checkout.resp.Body))
 	}

@@ -1,4 +1,4 @@
-// Package akile 适配 Akile Cloud（akile.ai，原 akile.io）：自研 Vue 前端 + JSON 接口，只做目录监控。
+// Package akile 适配 Akile Cloud（akile.ai，原 akile.io）：自研 Vue 前端 + JSON 接口，监控与自动锁单（登录、下单见 order.go）。
 //
 //   - 目录：GET https://api.akile.ai/api/v1/store/GetVpsStoreV3，不需要登录，一次返回全部云服务器套餐：
 //     areas（地区）→ nodes（节点，如 HKLite、JPIIJ）→ plans（套餐）。没有套餐的节点 plans 为 null。
@@ -6,8 +6,6 @@
 //   - 金额：price_datas[].price 单位为分（CNY），cycle 为月数；与前端「price/100 元」一致。
 //   - 流量：flow 单位 GB/月，0 表示不限；bandwidth 单位 Mbps。
 //   - 购买页：https://akile.ai/shop/server?type=<tag>&areaId=&nodeId=&planId=（前端分享链接格式，tag 为 traffic / bandwidth / performance）。
-//
-// 下单（POST /v1/store/makeOrder）需要登录，未实现。
 package akile
 
 import (
@@ -21,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/genguzzz/restockd/internal/domain"
@@ -49,8 +48,8 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "Akile Cloud",
-		Description:     "akile.ai（自研面板）：公开商店接口一次拉全部云服务器套餐，含精确库存数量与 CNY 价格；仅监控",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "akile.ai（自研面板）：公开商店接口一次拉全部云服务器套餐，含精确库存数量与 CNY 价格，支持自动锁单",
+		Caps:            provider.Capabilities{Catalog: true, Order: true, SessionCheck: true, Login: true, Cancel: true, StatelessOrders: true},
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 		ConfigFields: []provider.Field{
@@ -67,6 +66,9 @@ type Provider struct {
 	apiURL  string
 	areas   map[string]bool
 	nodes   map[string]bool
+
+	mu    sync.Mutex
+	plans map[string]storedPlan
 }
 
 // New 构造实例。
@@ -140,7 +142,14 @@ func (p *Provider) Catalog(ctx context.Context, env provider.Env) (domain.Catalo
 	if resp.StatusCode != http.StatusOK {
 		return domain.Catalog{}, &fetch.HTTPError{StatusCode: resp.StatusCode, URL: storeURL}
 	}
-	return p.parseStore(resp.Body)
+	catalog, err := p.parseStore(resp.Body)
+	if err != nil {
+		return domain.Catalog{}, err
+	}
+	if err := p.rememberPlans(resp.Body); err != nil {
+		return domain.Catalog{}, fmt.Errorf("decode plans: %w", err)
+	}
+	return catalog, nil
 }
 
 func (p *Provider) parseStore(body []byte) (domain.Catalog, error) {
@@ -195,7 +204,8 @@ func (p *Provider) product(a area, n node, pl plan) domain.Product {
 			IPType:        fmt.Sprintf("IPv4 ×%d / IPv6 ×%d", pl.IPv4, pl.IPv6),
 			Extra:         map[string]string{},
 		},
-		Stock: stock(pl),
+		OSTemplates: osTemplates,
+		Stock:       stock(pl),
 	}
 	if pl.FlowGB == 0 {
 		product.Specs.Extra["traffic"] = "不限流量"

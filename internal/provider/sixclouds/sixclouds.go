@@ -6,7 +6,7 @@
 //   - 库存：按套餐（plan）给出，stock > 0 为剩余数量，-1 为不限量，0 为缺货；没有套餐的商品退回商品级 stockNote
 //     （"现货" / "部分缺货" / "暂时缺货"）。
 //   - 价格：prices 各周期字符串，"-1.00" 表示不提供该周期。
-//   - 商品 ID：<商品 ID>-<套餐 subId>；套餐下单页为 /shop/<商品 ID>?planSubId=<subId>&cycle=<周期>（需登录，未实现锁单）。
+//   - 商品 ID：<商品 ID>-<套餐 subId>；套餐下单页为 /shop/<商品 ID>?planSubId=<subId>&cycle=<周期>（需登录，下单见 order.go）。
 //   - 站点在 Cloudflare 后面，有时开启托管质询；fetch 层遇到质询会自动走 FlareSolverr。
 package sixclouds
 
@@ -48,8 +48,8 @@ func meta() provider.Meta {
 	return provider.Meta{
 		Kind:            Kind,
 		Name:            "六六云 666Clouds",
-		Description:     "666clouds.com（自研 Next.js 商店）：解析 /shop 页内嵌的 RSC 数据，按套餐监控库存数量与各周期价格（CNY）",
-		Caps:            provider.Capabilities{Catalog: true},
+		Description:     "666clouds.com（自研 Next.js 商店）：解析 /shop 页内嵌的 RSC 数据，按套餐监控库存数量与各周期价格（CNY），支持自动锁单",
+		Caps:            provider.Capabilities{Catalog: true, Coupon: true, Order: true, SessionCheck: true, Login: true, StatelessOrders: true},
 		DefaultInterval: 60 * time.Second,
 		DefaultFetch:    domain.FetchDirect,
 	}

@@ -23,6 +23,9 @@ var _ provider.PayQRResolver = (*Provider)(nil)
 
 // ResolvePayQRs 实现 provider.PayQRResolver：从 WHMCS 账单页识别或切换到扫码支付方式并提取支付二维码。
 func (p *Provider) ResolvePayQRs(ctx context.Context, env provider.Env, req provider.PayQRRequest) (provider.PayQRResolution, error) {
+	if p.usesPortal(ctx, env) {
+		return provider.PayQRResolution{QRs: payqr.FallbackFromPayURL(req.Result.PayURL, p.baseURL, req.Gateway), InvoiceID: req.Result.InvoiceID}, nil
+	}
 	return ResolveInvoicePayQRs(ctx, env, p.baseURL, req, "")
 }
 
