@@ -321,13 +321,14 @@ FlareSolverr 请求不经过出口层。设置里删除的代理会自动从各�
   "telegram": {"enabled": true, "bot_token": "******", "chat_id": "123456", "api_base": ""},
   "email": {"enabled": false, "host": "smtp.gmail.com", "port": 587, "username": "", "password": "******", "from": "", "to": "", "starttls": true},
   "bark": {"enabled": true, "device_urls": "******", "group": "restockd", "sound": "", "icon": ""},
-  "solver": {"flaresolverr_url": "http://127.0.0.1:8191", "external_url": "", "external_token": "******", "manual_timeout_sec": 300},
+  "solver": {"flaresolverr_url": "http://127.0.0.1:8191", "external_url": "", "external_token": "******", "manual_timeout_sec": 300, "exits": ["kddi", "home-cn"]},
   "polling": {"idle_interval_sec": 3600, "viewer_interval_sec": 300},
   "egress": {"proxies": [{"id": "la", "name": "LA proxy", "url": "socks5://127.0.0.1:1080", "enabled": true}], "default": ["la", "direct"]},
   "notify_events": ["restock", "order", "challenge", "account"]
 }
 ```
-列表字段（`egress.proxies`、`egress.default`、`notify_events`）始终为数组，不会是 `null`。
+列表字段（`egress.proxies`、`egress.default`、`solver.exits`、`notify_events`）始终为数组，不会是 `null`。
+- `solver.exits`：外部求解服务解普通 token 类验证码（Turnstile / reCAPTCHA / hCaptcha）时的备用出口顺序（支持 `direct`、自建代理、`node-…` 节点与 `sub-…` 订阅整组；未知或空 ID 返回 400，删除的代理/节点会自动移出）；空数组表示只用站点当前出口。先试站点当前出口，求解服务返回错误时按顺序改试 `solver.exits`（跳过已试过或未启用的出口），全部失败后才进人工验证一次；失败的 `(站点, 出口)` 在内存中记 6 小时，下次直接从可用出口开始（上下文取消或求解服务不可达不记失败、也不换出口重试）；带 `click`、`session_cookies` 或 `image` 的挑战绑定会话，始终固定在站点出口。
 - `polling`：没有启用中关注规则的站点自动降频——无人访问按 `idle_interval_sec`，有人访问（SSE 连着或最近
   `viewer_interval_sec` 内有已登录请求）按 `viewer_interval_sec`，访问开始时立即刷新一次；都不低于站点自身间隔。
   有关注的站点始终按站点 `interval_sec`。增删关注规则会立即重排。

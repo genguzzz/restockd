@@ -72,6 +72,8 @@ type SolverSettings struct {
 	ExternalURL      string `json:"external_url"`
 	ExternalToken    string `json:"external_token"`
 	ManualTimeoutSec int    `json:"manual_timeout_sec"`
+	// Exits 站点自身出口解不出普通 token 验证码时，按顺序改试的备用出口 ID（空则只用站点自身出口）。
+	Exits []string `json:"exits"`
 }
 
 // overlay 用 o 的非空字段覆盖 s。
@@ -87,6 +89,9 @@ func (s SolverSettings) overlay(o SolverSettings) SolverSettings {
 	}
 	if o.ManualTimeoutSec > 0 {
 		s.ManualTimeoutSec = o.ManualTimeoutSec
+	}
+	if len(o.Exits) > 0 {
+		s.Exits = slices.Clone(o.Exits)
 	}
 	return s
 }
@@ -243,6 +248,7 @@ func (s Settings) Redacted() Settings {
 	}
 	s.Egress.Proxies = proxies
 	s.Egress.Default = append([]string{}, s.Egress.Default...)
+	s.Solver.Exits = append([]string{}, s.Solver.Exits...)
 	s.NotifyEvents = append([]string{}, s.NotifyEvents...)
 	return s
 }
@@ -373,12 +379,20 @@ func (e *Engine) Settings() Settings {
 	return e.settings
 }
 
-// SaveSettings 还原打码密钥、校验、持久化并应用；删除的代理同时从各站点出口列表中移除。
+// SaveSettings 还原打码密钥、校验、持久化并应用；删除的代理同时从各站点与求解备用出口列表中移除。
 func (e *Engine) SaveSettings(ctx context.Context, incoming Settings) error {
-	settings := incoming.withSecretsFrom(e.Settings())
+	current := e.Settings()
+	settings := incoming.withSecretsFrom(current)
 	if err := settings.Validate(); err != nil {
 		return err
 	}
+	known := knownExits(e.composeEgress(settings.Egress))
+	removed := removedProxyIDs(current.Egress.Proxies, settings.Egress.Proxies)
+	exits, err := normalizeSolverExits(settings.Solver.Exits, known, current.Solver.Exits, removed)
+	if err != nil {
+		return err
+	}
+	settings.Solver.Exits = exits
 	if err := e.store.PutSetting(ctx, SettingsKey, settings); err != nil {
 		return err
 	}
@@ -386,18 +400,77 @@ func (e *Engine) SaveSettings(ctx context.Context, incoming Settings) error {
 	return e.pruneSiteEgress(ctx, settings.Egress)
 }
 
-// pruneSiteEgress 去掉站点出口列表里已不存在的出口 ID（否则站点会一直报 ErrNoEgress）。
-func (e *Engine) pruneSiteEgress(ctx context.Context, settings egress.Settings) error {
-	settings = e.composeEgress(settings)
+func knownExits(settings egress.Settings) map[string]bool {
 	known := map[string]bool{egress.Direct: true}
 	for _, proxy := range settings.Proxies {
-		known[proxy.ID] = true
+		if id := strings.TrimSpace(proxy.ID); id != "" {
+			known[id] = true
+		}
 	}
 	for id := range settings.Groups {
 		known[id] = true
 	}
+	return known
+}
+
+func removedProxyIDs(previous, next []egress.Proxy) map[string]bool {
+	kept := make(map[string]bool, len(next))
+	for _, proxy := range next {
+		kept[strings.TrimSpace(proxy.ID)] = true
+	}
+	removed := map[string]bool{}
+	for _, proxy := range previous {
+		if id := strings.TrimSpace(proxy.ID); id != "" && !kept[id] {
+			removed[id] = true
+		}
+	}
+	return removed
+}
+
+func normalizeSolverExits(exits []string, known map[string]bool, previous []string, removed map[string]bool) ([]string, error) {
+	if len(exits) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(exits))
+	seen := make(map[string]bool, len(exits))
+	for _, raw := range exits {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return nil, invalidf("solver exit id must not be empty")
+		}
+		if !known[id] {
+			if removed[id] && slices.Contains(previous, id) {
+				continue
+			}
+			return nil, invalidf("unknown solver exit %q", id)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// pruneSiteEgress 去掉站点、关注与求解备用出口列表里已不存在的出口 ID（否则站点会一直报 ErrNoEgress，设置再保存也会失败）。
+func (e *Engine) pruneSiteEgress(ctx context.Context, settings egress.Settings) error {
+	known := knownExits(e.composeEgress(settings))
 	e.docMu.Lock()
 	defer e.docMu.Unlock()
+	current := e.Settings()
+	if pruned := slices.DeleteFunc(slices.Clone(current.Solver.Exits), func(id string) bool { return !known[id] }); len(pruned) != len(current.Solver.Exits) {
+		current.Solver.Exits = pruned
+		if err := e.store.PutSetting(ctx, SettingsKey, current); err != nil {
+			return err
+		}
+		e.mu.Lock()
+		e.settings.Solver.Exits = pruned
+		e.mu.Unlock()
+	}
 	sites, err := e.store.ListSites(ctx)
 	if err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 
 	"github.com/genguzzz/restockd/internal/fetch"
 )
+
+// ErrUnavailable 外部求解服务本身不可达或配置有误（连接失败、鉴权失败、反代网关错误等）：换出口也无济于事。
+var ErrUnavailable = errors.New("solver: service unavailable")
 
 // ExternalSolver 调用用户自配的 HTTP 求解服务。约定：
 //
@@ -76,7 +80,7 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.Endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return Solution{}, err
+		return Solution{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if s.Token != "" {
@@ -88,19 +92,30 @@ func (s *ExternalSolver) Solve(ctx context.Context, challenge Challenge) (Soluti
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Solution{}, err
+		if ctx.Err() != nil {
+			return Solution{}, err
+		}
+		return Solution{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return Solution{}, err
+		if ctx.Err() != nil {
+			return Solution{}, err
+		}
+		return Solution{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	var parsed externalResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return Solution{}, fmt.Errorf("decode: %w (http %d)", err, resp.StatusCode)
+		return Solution{}, fmt.Errorf("%w: decode: %w (http %d)", ErrUnavailable, err, resp.StatusCode)
+	}
+	errMsg := scrubProxyURLs(parsed.Error, challenge.Proxy)
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return Solution{}, fmt.Errorf("%w: http %d: %s", ErrUnavailable, resp.StatusCode, errMsg)
 	}
 	if parsed.Error != "" || resp.StatusCode >= 400 {
-		return Solution{}, fmt.Errorf("http %d: %s", resp.StatusCode, parsed.Error)
+		return Solution{}, fmt.Errorf("http %d: %s", resp.StatusCode, errMsg)
 	}
 	solution := Solution{Token: parsed.Token, UserAgent: parsed.UserAgent, SolvedBy: s.Name()}
 	if parsed.Cookies != "" {

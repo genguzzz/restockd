@@ -187,6 +187,10 @@ const testEgress = async (id: string) => {
   return act(() => egressApi.test(id))
 }
 
+const onRemoveProxy = (id: string) => {
+  if (form.value) form.value.solver.exits = form.value.solver.exits.filter((item) => item !== id)
+}
+
 // 未保存离开提示：路由切换 + 刷新 / 关闭标签页
 onBeforeRouteLeave(() => {
   if (!dirty.value) return true
@@ -265,7 +269,7 @@ onMounted(() => {
             </div>
           </section>
           <section :ref="setSectionEl('egress')" class="section">
-            <EgressCard v-model="form.egress" :test="testEgress" />
+            <EgressCard v-model="form.egress" :test="testEgress" @remove="onRemoveProxy" />
           </section>
           <section :ref="setSectionEl('proxypool')" class="section">
             <h3 class="section-title">代理订阅</h3>
@@ -273,7 +277,7 @@ onMounted(() => {
           </section>
           <section :ref="setSectionEl('solver')" class="section">
             <div class="cards">
-              <SolverCard v-model="form.solver" />
+              <SolverCard v-model="form.solver" :proxies="form.egress.proxies" />
             </div>
           </section>
           <section :ref="setSectionEl('polling')" class="section">

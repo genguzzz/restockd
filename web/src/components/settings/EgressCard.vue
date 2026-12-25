@@ -29,6 +29,7 @@ import { URL_TEXT } from '@/utils/placeholders'
 const model = defineModel<Settings['egress']>({ required: true })
 // 由页面实现：先保存未保存的修改再测试，失败返回 null（错误已提示）
 const props = defineProps<{ test: (id: string) => Promise<EgressTestResult | null> }>()
+const emit = defineEmits<{ remove: [id: string] }>()
 
 const dialog = useDialog()
 const { sites } = useSites()
@@ -77,6 +78,8 @@ const setEnabled = (proxy: EgressProxy, enabled: boolean) => {
 const doRemove = (id: string) => {
   model.value.proxies = removeById(model.value.proxies, id)
   model.value.default = model.value.default.filter((item) => item !== id)
+  if (model.value.poll_exclude) model.value.poll_exclude = model.value.poll_exclude.filter((item) => item !== id)
+  emit('remove', id)
 }
 // 仍被站点引用时先确认，列出受影响的站点
 const remove = (proxy: EgressProxy) => {

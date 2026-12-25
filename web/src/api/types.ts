@@ -465,7 +465,7 @@ export interface Settings {
     starttls: boolean
   }
   bark: { enabled: boolean; device_urls: string; group: string; sound: string; icon: string }
-  solver: { flaresolverr_url: string; external_url: string; external_token: string; manual_timeout_sec: number }
+  solver: { flaresolverr_url: string; external_url: string; external_token: string; manual_timeout_sec: number; exits: string[] }
   /** 无关注站点的降频：无人访问 idle、有人访问 viewer（秒） */
   /** lazy 打开后无关注的站点才降频；默认关闭，所有站点按自身间隔轮询 */
   polling: { lazy?: boolean; idle_interval_sec: number; viewer_interval_sec: number }

@@ -139,6 +139,37 @@ func TestSaveSettingsPrunesRemovedProxyFromSites(t *testing.T) {
 	}
 }
 
+func TestSaveSettingsSolverExits(t *testing.T) {
+	ctx := context.Background()
+	engine, st := newSettingsEngine(t)
+	settings := DefaultSettings()
+	settings.Egress.Proxies = []egress.Proxy{{ID: "cox", URL: "socks5://127.0.0.1:1", Enabled: true}, {ID: "kddi", URL: "socks5://127.0.0.1:2", Enabled: true}}
+	settings.Solver.Exits = []string{"kddi", "cox", "kddi"}
+	if err := engine.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	var stored Settings
+	if err := st.GetSetting(ctx, SettingsKey, &stored); err != nil || !slices.Equal(stored.Solver.Exits, []string{"kddi", "cox"}) {
+		t.Fatalf("stored exits = %v err=%v", stored.Solver.Exits, err)
+	}
+	if got := engine.solverExits(); len(got) != 2 || got[0].ID != "kddi" || got[0].Proxy != "socks5://127.0.0.1:2" {
+		t.Fatalf("resolved exits = %+v", got)
+	}
+	bad := engine.Settings()
+	bad.Solver.Exits = []string{"nope"}
+	if err := engine.SaveSettings(ctx, bad); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown exit must be invalid, got %v", err)
+	}
+	next := engine.Settings()
+	next.Egress.Proxies = next.Egress.Proxies[:1] // 删除 kddi
+	if err := engine.SaveSettings(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := engine.Settings().Solver.Exits; !slices.Equal(got, []string{"cox"}) {
+		t.Fatalf("removed proxy not pruned: %v", got)
+	}
+}
+
 func TestSolverOverlayKeepsDefaultsForEmptyFields(t *testing.T) {
 	base := DefaultSettings().Solver
 	got := base.overlay(SolverSettings{ExternalURL: "http://turnstile-solver:8192/solve", ExternalToken: "t"})

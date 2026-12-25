@@ -50,7 +50,9 @@ type Challenge struct {
 	Image []byte `json:"image,omitempty"`
 	// Proxy 站点当前出口的代理地址（直连为空）：求解服务应经同一出口生成 token，站点会拒绝换了 IP 或被拉黑出口的 token。
 	// 可能含代理凭据，不回传界面。
-	Proxy     string `json:"-"`
+	Proxy string `json:"-"`
+	// ExitID 站点当前出口的 ID（如 "shandun"、"direct"），仅用于求解回退与日志，不回传界面。
+	ExitID    string `json:"-"`
 	SiteID    string `json:"site_id"`
 	AccountID string `json:"account_id,omitempty"`
 	// Purpose 给人看的用途说明，如"usvps24 下单 pinnacle-network-2"。

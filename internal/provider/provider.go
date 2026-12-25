@@ -154,6 +154,11 @@ type proxyHinter interface {
 	ProxyFor(rawURL string) (string, error)
 }
 
+// egressHinter 同时报告当前出口 ID 与代理地址（egress.Client），供验证码求解做出口回退与按站点记忆。
+type egressHinter interface {
+	EgressFor(rawURL string) (id, proxy string, err error)
+}
+
 // Solve 交给 env.Solver 求解验证码：补上站点、账号与当前出口代理，求解结果附带的 Cookie / UA 写回会话。
 func (env Env) Solve(ctx context.Context, challenge solver.Challenge) (solver.Solution, error) {
 	if env.Solver == nil {
@@ -161,12 +166,21 @@ func (env Env) Solve(ctx context.Context, challenge solver.Challenge) (solver.So
 	}
 	challenge.SiteID = env.Site.ID
 	challenge.AccountID = env.AccountID()
-	if hint, ok := env.Client.(proxyHinter); ok && challenge.Proxy == "" {
-		proxy, err := hint.ProxyFor(challenge.PageURL)
-		if err != nil {
-			return solver.Solution{}, fmt.Errorf("solve %s: %w", challenge.Kind, err)
+	if challenge.Proxy == "" && challenge.ExitID == "" {
+		if hint, ok := env.Client.(egressHinter); ok {
+			id, proxy, err := hint.EgressFor(challenge.PageURL)
+			if err != nil {
+				return solver.Solution{}, fmt.Errorf("solve %s: %w", challenge.Kind, err)
+			}
+			challenge.ExitID = id
+			challenge.Proxy = proxy
+		} else if hint, ok := env.Client.(proxyHinter); ok {
+			proxy, err := hint.ProxyFor(challenge.PageURL)
+			if err != nil {
+				return solver.Solution{}, fmt.Errorf("solve %s: %w", challenge.Kind, err)
+			}
+			challenge.Proxy = proxy
 		}
-		challenge.Proxy = proxy
 	}
 	if challenge.Click != "" && env.Session != nil {
 		// 点击模式在真实页面上生成 token：带上本会话（购物车、登录态）与 UA，提交表单的也是这个会话。

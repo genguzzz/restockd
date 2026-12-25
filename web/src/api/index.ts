@@ -228,8 +228,10 @@ export const SECRET_MASK = '******'
 // Go 的 nil 切片序列化为 null：在这里统一补成空数组，页面拿到的 Settings 总是完整的
 export function normalizeSettings(raw: Settings): Settings {
   const egress = raw.egress ?? { proxies: [], default: [] }
+  const solver = raw.solver ?? { flaresolverr_url: '', external_url: '', external_token: '', manual_timeout_sec: 300, exits: [] }
   return {
     ...raw,
+    solver: { ...solver, exits: solver.exits ?? [] },
     egress: { proxies: egress.proxies ?? [], default: egress.default ?? [], poll_exclude: egress.poll_exclude ?? [] },
     accounts: raw.accounts ?? { check_interval_min: 60 },
     sms: raw.sms ?? { url: '', token: '', timeout_sec: 0 },

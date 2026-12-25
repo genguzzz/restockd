@@ -63,6 +63,7 @@ type Engine struct {
 	egress           *egress.Registry
 	egressHealth     *egress.Health
 	egressClearances *egress.ClearanceCache
+	solverMemory     *solver.ExitMemory
 	// proxyPool 代理订阅节点池（内置 sing-box），节点和订阅整组都作为出口注入 egress；Start 时载入。
 	proxyPool *proxypool.Pool
 	proxyOpts proxypool.Options
@@ -123,6 +124,7 @@ func New(options Options) (*Engine, error) {
 		egress:           registry,
 		egressHealth:     health,
 		egressClearances: clearances,
+		solverMemory:     solver.NewExitMemory(),
 		sites:            map[string]*siteRunner{},
 		sessions:         map[string]*fetch.Session{},
 		loginPauses:      map[string]time.Time{},
@@ -211,15 +213,22 @@ func (e *Engine) housekeeping() {
 	}
 }
 
-// ApplySettings 热更新出口、通知通道与 Solver 链：外部服务 → FlareSolverr → 人工兜底。
+// ApplySettings 热更新出口、通知通道与 Solver 链：外部服务（带备用出口回退与失败记忆）→ 人工兜底。
 func (e *Engine) ApplySettings(settings Settings) {
+	e.resetChangedSolverExits(settings.Egress.Proxies)
 	e.egress.Apply(e.composeEgress(settings.Egress))
 	e.hub.Apply(notify.Settings{Telegram: settings.Telegram, Email: settings.Email, Bark: settings.Bark, Events: settings.NotifyEvents})
 	e.broker.SetTimeout(settings.Solver.manualTimeout())
 	var flare *fetch.FlareSolverrClient
 	chain := solver.Chain{}
 	if settings.Solver.ExternalURL != "" {
-		chain = append(chain, &solver.ExternalSolver{Endpoint: settings.Solver.ExternalURL, Token: settings.Solver.ExternalToken})
+		ext := &solver.ExternalSolver{Endpoint: settings.Solver.ExternalURL, Token: settings.Solver.ExternalToken}
+		chain = append(chain, &solver.ExitSolver{
+			Inner:  ext,
+			Exits:  e.solverExits,
+			Memory: e.solverMemory,
+			Log:    e.log,
+		})
 	}
 	if settings.Solver.FlareSolverrURL != "" {
 		flare = fetch.NewFlareSolverrClient(settings.Solver.FlareSolverrURL, flareTimeout)
@@ -231,6 +240,33 @@ func (e *Engine) ApplySettings(settings Settings) {
 	e.solver = chain
 	e.mu.Unlock()
 	e.applyPublicBot(settings.PublicBot)
+}
+
+func (e *Engine) solverExits() []solver.Exit {
+	routes := e.egress.OrderedRoutes(e.Settings().Solver.Exits)
+	if len(routes) == 0 {
+		return nil
+	}
+	out := make([]solver.Exit, len(routes))
+	for i, route := range routes {
+		out[i] = solver.Exit{ID: route.ID, Proxy: route.Proxy}
+	}
+	return out
+}
+
+func (e *Engine) resetChangedSolverExits(next []egress.Proxy) {
+	if e.solverMemory == nil {
+		return
+	}
+	urls := make(map[string]string, len(next))
+	for _, proxy := range next {
+		urls[proxy.ID] = proxy.URL
+	}
+	for _, old := range e.Settings().Egress.Proxies {
+		if urls[old.ID] != old.URL {
+			e.solverMemory.ResetExit(old.ID)
+		}
+	}
 }
 
 // interactiveTimeout 界面触发的登录 / 校验 / 报价的超时：留足人工验证的等待时间。

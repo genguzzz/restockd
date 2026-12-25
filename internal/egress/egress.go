@@ -288,6 +288,29 @@ func (r *Registry) Route(id string) (Route, error) {
 	return route, nil
 }
 
+// OrderedRoutes 按给定顺序展开出口组并返回可用出口（跳过不存在、已停用或地址无效的出口，不按延迟重排）。
+func (r *Registry) OrderedRoutes(ids []string) []Route {
+	if len(ids) == 0 {
+		return nil
+	}
+	r.mu.RLock()
+	expanded := r.expandGroups(ids)
+	r.mu.RUnlock()
+	var out []Route
+	seen := make(map[string]bool, len(expanded))
+	for _, id := range expanded {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if route, ok, err := r.route(id); err == nil && ok {
+			out = append(out, route)
+		}
+	}
+	return out
+}
+
 func (r *Registry) route(id string) (Route, bool, error) {
 	if id == Direct {
 		return r.directRoute(), true, nil
@@ -708,24 +731,31 @@ func (c *Client) pickSolveRoute(routes []Route, host string) Route {
 	return best
 }
 
-// ProxyFor 对 rawURL 的请求接下来会用的出口代理（第一个未冷却的出口；直连为空串）。
-// 验证码求解服务据此走同一出口：有的站点只认生成 token 与提交表单来自同一 IP。
-// 没有可用出口时返回与 Do 相同的错误：空串会被求解服务当成直连，而提交表单的请求此时也发不出去。
-func (c *Client) ProxyFor(rawURL string) (string, error) {
+// EgressFor 对 rawURL 的请求接下来会用的出口 ID 与代理地址（第一个未冷却的出口；直连 ID 为 "direct"、代理为空串）。
+// 没有可用出口时返回与 Do 相同的错误。
+func (c *Client) EgressFor(rawURL string) (string, string, error) {
 	if len(c.Routes) == 0 {
-		return "", ErrNoEgress
+		return "", "", ErrNoEgress
 	}
 	var soonest time.Duration
 	for _, route := range c.orderedRoutes(rawURL) {
 		wait := c.Health.Cooling(c.SiteID, route.ID, rawURL)
 		if wait <= 0 {
-			return route.Proxy, nil
+			return route.ID, route.Proxy, nil
 		}
 		if soonest == 0 || wait < soonest {
 			soonest = wait
 		}
 	}
-	return "", errAllCooling(soonest)
+	return "", "", errAllCooling(soonest)
+}
+
+// ProxyFor 对 rawURL 的请求接下来会用的出口代理（第一个未冷却的出口；直连为空串）。
+// 验证码求解服务据此走同一出口：有的站点只认生成 token 与提交表单来自同一 IP。
+// 没有可用出口时返回与 Do 相同的错误：空串会被求解服务当成直连，而提交表单的请求此时也发不出去。
+func (c *Client) ProxyFor(rawURL string) (string, error) {
+	_, proxy, err := c.EgressFor(rawURL)
+	return proxy, err
 }
 
 func errAllCooling(soonest time.Duration) error {
