@@ -1,0 +1,225 @@
+{
+ "generated_at": "2026-12-26T23:41:02+08:00",
+ "update_interval_seconds": 300,
+ "currency": "CNY",
+ "products": [
+  {
+   "id": 42,
+   "group": "香港CN2GIA 云服务器（双程CN2）",
+   "name": "HK-CN2GIA-Plus",
+   "in_stock": true,
+   "prices": {
+    "monthly": 49,
+    "quarterly": 139.65,
+    "annually": 499.8
+   },
+   "setup_fees": {},
+   "ip": {
+    "name": "IP数量",
+    "type": "quantity",
+    "min": 1,
+    "max": 5,
+    "unit_prices": {
+     "monthly": 30,
+     "quarterly": 85.5,
+     "annually": 306
+    }
+   },
+   "specs": {
+    "cpu": "1 核 AMD EPYC",
+    "cpu_cores": 1,
+    "ram": "1 GB DDR4",
+    "ram_gb": 1,
+    "disk": "20 GB SSD",
+    "disk_gb": 20,
+    "traffic": "200 GB",
+    "traffic_gb": 200,
+    "bandwidth": "上行 5 / 下行 10 Mbps",
+    "bandwidth_up_mbps": 5,
+    "bandwidth_down_mbps": 10
+   },
+   "routes": {
+    "telecom": {
+     "direction": "双程",
+     "line": "CN2 GIA",
+     "place": "香港"
+    },
+    "unicom": {
+     "direction": "回程",
+     "line": "CN2 GIA",
+     "place": "香港"
+    },
+    "mobile": {
+     "direction": "回程",
+     "line": "CN2 GIA",
+     "place": "香港"
+    }
+   },
+   "test_ips": [
+    {
+     "label": "测试IP",
+     "ip": "64.90.8.28"
+    }
+   ],
+   "order_url": "https://my.zorocloud.com/cart.php?a=add&pid=42"
+  },
+  {
+   "id": 37,
+   "group": "美国CN2 GIA云服务器( cera高防 )",
+   "name": "US-CERA-Plus",
+   "in_stock": false,
+   "prices": {
+    "monthly": 69,
+    "quarterly": 168.15,
+    "annually": 601.8
+   },
+   "setup_fees": {},
+   "ip": {
+    "name": "IP数量",
+    "type": "quantity",
+    "min": 1,
+    "max": 3,
+    "unit_prices": {
+     "monthly": 30,
+     "quarterly": 85.5,
+     "annually": 306
+    }
+   },
+   "specs": {
+    "cpu": "1 核 EPYC",
+    "cpu_cores": 1,
+    "ram": "1 GB DDR4",
+    "ram_gb": 1,
+    "disk": "20 GB NVMe",
+    "disk_gb": 20,
+    "traffic": "1000 GB",
+    "traffic_gb": 1000,
+    "bandwidth": "100 Mbps",
+    "bandwidth_mbps": 100,
+    "ddos": "50G"
+   },
+   "routes": {
+    "telecom": {
+     "direction": "回程",
+     "line": "CN2 GIA",
+     "place": "洛杉矶"
+    },
+    "unicom": {
+     "direction": "回程",
+     "line": "CN2 GIA",
+     "place": "洛杉矶"
+    },
+    "mobile": {
+     "direction": "回程",
+     "line": "CN2 GIA",
+     "place": "洛杉矶"
+    }
+   },
+   "test_ips": [
+    {
+     "label": "测试IP",
+     "ip": "154.13.5.138"
+    }
+   ],
+   "order_url": "https://my.zorocloud.com/cart.php?a=add&pid=37"
+  },
+  {
+   "id": 451,
+   "group": "意大利  家宽住宅 BGP（原生双ISP）✨",
+   "name": "IT-RES-Plus",
+   "in_stock": true,
+   "prices": {
+    "monthly": 138,
+    "quarterly": 372,
+    "annually": 1324
+   },
+   "setup_fees": {},
+   "ip": null,
+   "specs": {
+    "cpu": "1 核",
+    "cpu_cores": 1,
+    "ram": "1 GB",
+    "ram_gb": 1,
+    "disk": "20 GB SSD",
+    "disk_gb": 20,
+    "traffic": "1500 GB",
+    "traffic_gb": 1500,
+    "bandwidth": "200 Mbps",
+    "bandwidth_mbps": 200
+   },
+   "routes": {
+    "telecom": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "意大利"
+    },
+    "unicom": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "意大利"
+    },
+    "mobile": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "意大利"
+    }
+   },
+   "test_ips": [],
+   "order_url": "https://my.zorocloud.com/cart.php?a=add&pid=451"
+  },
+  {
+   "id": 365,
+   "group": "美国 ATT 家宽住宅 BGP（原生双ISP）✨",
+   "name": "US-Astra-Plus",
+   "in_stock": false,
+   "prices": {
+    "monthly": 188,
+    "quarterly": 535.8,
+    "annually": 1917.6
+   },
+   "setup_fees": {},
+   "ip": {
+    "name": "IP数量",
+    "type": "quantity",
+    "min": 1,
+    "max": 1,
+    "unit_prices": {
+     "monthly": 180,
+     "quarterly": 513,
+     "annually": 1836
+    }
+   },
+   "specs": {
+    "cpu": "1 核",
+    "cpu_cores": 1,
+    "ram": "1 GB",
+    "ram_gb": 1,
+    "disk": "10 GB SSD",
+    "disk_gb": 10,
+    "traffic": "1000 GB",
+    "traffic_gb": 1000,
+    "bandwidth": "100 Mbps",
+    "bandwidth_mbps": 100
+   },
+   "routes": {
+    "telecom": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "美国"
+    },
+    "unicom": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "美国"
+    },
+    "mobile": {
+     "direction": null,
+     "line": "本土家宽",
+     "place": "美国"
+    }
+   },
+   "test_ips": [],
+   "order_url": "https://my.zorocloud.com/cart.php?a=add&pid=365"
+  }
+ ]
+}

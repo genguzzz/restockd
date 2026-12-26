@@ -35,7 +35,8 @@
 - **Radonet**（WHMCS Lagom2，未开短网址，日本出口 zouter / kddi 免质询，direct 走 FlareSolverr 兜底）。
 - **SA.net** / Riven Cloud（WHMCS，cloud-server 两组）。
 - **TCSCloud** 台湾（WHMCS twenty-one，`billing.tcscloud.net`，未开短网址）。
-- **ZoroCloud**（WHMCS Lagom2，26 个 VPS 商品组，CNY，3 分钟一轮）。
+- **ZoroCloud**（新类型 `zorocloud`）：读官方库存接口 `/stock.json`，一次请求拿全部商品的库存与各周期 CNY 价格，5 分钟一轮
+  （逐个抓 26 个商品组页会被站点封 IP）；锁单复用 WHMCS 流程。
 - **AkkoCloud**（whmcs，gid 7/17/26/27/28/29，CNY，60 秒，直连）。
 - **ATTVPS**（whmcs，us-fixed-home-ip-vps，USD，30 秒，直连）。
 - **Backwaves**（whmcs Lagom2，7 个 VPS 组，HKD，60 秒，直连）。

@@ -45,6 +45,7 @@ import (
 	_ "github.com/genguzzz/restockd/internal/provider/vmiss"
 	_ "github.com/genguzzz/restockd/internal/provider/whmcs"
 	_ "github.com/genguzzz/restockd/internal/provider/zjmf"
+	_ "github.com/genguzzz/restockd/internal/provider/zorocloud"
 	_ "github.com/genguzzz/restockd/internal/provider/zouter"
 	"github.com/genguzzz/restockd/internal/store"
 	"github.com/genguzzz/restockd/internal/updater"
