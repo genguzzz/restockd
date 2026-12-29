@@ -23,6 +23,7 @@ internal/provider       Provider 接口与注册表
   ├─ bytevirt           bytevirt.com（WHMCS Lagom2），读整站目录 JSON 一次拿全部库存，锁单复用 WHMCS 流程
   ├─ zorocloud          my.zorocloud.com（WHMCS Lagom2），读官方库存接口 /stock.json，锁单复用 WHMCS 流程
   ├─ blossom            blossomhost.us（自研 JSON 商店），全量库存 / 预售监控与自动锁单
+  ├─ missionhost        missionhost.org（Next.js 商店），/plans 页 JSON-LD 监控库存，邮箱验证码登录，结账生成 Stripe 付款页
   ├─ usvps24            usvps24.com（Laravel + Inertia），公开 JSON 监控，/cart/checkout 锁单
   ├─ blesta             通用 Blesta Order 插件（如 lowendrack.com），自动发现分组，监控与自动锁单（账号导入 Cookie）
   ├─ zjmf               智简魔方旧版前台（如云悠 yunyoo.cc），邮箱登录，购物车锁单（购物车页要过 Cloudflare 质询）

@@ -18,6 +18,7 @@
 - WHMCS：识别脚本插入的 Turnstile（Bocchi）与必勾的确认框（qq.pw）；图形码认错会换图重试；登录后跳到不存在的地址时不再误报失败（Radonet）。
 
 ### 新站点
+- **Mission Host**（missionhost.org，新类型 `missionhost`）：田纳西家宽 IP 的 VPS。读 /plans 与 /plans?type=managed 页内的 JSON-LD 套餐列表，监控库存与 USD 月价；邮箱验证码登录（经 mailhub 自动收码，账号密码栏随便填）；锁单生成 Stripe 付款页，必须有 SSH 公钥（账号默认或站点配置 `ssh_key`）。售罄时站点回 503 并说新机先发给候补名单，候补邀请里的 token 可填在下单选项 `invite`。
 - **Akile Cloud**（akile.ai，新类型 `akile`）：公开商店接口一次拉全部云服务器套餐，带精确库存数量与 CNY 价格。
 - **Misaka.io**（新 kind `misaka`）：逐个抓官网地区页（默认全部 38 个，`locations` 可缩小范围），监控各机房套餐库存与 USD 价格；仅监控，不支持登录下单。
 - **虫网 BUG NET**（bug.pw，paymenter）：Paymenter 默认主题的分类页按有无「结账」链接判断库存，整类都没有结账链接时改读商品详情页徽标；商品名里的数字不再被当成价格。

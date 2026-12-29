@@ -17,6 +17,7 @@ var regionRules = []classifyRule{
 	{regexp.MustCompile(`(?i)washington|\bashburn\b|华盛顿`), "美国 华盛顿"},
 	{regexp.MustCompile(`(?i)\bnyc\b|new\s*york|纽约`), "美国 纽约"},
 	{regexp.MustCompile(`(?i)miami|迈阿密`), "美国 迈阿密"},
+	{regexp.MustCompile(`(?i)tennessee|nashville|memphis|knoxville|chattanooga|田纳西`), "美国 田纳西"},
 	{regexp.MustCompile(`(?i)odessa|dallas|texas|,\s*tx\b|得州|达拉斯`), "美国 得州"},
 	{regexp.MustCompile(`(?i)san\s*jose|\bsjc\b|圣何塞`), "美国 圣何塞"},
 	{regexp.MustCompile(`(?i)california|usa,?\s*ca\b|,\s*ca\b|lake\s*forest|corona|pomona|加州`), "美国 加州"},
