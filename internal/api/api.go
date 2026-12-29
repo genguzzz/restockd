@@ -22,6 +22,7 @@ import (
 
 	"github.com/genguzzz/restockd/internal/engine"
 	"github.com/genguzzz/restockd/internal/provider"
+	"github.com/genguzzz/restockd/internal/sso"
 	"github.com/genguzzz/restockd/internal/store"
 	"github.com/genguzzz/restockd/internal/updater"
 )
@@ -47,6 +48,7 @@ type Server struct {
 	users   *publicGate
 	updates *updater.Manager
 	mux     *http.ServeMux
+	sso     *sso.Handler
 	// streamsDone 关闭后所有 SSE 连接收尾，见 CloseStreams。
 	streamsDone chan struct{}
 	closeOnce   sync.Once
@@ -64,6 +66,8 @@ type Options struct {
 	Updates *updater.Manager
 	// ExportToken 非空时开放 GET /api/export/credentials（Bearer 鉴权），供 mailhub 只读同步账号凭据。
 	ExportToken string
+	// SSO 可选的统一登录（OpenID Connect）；为空时不启用。
+	SSO sso.Config
 }
 
 // New 构造服务并注册路由。会话签名密钥持久化在 settings 表，重启后登录态不失效。
@@ -76,6 +80,9 @@ func New(ctx context.Context, options Options) (*Server, error) {
 		return nil, err
 	}
 	server := &Server{engine: options.Engine, store: options.Store, log: options.Log, password: options.Password, secret: secret, export: options.ExportToken, static: options.Static, limiter: newLoginLimiter(), public: newPublicGate(), users: newPublicGate(), updates: options.Updates, mux: http.NewServeMux(), streamsDone: make(chan struct{})}
+	if server.sso, err = sso.New(options.SSO, sso.Options{SignIn: server.signIn, Login: "/login"}); err != nil {
+		return nil, err
+	}
 	server.routes()
 	return server, nil
 }
@@ -138,6 +145,8 @@ func crossOriginWrite(r *http.Request) bool {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/login", s.handleLogin)
+	s.mux.Handle(sso.Path, s.sso)
+	s.mux.Handle(sso.Path+"/", s.sso)
 	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/me", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": updater.Version})
@@ -253,9 +262,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.reset(ip)
+	_ = s.signIn(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// signIn 写入管理员会话 Cookie。
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request) error {
 	expires := time.Now().Add(sessionTTL)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s.sign(expires.Unix()), Path: "/", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return nil
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

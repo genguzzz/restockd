@@ -18,7 +18,9 @@ const redirectTarget = (fallback: string) =>
 
 // ---- 管理员 ----
 // 管理员登录默认隐藏：2 秒内连点 5 下 logo 才出现
-const showAdmin = ref(false)
+// （这台设备登录过管理员的话直接显示）
+const ADMIN_KEY = 'restockd.admin'
+const showAdmin = ref(localStorage.getItem(ADMIN_KEY) === '1')
 let taps: number[] = []
 const tapLogo = () => {
   const now = Date.now()
@@ -29,8 +31,17 @@ const password = ref('')
 const { loading, run: login } = useAsync(() => authApi.login(password.value))
 const submit = async () => {
   if (!password.value || !(await login())) return
+  localStorage.setItem(ADMIN_KEY, '1')
   setAuthed(true)
   await router.replace(redirectTarget('/'))
+}
+
+// 可选的统一登录（OpenID Connect）：配置后才有按钮
+const sso = ref('')
+fetch('/api/auth/sso').then((r) => (r.ok ? r.json() : null)).then((v) => v?.enabled && (sso.value = v.name ? `使用 ${v.name} 登录` : '统一登录')).catch(() => {})
+const withSSO = () => {
+  localStorage.setItem(ADMIN_KEY, '1')
+  location.assign('/api/auth/sso/start')
 }
 
 // ---- Telegram ----
@@ -130,6 +141,7 @@ function poll(token: string, expiresAt: number): void {
             <n-input v-model:value="password" type="password" show-password-on="click" placeholder="管理员密码" autofocus @keyup.enter="submit" />
         </n-form-item>
           <n-button block :loading="loading" :disabled="!password" style="margin-top: 12px" @click="submit">管理员登录</n-button>
+          <n-button v-if="sso" block style="margin-top: 12px" @click="withSSO">{{ sso }}</n-button>
         </n-form>
       </template>
     </n-card>

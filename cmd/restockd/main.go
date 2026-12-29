@@ -51,6 +51,7 @@ import (
 	"github.com/genguzzz/restockd/internal/store"
 	"github.com/genguzzz/restockd/internal/updater"
 	"github.com/genguzzz/restockd/web"
+	"github.com/genguzzz/restockd/internal/sso"
 )
 
 func main() {
@@ -139,7 +140,7 @@ func run(logger *slog.Logger, listen, dataDir, publicURL string, seed bool) erro
 	if os.Getenv("RESTOCKD_UPDATE_CHECK") != "0" {
 		go checker.Run(ctx)
 	}
-	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static, Updates: updates, ExportToken: os.Getenv("RESTOCKD_EXPORT_TOKEN")})
+	handler, err := api.New(ctx, api.Options{Engine: eng, Store: st, Log: logger, Password: password, Static: static, Updates: updates, ExportToken: os.Getenv("RESTOCKD_EXPORT_TOKEN"), SSO: sso.FromEnv(os.Getenv, "RESTOCKD_")})
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,11 @@
 
 ## 未发布
 
+### 管理员登录
+- 可选的统一登录（OpenID Connect，如 Pocket ID）：设置 `RESTOCKD_SSO_ISSUER`、`RESTOCKD_SSO_CLIENT_ID`、
+  `RESTOCKD_SSO_CLIENT_SECRET`、`RESTOCKD_SSO_OWNER`（唯一允许登录的身份的 `sub`）后，管理员登录处多出一个按钮；
+  不设置则不启用，密码登录照旧。回调地址为 `<站点>/api/auth/sso/callback`。
+
 ### 锁单通知
 - 智简魔方 v10（ShanDun）锁单后自动取支付宝付款码，随通知发图；支持支付宝+ 的纯文本动态码。
 - 锁单通知写明是哪个账号；设置「账号页链接」后附上该账号管理页的链接和按钮。「打开付款链接」优先用免登录的收银台。
