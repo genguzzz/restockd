@@ -105,3 +105,90 @@ func TestCatalogFallsBackToDetailPages(t *testing.T) {
 		t.Fatalf("products=%d in=%d", len(catalog.Products), in)
 	}
 }
+
+// BugMenter 主题给售罄商品渲染的卡片没有商品链接：整页售罄时也要按名称 slug 解析出来，分类标题和描述里的跨分类链接不算商品。
+func TestParseListingUnlinkedSoldOutCards(t *testing.T) {
+	p := &Provider{baseURL: "https://bug.pw", currency: "GBP"}
+	doc, err := htmlutil.Parse(readBugnet(t, "category-us-northwest-seattle-lite-soldout.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	products, hasCheckout := p.parseListing(doc, "us-northwest-seattle-lite", "https://bug.pw/products/us-northwest-seattle-lite")
+	if hasCheckout {
+		t.Fatal("hasCheckout = true")
+	}
+	want := map[string]int64{
+		"seattle-vps-marsbilled-yearly": 2999,
+		"seattle-vps-venus":             399,
+		"seattle-vps-neptune":           699,
+		"seattle-vps-uranus":            1199,
+	}
+	if len(products) != len(want) {
+		t.Fatalf("products = %+v", products)
+	}
+	for _, prod := range products {
+		cents, ok := want[prod.ID]
+		if !ok {
+			t.Errorf("unexpected product %q (%s)", prod.ID, prod.Name)
+			continue
+		}
+		if prod.Stock.Status != domain.StockOut || prod.Stock.Reason == "" {
+			t.Errorf("%s stock = %+v", prod.ID, prod.Stock)
+		}
+		if len(prod.Prices) != 1 || prod.Prices[0].Amount != (domain.Money{Cents: cents, Currency: "GBP"}) {
+			t.Errorf("%s prices = %+v", prod.ID, prod.Prices)
+		}
+		if prod.URL != "https://bug.pw/products/us-northwest-seattle-lite/"+prod.ID {
+			t.Errorf("%s url = %q", prod.ID, prod.URL)
+		}
+	}
+}
+
+// 有链接的有货卡片和无链接的售罄卡片混在一起：前者不变，后者补上。
+func TestParseListingMixedLinkedAndUnlinked(t *testing.T) {
+	p := &Provider{baseURL: "https://bug.pw", currency: "GBP"}
+	for category, want := range map[string]map[string]domain.StockStatus{
+		"us-northwest-seattle-performance": {
+			"seattle-vps-mercurybilled-yearly": domain.StockIn,
+			"seattle-vps-earth":                domain.StockIn,
+			"seattle-vps-saturn":               domain.StockOut,
+			"seattle-vps-jupiter":              domain.StockOut,
+		},
+		"japan-tokyo-performance": {
+			"tokyo-vps-chlorine-1230": domain.StockIn,
+			"tokyo-vps-bromine-2445":  domain.StockIn,
+			"tokyo-vps-iodine-4875":   domain.StockOut,
+			"tokyo-vps-fluorine-1120": domain.StockOut,
+		},
+	} {
+		doc, err := htmlutil.Parse(readBugnet(t, "category-"+category+"-mixed.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		products, hasCheckout := p.parseListing(doc, category, "https://bug.pw/products/"+category)
+		if !hasCheckout || len(products) != len(want) {
+			t.Fatalf("%s: hasCheckout=%v products=%+v", category, hasCheckout, products)
+		}
+		for _, prod := range products {
+			status, ok := want[prod.ID]
+			if !ok || prod.Stock.Status != status {
+				t.Errorf("%s: %s stock = %+v, want %v (known=%v)", category, prod.ID, prod.Stock, status, ok)
+			}
+			if len(prod.Prices) != 1 || prod.Prices[0].Amount.Currency != "GBP" || prod.Prices[0].Amount.Cents <= 0 {
+				t.Errorf("%s: %s prices = %+v", category, prod.ID, prod.Prices)
+			}
+		}
+	}
+}
+
+func TestPaymenterSlug(t *testing.T) {
+	for in, want := range map[string]string{
+		"Seattle VPS Mars(Billed Yearly)": "seattle-vps-marsbilled-yearly",
+		"Tokyo VPS Bromine 2445":          "tokyo-vps-bromine-2445",
+		"  A -- b_c  ":                    "a-b-c",
+	} {
+		if got := paymenterSlug(in); got != want {
+			t.Errorf("paymenterSlug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

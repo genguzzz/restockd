@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/PuerkitoBio/goquery"
 
@@ -661,6 +662,7 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 		p.rememberListed(slug, category)
 		out = append(out, prod)
 	})
+	out = append(out, p.parseUnlinkedSoldOut(doc, category, prefix, seen, now)...)
 	if len(checkout) > 0 {
 		for i := range out {
 			if !checkout[out[i].ID] && out[i].Stock.Status != domain.StockOut {
@@ -670,6 +672,125 @@ func (p *Provider) parseListing(doc *goquery.Document, category, pageURL string)
 		}
 	}
 	return out, len(checkout) > 0
+}
+
+// parseUnlinkedSoldOut 部分主题（BUG NET 的 BugMenter）给售罄商品渲染的卡片没有任何商品链接，只有标题、价格和售罄按钮。
+// 卡片容器：从标题向上找到第一个带售罄字样的祖先，且标题是其中第一个标题、其中没有重复的同名标签（排除包住多张卡片的网格）、
+// 也没有指向本分类商品的链接（有链接的卡片已由链接解析）。最后只保留最内层的卡片，避免分类标题把整个列表当成一张卡片。
+// 商品 ID 按 Paymenter 的 Str::slug 规则由名称生成，与有链接时的 slug 一致。
+func (p *Provider) parseUnlinkedSoldOut(doc *goquery.Document, category, prefix string, seen map[string]bool, now time.Time) []domain.Product {
+	type candidate struct {
+		card *goquery.Selection
+		name string
+	}
+	var cands []candidate
+	doc.Find("h1, h2, h3, h4").Each(func(_ int, h *goquery.Selection) {
+		if h.Closest("nav, header, footer, aside").Length() > 0 {
+			return
+		}
+		name := htmlutil.CleanText(h.Text())
+		if name == "" {
+			return
+		}
+		card := h.Parent()
+		for card.Length() > 0 && goquery.NodeName(card) != "body" && !soldOutPattern.MatchString(card.Text()) {
+			card = card.Parent()
+		}
+		if card.Length() == 0 || goquery.NodeName(card) == "body" {
+			return
+		}
+		headings := card.Find("h1, h2, h3, h4")
+		if headings.First().Get(0) != h.Get(0) {
+			return
+		}
+		tags := map[string]bool{}
+		dup := false
+		headings.Each(func(_ int, x *goquery.Selection) {
+			tag := goquery.NodeName(x)
+			dup = dup || tags[tag]
+			tags[tag] = true
+		})
+		if dup {
+			return
+		}
+		linked := false
+		card.Find("a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
+			parsed, err := url.Parse(htmlutil.Resolve(p.baseURL+"/", a.AttrOr("href", "")))
+			linked = err == nil && strings.HasPrefix(parsed.Path, prefix)
+			return !linked
+		})
+		if linked {
+			return
+		}
+		cands = append(cands, candidate{card: card, name: name})
+	})
+	var out []domain.Product
+	for i, c := range cands {
+		outer := false
+		for j, other := range cands {
+			if i != j && contains(c.card, other.card) {
+				outer = true
+				break
+			}
+		}
+		slug := paymenterSlug(c.name)
+		if outer || slug == "" || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		text := htmlutil.CleanText(c.card.Text())
+		zero := 0
+		prod := domain.Product{
+			ID:        slug,
+			Group:     category,
+			Category:  []string{category},
+			Region:    htmlutil.NormalizeRegion(c.name),
+			Line:      htmlutil.InferLine(c.name),
+			Name:      c.name,
+			URL:       p.baseURL + prefix + slug,
+			FetchedAt: now,
+			Stock:     domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "Out of stock"},
+		}
+		if priceText := moneyPattern.FindString(strings.Replace(text, c.name, "", 1)); priceText != "" {
+			if money, ok := parseMoney(priceText, p.currency); ok {
+				cycle := cmp.Or(htmlutil.ParseCycle(text), domain.CycleMonthly)
+				prod.Prices = []domain.Price{{Cycle: cycle, Amount: money, Setup: domain.Money{Currency: money.Currency}}}
+			}
+		}
+		p.rememberListed(slug, category)
+		out = append(out, prod)
+	}
+	return out
+}
+
+// contains 判断 inner 是否是 outer 的后代。
+func contains(outer, inner *goquery.Selection) bool {
+	for n := inner.Nodes[0].Parent; n != nil; n = n.Parent {
+		if n == outer.Nodes[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// paymenterSlug 模仿 Laravel Str::slug：小写，下划线视作分隔符，去掉字母、数字、空白和连字符以外的字符（不补分隔符），
+// 空白与连字符折叠成单个 "-"。例如 "Seattle VPS Mars(Billed Yearly)" → "seattle-vps-marsbilled-yearly"。
+func paymenterSlug(name string) string {
+	var b strings.Builder
+	pendingSep := false
+	for _, r := range strings.ToLower(strings.ReplaceAll(name, "@", " at ")) {
+		switch {
+		case r == '-' || r == '_' || unicode.IsSpace(r):
+			pendingSep = b.Len() > 0
+		case unicode.IsLetter(r) || unicode.IsNumber(r):
+			if pendingSep {
+				b.WriteByte('-')
+				pendingSep = false
+			}
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 var (
