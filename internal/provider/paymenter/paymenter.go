@@ -751,7 +751,16 @@ func (p *Provider) parseUnlinkedSoldOut(doc *goquery.Document, category, prefix 
 			FetchedAt: now,
 			Stock:     domain.Stock{Status: domain.StockOut, Qty: &zero, Reason: "Out of stock"},
 		}
-		if priceText := moneyPattern.FindString(strings.Replace(text, c.name, "", 1)); priceText != "" {
+		// 价格优先取卡片里的价格标题（BugMenter 用 h3），描述里可能提到别的金额（"原 3.99 GBP 套餐"）
+		priceText := ""
+		c.card.Find("h1, h2, h3, h4").Slice(1, goquery.ToEnd).EachWithBreak(func(_ int, h *goquery.Selection) bool {
+			priceText = moneyPattern.FindString(htmlutil.CleanText(h.Text()))
+			return priceText == ""
+		})
+		if priceText == "" {
+			priceText = moneyPattern.FindString(strings.Replace(text, c.name, "", 1))
+		}
+		if priceText != "" {
 			if money, ok := parseMoney(priceText, p.currency); ok {
 				cycle := cmp.Or(htmlutil.ParseCycle(text), domain.CycleMonthly)
 				prod.Prices = []domain.Price{{Cycle: cycle, Amount: money, Setup: domain.Money{Currency: money.Currency}}}

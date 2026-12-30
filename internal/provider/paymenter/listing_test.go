@@ -174,6 +174,10 @@ func TestParseListingMixedLinkedAndUnlinked(t *testing.T) {
 			if !ok || prod.Stock.Status != status {
 				t.Errorf("%s: %s stock = %+v, want %v (known=%v)", category, prod.ID, prod.Stock, status, ok)
 			}
+			if prod.ID == "tokyo-vps-fluorine-1120" && (len(prod.Prices) != 1 || prod.Prices[0].Amount.Cents != 99900) {
+				// 描述里写着 "original 3.99 GBP plan"，卡片价格是 £999.00 占位价
+				t.Errorf("fluorine prices = %+v", prod.Prices)
+			}
 			if len(prod.Prices) != 1 || prod.Prices[0].Amount.Currency != "GBP" || prod.Prices[0].Amount.Cents <= 0 {
 				t.Errorf("%s: %s prices = %+v", category, prod.ID, prod.Prices)
 			}
