@@ -37,8 +37,26 @@ func TestCatalogFromFixture(t *testing.T) {
 	if len(client.urls) != 1 || client.urls[0] != "https://my.v6vps.com/store" {
 		t.Fatalf("requests = %v", client.urls)
 	}
-	if len(catalog.Products) != 7 {
-		t.Fatalf("want 7 products, got %d", len(catalog.Products))
+	// 改版后的 /store：三条产品线，表格行和手机卡片重复，只算一次；ID 与改版前一致。
+	want := []struct {
+		id, name, line, orderID string
+		status                  domain.StockStatus
+		qty                     int // -1 = 未知
+		monthly, yearly         int64
+	}{
+		{"香港-V6-LXC", "香港 V6 LXC", "原生 IPv6", "", domain.StockOut, 0, 120, 1200},
+		{"香港-V6-Nano", "香港 V6 Nano", "原生 IPv6", "19", domain.StockIn, -1, 200, 2160},
+		{"香港-V6-Micro", "香港 V6 Micro", "原生 IPv6", "20", domain.StockIn, -1, 300, 3240},
+		{"香港-V6-Mini", "香港 V6 Mini", "原生 IPv6", "21", domain.StockIn, -1, 500, 5400},
+		{"香港-V6-Pro", "香港 V6 Pro", "原生 IPv6", "22", domain.StockIn, -1, 800, 8640},
+		{"HK-独立IPv4-中国优化", "HK 独立IPv4 中国优化", "独立 IPv4 中国优化", "24979", domain.StockIn, -1, 599, 5990},
+		{"HK-独立IPv4-中国优化-2C2G", "HK 独立IPv4 中国优化 2C2G", "独立 IPv4 中国优化", "24980", domain.StockIn, -1, 1990, 19900},
+		{"HK-独立IPv4-中国优化-A区", "HK 独立IPv4 中国优化 A区", "独立 IPv4 中国优化", "24981", domain.StockIn, -1, 599, 5990},
+		{"HK-独立IPv4-中国优化-A区-2C2G", "HK 独立IPv4 中国优化 A区 2C2G", "独立 IPv4 中国优化", "24982", domain.StockIn, -1, 1990, 19900},
+		{"HK-独立IPv4-中国优化-A区-4C4G", "HK 独立IPv4 中国优化 A区 4C4G", "独立 IPv4 中国优化", "24985", domain.StockIn, 4, 3980, 39800},
+	}
+	if len(catalog.Products) != len(want) {
+		t.Fatalf("want %d products, got %d", len(want), len(catalog.Products))
 	}
 	byID := map[string]domain.Product{}
 	for _, product := range catalog.Products {
@@ -47,39 +65,45 @@ func TestCatalogFromFixture(t *testing.T) {
 			t.Errorf("%s: region=%q group=%q", product.ID, product.Region, product.Group)
 		}
 	}
+	for _, w := range want {
+		got, ok := byID[w.id]
+		if !ok {
+			t.Errorf("missing %s", w.id)
+			continue
+		}
+		if got.Name != w.name || got.Line != w.line || got.Specs.Extra["order_id"] != w.orderID {
+			t.Errorf("%s: name=%q line=%q order_id=%q", w.id, got.Name, got.Line, got.Specs.Extra["order_id"])
+		}
+		wantURL := "https://my.v6vps.com/store"
+		if w.orderID != "" {
+			wantURL = "https://my.v6vps.com/order/" + w.orderID
+		}
+		if got.URL != wantURL {
+			t.Errorf("%s: url=%q", w.id, got.URL)
+		}
+		if got.Stock.Status != w.status || (w.qty < 0) != (got.Stock.Qty == nil) || (got.Stock.Qty != nil && *got.Stock.Qty != w.qty) {
+			t.Errorf("%s: stock=%+v", w.id, got.Stock)
+		}
+		if len(got.Prices) != 2 ||
+			got.Prices[0] != (domain.Price{Cycle: domain.CycleMonthly, Amount: domain.Money{Cents: w.monthly, Currency: "USD"}}) ||
+			got.Prices[1] != (domain.Price{Cycle: domain.CycleAnnually, Amount: domain.Money{Cents: w.yearly, Currency: "USD"}}) {
+			t.Errorf("%s: prices=%+v", w.id, got.Prices)
+		}
+	}
 
 	micro := byID["香港-V6-Micro"]
-	if micro.Name != "香港 V6 Micro" || micro.URL != "https://my.v6vps.com/order/20" || micro.Line != "原生 IPv6" {
-		t.Fatalf("micro = %+v", micro)
-	}
-	if micro.Stock.Status != domain.StockIn || micro.Stock.Qty == nil || *micro.Stock.Qty != 4 {
-		t.Fatalf("micro stock = %+v", micro.Stock)
-	}
-	if len(micro.Prices) != 1 || micro.Prices[0].Cycle != domain.CycleMonthly || micro.Prices[0].Amount != (domain.Money{Cents: 300, Currency: "USD"}) {
-		t.Fatalf("micro prices = %+v", micro.Prices)
-	}
-	if s := micro.Specs; s.CPU != "1" || s.RAMMB != 1024 || s.DiskGB != 5 || s.TrafficGB != 2048 || s.BandwidthMbps != 500 || s.Extra["virtualization"] != "KVM" {
+	if s := micro.Specs; s.CPU != "1" || s.RAMMB != 1024 || s.DiskGB != 5 || s.TrafficGB != 2048 || s.BandwidthMbps != 500 ||
+		s.IPType != "/64 IPv6 + 共享 IPv4" || s.Extra["virtualization"] != "KVM" {
 		t.Fatalf("micro specs = %+v", s)
 	}
-
-	// 无标记且有购买链接：有货、数量未知。
-	nano := byID["香港-V6-Nano"]
-	if nano.Stock.Status != domain.StockIn || nano.Stock.Qty != nil {
-		t.Fatalf("nano stock = %+v", nano.Stock)
-	}
-
-	// 缺货：没有 /order 链接，ID 仍由名称决定。
-	v4 := byID["HK-独立IPv4-中国优化"]
-	if v4.Stock.Status != domain.StockOut || v4.URL != "https://my.v6vps.com/store" || v4.Line != "独立 IPv4 中国优化" {
-		t.Fatalf("v4 = %+v", v4)
-	}
-	if v4.Prices[0].Amount.Cents != 599 {
-		t.Fatalf("v4 price = %+v", v4.Prices)
-	}
-
 	lxc := byID["香港-V6-LXC"]
-	if lxc.Specs.Extra["virtualization"] != "LXC" || lxc.Specs.RAMMB != 512 || *lxc.Stock.Qty != 3 {
-		t.Fatalf("lxc = %+v", lxc)
+	if s := lxc.Specs; s.CPU != "1" || s.Extra["cpu_limit"] != "20%" || s.Extra["virtualization"] != "LXC" || s.RAMMB != 512 || s.DiskGB != 1 || s.BandwidthMbps != 200 {
+		t.Fatalf("lxc specs = %+v", s)
+	}
+	big := byID["HK-独立IPv4-中国优化-A区-4C4G"]
+	if s := big.Specs; s.CPU != "4" || s.RAMMB != 4096 || s.DiskGB != 10 || s.TrafficGB != 2000 || s.BandwidthMbps != 300 ||
+		s.IPType != "独立 IPv4" || s.Extra["virtualization"] != "KVM" {
+		t.Fatalf("4c4g specs = %+v", s)
 	}
 }
 
