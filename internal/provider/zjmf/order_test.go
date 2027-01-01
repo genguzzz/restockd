@@ -49,6 +49,9 @@ const loginPage = `<html><body><form id="loginForm" action="/login?action=email"
 <script>document.getElementById('secondVerifySubmit').addEventListener('click', function () { if (!code) { toastr.error('请输入验证码'); } });</script>
 %s</body></html>`
 
+// view 购物车校验值：随内容变化，用旧值修改会被拒绝。
+func (f *fakeYunyoo) view() string { return fmt.Sprintf("view-%d", f.items) }
+
 func (f *fakeYunyoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -109,14 +112,18 @@ func (f *fakeYunyoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.items > 1 {
 				body = strings.Replace(body, `<input type="hidden" name="i" value="0">`, `<input type="hidden" name="i" value="0"><input type="hidden" name="i" value="1">`, 1)
 			}
-			_, _ = io.WriteString(w, body)
+			_, _ = io.WriteString(w, strings.Replace(body, "cart-view-0", f.view(), 1))
 		case "remove":
+			if r.PostForm.Get("cart_view") != f.view() {
+				_, _ = io.WriteString(w, `{"status":400,"msg":"购物车已变化，请刷新"}`)
+				return
+			}
 			f.removed = append(f.removed, r.PostForm.Get("i"))
 			f.items--
-			_, _ = io.WriteString(w, `<html><title>购物车</title></html>`)
+			_, _ = io.WriteString(w, `{"status":200,"msg":"移除成功"}`)
 		case "promo":
 			f.promo = r.PostForm.Get("promo")
-			if f.promo == "GOOD" {
+			if f.promo == "GOOD" && r.PostForm.Get("cart_view") == f.view() {
 				_, _ = io.WriteString(w, `{"SuccessMsg":"ok"}`)
 				return
 			}
@@ -200,7 +207,7 @@ func TestPlaceOrderAddsToCartAndChecksOut(t *testing.T) {
 	if f.added.Get("configoption[4566]") != "16579" {
 		t.Fatalf("ubuntu 24 os = %q", f.added.Get("configoption[4566]"))
 	}
-	if f.checkout.Get("payment") != "Epusdt" || f.checkout.Get("terms") != "1" || f.checkout.Get("token") != "cart-token" || f.checkout.Get("promo") != "GOOD" || f.checkout.Has("paymt") {
+	if f.checkout.Get("payment") != "Epusdt" || f.checkout.Get("terms") != "1" || f.checkout.Get("token") != "cart-token" || f.checkout.Get("promo") != "GOOD" || f.checkout.Get("checkout_snapshot") != "snapshot-0" || f.checkout.Has("paymt") {
 		t.Fatalf("checkout = %v", f.checkout)
 	}
 }

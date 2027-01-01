@@ -29,6 +29,7 @@ var _ provider.Orderer = (*Provider)(nil)
 //     按 OrderSpec 改周期 / 系统 / 主机名 / 配置项后 POST 回同一地址，302 到购物车即加购成功；
 //  3. GET /cart?action=viewcart（云悠对该页开了 Cloudflare 质询，站点需配 flaresolverr 抓取模式），
 //     购物车里有之前残留的条目时逐个删除（POST statuscart=remove i=<序号>），只留刚加的这一条；
+//     云悠 2026-12-26 起修改购物车（删除、优惠码）必须带页面上的 cart_view 校验值，每次改动后都要重新读页面取新值；
 //  4. 优惠码：POST /cart?action=viewcart&statuscart=promo&ajax=true，返回 {SuccessMsg} 或 {ErrorMsg}；
 //  5. 结算表单 #submit-form（token、备注、支付方式 payment、条款 terms）POST 到 statuscart=checkout，
 //     生成未支付订单与账单后跳转到账单页。余额抵扣（paymt=credit）不勾选，只锁单不扣款。
@@ -196,7 +197,8 @@ func (p *Provider) clearCart(ctx context.Context, env provider.Env) {
 			return
 		}
 		prev = len(items)
-		if err := p.removeItem(ctx, env, items[0]); err != nil {
+		if err := p.removeItem(ctx, env, cart, items[0]); err != nil {
+			env.Logger().Warn("zjmf clear cart failed", "index", items[0], "items", len(items), "err", err)
 			return
 		}
 	}
@@ -222,7 +224,7 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 			break
 		}
 		// 兜底清理仍残留的条目。
-		if err := p.removeItem(ctx, env, items[0]); err != nil {
+		if err := p.removeItem(ctx, env, cart, items[0]); err != nil {
 			return nil, domain.Quote{}, fmt.Errorf("remove stale cart item %s: %w", items[0], err)
 		}
 		env.Logger().Info("zjmf removed stale cart item", "product", spec.ProductID, "index", items[0], "items", len(items))
@@ -235,7 +237,7 @@ func (p *Provider) prepareCheckout(ctx context.Context, env provider.Env, spec d
 	}
 	quote := domain.Quote{CouponValid: spec.Coupon == ""}
 	if spec.Coupon != "" {
-		accepted, message, err := p.applyPromo(ctx, env, spec.Coupon)
+		accepted, message, err := p.applyPromo(ctx, env, cart, spec.Coupon)
 		if err != nil {
 			return nil, domain.Quote{}, fmt.Errorf("apply promo: %w", err)
 		}
@@ -437,20 +439,36 @@ func cartItems(doc *goquery.Document) []string {
 	return items
 }
 
-func (p *Provider) removeItem(ctx context.Context, env provider.Env, index string) error {
-	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: p.baseURL + viewCartPath + "&statuscart=remove", Form: url.Values{"i": {index}}, NoRedirect: true})
+// cartChange 修改购物车的表单：页面带 data-cart-view 时一并提交，站点据此确认改的是最新的购物车。
+func cartChange(cart *page, fields url.Values) url.Values {
+	if view := cart.doc.Find("form#submit-form [data-cart-view]").First().AttrOr("data-cart-view", ""); view != "" {
+		fields.Set("cart_view", view)
+	}
+	return fields
+}
+
+// removeItem 删除一条购物车条目。新版返回 JSON {status, msg}，status 不是 200 即未删除；旧版返回购物车页面。
+func (p *Provider) removeItem(ctx context.Context, env provider.Env, cart *page, index string) error {
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: p.baseURL + viewCartPath + "&statuscart=remove", Form: cartChange(cart, url.Values{"i": {index}}), NoRedirect: true})
 	if err != nil {
 		return err
 	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		return &fetch.HTTPError{StatusCode: resp.StatusCode, URL: resp.URL}
 	}
+	var decoded struct {
+		Status int    `json:"status"`
+		Msg    string `json:"msg"`
+	}
+	if json.Unmarshal(resp.Body, &decoded) == nil && decoded.Status != 0 && decoded.Status != http.StatusOK {
+		return fmt.Errorf("%w: cart item not removed: %s", provider.ErrOrderRejected, cmp.Or(decoded.Msg, "no message"))
+	}
 	return nil
 }
 
 // applyPromo 购物车页的「应用」按钮：JSON {SuccessMsg} 表示接受，{ErrorMsg} 为拒绝原因。
-func (p *Provider) applyPromo(ctx context.Context, env provider.Env, code string) (bool, string, error) {
-	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: p.baseURL + viewCartPath + "&statuscart=promo&ajax=true", Form: url.Values{"promo": {code}}})
+func (p *Provider) applyPromo(ctx context.Context, env provider.Env, cart *page, code string) (bool, string, error) {
+	resp, err := env.Client.Do(ctx, env.Session, &fetch.Request{Method: http.MethodPost, URL: p.baseURL + viewCartPath + "&statuscart=promo&ajax=true", Form: cartChange(cart, url.Values{"promo": {code}})})
 	if err != nil {
 		return false, "", err
 	}
